@@ -2,7 +2,7 @@
 
 Ein Seitenpanel für Claude Code: Es zeigt, wer gerade arbeitet, woran und wie lange noch. Auf Deutsch und Englisch. [English manual](README.md)
 
-![Das Panel mit einem Agenten und mit einem ganzen Team bei der Arbeit, mit Karten für Gemini und Hermes](images/live-status.de.png)
+![Das Panel zweimal: im dunklen Design mit einem ganzen Team bei der Arbeit und im hellen Design mit einer Phase zum Abnehmen und Vorschlägen zur Auswahl](images/live-status.de.png)
 
 *Beispieldaten. Ein Plugin aus der Community, nicht von Anthropic.*
 

@@ -2,7 +2,7 @@
 
 A side panel for Claude Code that shows who is working, on what, and how long it will take. In English and German. [Deutsche Anleitung](README.de.md)
 
-![The panel with one agent and with a whole team at work, with cards for Gemini and Hermes](images/live-status.png)
+![The panel twice: in the dark theme with a whole team at work, and in the light theme with a phase to approve and suggestions to pick](images/live-status.png)
 
 *Example data. A community plugin, not made by Anthropic.*
 
