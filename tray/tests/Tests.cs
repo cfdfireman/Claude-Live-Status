@@ -10,8 +10,13 @@ using LiveStatus;
 
 if (args is ["live", ..])
 {
+    Console.OutputEncoding = Encoding.UTF8;
     var now = DateTimeOffset.UtcNow;
-    foreach (var c in Watcher.Default().Look(now)) Console.WriteLine($"{c.Name,-7} {c.State,-8} {c.Main} | {c.Source} | {Cards.Ago(c.LastAt, now)}");
+    foreach (var c in Watcher.Default().Look(now))
+    {
+        Console.WriteLine($"{c.Name,-7} {c.State,-8} {c.Main} | {c.Source} | {c.Word} | {Cards.Ago(c.LastAt, now)}");
+        foreach (var s in c.Subs) Console.WriteLine($"{new string(' ', 10 + 2 * s.Depth)}{s.Sign} {s.Text}");
+    }
     return 0;
 }
 // For the test below: reads a Hermes folder in a process of its own.
@@ -80,6 +85,12 @@ Test("Claude: interrupted is over, an API error is an error, local commands are 
     Same(NOW.AddMinutes(-9), local.LastAt);
     Same(Turn.Done, Read(new ClaudeReader(false), Row("user", 1, "agent's own", side: true)).Turn);
 });
+Test("Claude: an agent that handed its report in is done, until it is woken", () =>
+{
+    object[] over = [Row("user", 5, "x", side: true), Row("assistant", 4, Call("SubagentHandback", "h"), "tool_use", side: true), Row("user", 4, Result("h"), side: true)];
+    Same(Turn.Done, Read(new ClaudeReader(true), over).Turn);
+    Same(Turn.Running, Read(new ClaudeReader(true), [.. over, Row("user", 1, "one more thing", side: true)]).Turn);
+});
 Test("Claude: several sessions and background agents make one card", () =>
 {
     var home = Path.Combine(temp, "claude");
@@ -89,12 +100,70 @@ Test("Claude: several sessions and background agents make one card", () =>
     Write("claude/projects/a/s1/subagents/agent-1.jsonl", Row("user", 3, "x", side: true), Row("assistant", 2, Call("Read", "t"), "tool_use", side: true, model: "claude-haiku-5-5"));
     var card = new ClaudeSource(home).Look(NOW);
     Same(State.Working, card.State);
-    Same("Haiku 5.5", card.Main);
-    Same("Agent", card.Source);
+    Same("Opus 5.6", card.Main);
+    Same("↳ Agent", Lines(card));
     Write("claude/projects/b/s2.jsonl", Row("user", 5, "x"), Row("assistant", 4, Call("ExitPlanMode", "p"), "tool_use"));
     card = new ClaudeSource(home).Look(NOW);
     Same(State.Waiting, card.State);
-    Same("2 active", card.Source);
+    Same("2 sessions", card.Source);
+});
+
+string Lines(Card c) => string.Join("|", c.Subs.Select(s => $"{new string('.', s.Depth)}{(s.Text.StartsWith('↳') ? "" : s.Sign)}{s.Text}"));
+object Use(string id, string name, object input) => Row("assistant", 3, new[] { new { type = "tool_use", id, name, input } }, "tool_use");
+object UseAt(double ago, string id, string name, object input, bool side = false) => Row("assistant", ago, new[] { new { type = "tool_use", id, name, input } }, "tool_use", side: side);
+object Made(string call, string id, bool side = false) => new { type = "user", isSidechain = side, timestamp = Ago(3), toolUseResult = new { task = new { id, subject = "x" } }, message = new { role = "user", content = Result(call) } };
+string Steps(params object[] rows) => string.Join("|", Read(new ClaudeReader(false), rows).List.Steps.Select(s => $"{s.Mark} {s.Text}"));
+
+Test("steps: the task tools, the todo tool and the desktop app's list", () =>
+{
+    object[] made = [Row("user", 5, "x"), Use("c1", "TaskCreate", new { subject = "Read\n it" }), Use("c2", "TaskCreate", new { subject = "Fix" }), Made("c1", "1"), Made("c2", "2")];
+    Same("Open Read it|Open Fix", Steps(made));
+    Same("Done Read it|Now Fix it", Steps([.. made, Use("u1", "TaskUpdate", new { taskId = "1", status = "completed" }), Use("u2", "TaskUpdate", new { taskId = 2, status = "in_progress", subject = "Fix it" })]));
+    Same("Open Fix", Steps([.. made, Use("u1", "TaskUpdate", new { taskId = "1", status = "deleted" }), Use("u2", "TaskUpdate", new { taskId = "9", status = "completed" })]));
+    // One that was refused has no number.
+    Same("", Steps(Use("c1", "TaskCreate", new { subject = "Read" }), Row("user", 3, Result("c1"))));
+    Same("Now a|Open b", Steps(Use("t", "TodoWrite", new { todos = new[] { new { content = "a", status = "in_progress" }, new { content = "b", status = "pending" } } })));
+    object plan = Use("p", "mcp__ccd_turn__update_plan", new { items = new[] { new { content = "a", status = "in_progress" }, new { content = "b", status = "pending" }, new { content = "c", status = "pending" } } });
+    Same("Done a|Now b|Open c", Steps(plan, Use("q", "mcp__ccd_turn__update_plan", new { advance = true })));
+    Same("Done a|Open b|Now c", Steps(plan, Use("q", "mcp__ccd_turn__update_plan", new { done = new[] { 1 }, start = 3 })));
+    Same("Done a|Done b|Done c", Steps(plan, Use("q", "mcp__ccd_turn__wrap_up", new { recap = "x" })));
+    // The next message clears what is done; one sent into the turn, or an agent's report, does not.
+    object[] half = [plan, Use("q", "mcp__ccd_turn__update_plan", new { advance = true })];
+    Same("Done a|Now b|Open c", Steps([.. half, Row("user", 1, "and this")]));
+    Same("Now b|Open c", Steps([.. half, Row("assistant", 2, Say("ok"), "end_turn"), Row("user", 1, "go on")]));
+    Same("Done a|Now b|Open c", Steps([.. half, Row("assistant", 2, Say("ok"), "end_turn"), Row("user", 1, "<task-notification>x")]));
+});
+Test("steps and agents stand beneath the one they belong to", () =>
+{
+    void Agent(string id, string call, string about, params object[] rows)
+    {
+        Write($"tree/projects/a/s/subagents/agent-{id}.jsonl", rows);
+        File.WriteAllText(Path.Combine(temp, $"tree/projects/a/s/subagents/agent-{id}.meta.json"), J(new { toolUseId = call, description = about }));
+    }
+    object start = Row("user", 25, "x");
+    object[] main = [start, UseAt(24, "c1", "TaskCreate", new { subject = "Fix" }), Made("c1", "1"), UseAt(24, "c2", "TaskCreate", new { subject = "Test" }), Made("c2", "2"), UseAt(23, "u1", "TaskUpdate", new { taskId = "1", status = "in_progress" }), UseAt(20, "g1", "Agent", new { description = "x" })];
+    Write("tree/projects/a/s.jsonl", main);
+    Agent("b", "g1", "Build it", Row("user", 19, "x", side: true), UseAt(18, "t", "TodoWrite", new { todos = new[] { new { content = "Compile", status = "in_progress" } } }, side: true), UseAt(2, "g2", "Agent", new { description = "y" }, side: true));
+    Agent("c", "g2", "Look around", Row("user", 1, "x", side: true));
+    Agent("d", "g9", "Finished one", Row("assistant", 1, Say("ok"), "end_turn", side: true));
+    var card = new ClaudeSource(Path.Combine(temp, "tree")).Look(NOW);
+    // Silent for 20 minutes itself, but its agents are not.
+    Same((State.Working, "working · 0 of 2"), (card.State, card.Word));
+    Same("●Fix|.↳ Build it|..●Compile|..↳ Look around|○Test", Lines(card));
+    // An agent ticks off a task of the session's.
+    Agent("c", "g2", "Look around", Row("user", 1, "x", side: true), UseAt(1, "u", "TaskUpdate", new { taskId = "1", status = "completed" }, side: true));
+    card = new ClaudeSource(Path.Combine(temp, "tree")).Look(NOW);
+    Same("working · 1 of 2", card.Word);
+    Same("✓Fix|↳ Build it|.●Compile|.↳ Look around|○Test", Lines(card));
+});
+Test("long lists are short, two sessions are told apart, and one at rest shows no steps", () =>
+{
+    var many = Enumerable.Range(1, 9).Select(i => (i < 4 ? Mark.Done : i == 4 ? Mark.Now : Mark.Open, $"s{i}")).ToList();
+    Same("3 steps done|s4|s5|s6|3 more open", string.Join("|", StepList.Few(many, 0, []).Select(s => s.Text)));
+    Told One(string folder, Turn turn) => new("", "m", turn, NOW) { Subs = [new(Mark.Now, "a")], Total = 1, Folder = folder };
+    Same("p · 0 of 1|●a|q · 0 of 1|●a", Lines(Cards.Of("Claude", true, [One("p", Turn.Running), One("q", Turn.Running)], NOW)));
+    Same("", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW)));
+    Same(14, Cards.Of("Claude", true, [new("", "m", Turn.Running, NOW) { Subs = Enumerable.Repeat(new Sub(Mark.Now, "a"), 30).ToList() }], NOW).Subs.Count);
 });
 
 // --- Gemini, by the cases of hooks/others/others.test.tsx ---------------------
@@ -285,7 +354,11 @@ static class Picture
             ApplicationConfiguration.Initialize();
             using var popup = new Popup();
             popup.Tell([
-                Cards.Of("Claude", true, [new("Claude Code", "claude-opus-5-6", Turn.Running, now), new("Agent", "claude-haiku-5-5", Turn.Running, now)], now),
+                Cards.Of("Claude", true, [new("Claude Code", "claude-opus-5-6", Turn.Running, now)
+                {
+                    Done = 1, Total = 4,
+                    Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the fix"), new(Mark.Now, "↳ Test the login on a phone", 1), new(Mark.Done, "Open the page", 2), new(Mark.Now, "Fill in the form and send it off with a rather long name", 2), new(Mark.Open, "Update the docs"), new(Mark.Open, "Release")],
+                }], now),
                 Cards.Of("Gemini", true, [new("Gemini CLI", "gemini-3-pro", Turn.Asking, now.AddMinutes(-3))], now),
                 Cards.Of("Hermes", false, [], now)]);
             _ = popup.Handle;

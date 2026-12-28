@@ -6,6 +6,7 @@ import { AMBER, BAR_H, CLAY as HANDS_ON, GREEN, HEAD_H, PAD, RED, TEXT_X, cardHe
 import type { Pair } from './draw'
 import { tr } from './lang'
 import type { Both } from './lang'
+import { nested } from './tasks'
 
 export const ROLE: Record<Role, { name: Both; color: Pair }> = {
   chef: { name: ['Claude · Project lead', 'Claude · Projektleiter'], color: ['#c4572f', '#f0906b'] },
@@ -237,18 +238,20 @@ export const rowsOf = (
       clock: time((a.endedAt ?? Math.max(now, a.startedAt)) - a.startedAt),
       ...(isRunning && { ticks: Math.max(0, now - a.startedAt) }),
       rest: isRunning ? restOf(a, now, median(typical[a.type ?? ''] ?? [])) : { share: a.state === 'fertig' ? 1 : 0 },
+      ...(isRunning && a.steps?.length && { steps: a.steps }),
     })
   }
-  return rows.slice(0, MOST)
+  return nested(rows, agents).slice(0, MOST)
 }
 
 /** When each step was begun and finished, carried from one state of the plan to the next. */
 export const stampSteps = (before: Step[], after: Step[], now: number): Step[] =>
-  after.map(({ content, status }) => {
-    const old = before.find(x => x.content === content)
+  after.map(({ id, content, status }) => {
+    const old = before.find(x => (id === undefined ? x.content === content : x.id === id))
     const startedAt = old?.startedAt ?? (status === 'in_progress' ? now : undefined)
-    if (status !== 'completed') return { content, status, ...(startedAt !== undefined && { startedAt }) }
+    if (status !== 'completed') return { ...(id !== undefined && { id }), content, status, ...(startedAt !== undefined && { startedAt }) }
     return {
+      ...(id !== undefined && { id }),
       content,
       status,
       endedAt: old?.endedAt ?? now,
@@ -439,7 +442,8 @@ export const rowSvg = (W: number, d: Row): string => {
   const room = w - widthOf(rest, 11.5) * 1.08 - 14
   const note = room > 50 ? fit(d.note, 11, room) : ''
   const nameRoom = (w - widthOf(d.clock, 12) - 8) * 0.95
-  const name = widthOf(d.name, 13) > nameRoom ? (d.name.split(' · ')[0] ?? d.name) : d.name
+  const called = d.depth ? `↳ ${d.name}` : d.name
+  const name = widthOf(called, 13) > nameRoom ? (called.split(' · ')[0] ?? called) : called
   return svg(
     W,
     ROW_H,
@@ -537,4 +541,4 @@ export const ideaSvg = (W: number, idea: { text: string; from: string; isPicked:
 }
 
 export const rowAlt = (d: Row): string =>
-  [`${d.name}: ${d.doing}`, d.note, isBusy(d) && d.mood !== 'fragt' && restText(d.rest)].filter(Boolean).join('. ')
+  [`${d.name}${d.under ? ` (${tr('started by', 'gestartet von')} ${d.under})` : ''}: ${d.doing}`, d.note, isBusy(d) && d.mood !== 'fragt' && restText(d.rest)].filter(Boolean).join('. ')

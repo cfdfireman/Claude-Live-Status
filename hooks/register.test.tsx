@@ -900,3 +900,64 @@ test('on Windows every folder is searched, but not the home folder or a whole dr
   }
   expect(roots.length).toBe(1)
 })
+
+// --- tasks and what stands beneath an agent ---------------------------------
+
+const withTasks = (on: any) => {
+  let made = 0
+  on('tool.call', (_: unknown, e: any) => ({
+    result: e.tool === 'TaskCreate' ? { task: { id: String(++made), subject: e.subject } } : e.tool === 'TaskUpdate' ? { success: e.taskId !== '99', taskId: e.taskId, updatedFields: [] } : {},
+  }))
+}
+
+test("the task tools' list shows like any other, and changes task by task", async ($, on) => {
+  const clock = { at: 1000 }
+  withAgents(on, clock)
+  withTasks(on)
+  const raise = $ as any
+  const has = async (...wanted: string[]) => {
+    for (const surface of ['terminal', 'desktop', 'vscode', 'mobile']) for (const x of wanted) expect(await shown($, surface)).toContain(x)
+  }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await raise.turn.start({ text: 'Los', turnId: 't1' })
+  for (const subject of ['Lesen', 'Bauen', 'Testen']) await $.tool.call({ tool: 'TaskCreate', subject, description: 'x' } as any)
+  await has('3 offen', 'Lesen', 'Bauen', 'Testen')
+  const change = (taskId: string, more: object) => $.tool.call({ tool: 'TaskUpdate', taskId, ...more } as any)
+  await change('1', { status: 'in_progress' })
+  await has('1 aktiv · 2 offen')
+  clock.at = 31_000
+  await change('1', { status: 'completed' })
+  await change('2', { status: 'in_progress', subject: 'Umbauen' })
+  await change('3', { status: 'deleted' })
+  await change('99', { status: 'completed' })
+  await has('1 aktiv · 1 fertig', '30 s', 'Umbauen')
+  expect(await shown($, 'desktop')).not.toContain('Testen')
+  // The calls that keep the list are no work of their own.
+  expect(await shown($, 'desktop')).not.toContain('TaskUpdate')
+})
+
+test("an agent's own steps stand beneath it, and an agent beneath the one that started it", async ($, on) => {
+  withAgents(on, { at: 1000 })
+  withTasks(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await ($ as any).turn.start({ text: 'Los', turnId: 't1' })
+  await spawn($, 'Login umbauen', 'general-purpose')
+  await spawn($, 'Preise recherchieren', 'Explore')
+  await spawn($, 'Quellen suchen', 'Explore', { parentAgentId: 'a1' })
+  const call = (tool: string, more: object, agentId?: string) => ($ as any).tool.call({ tool, ...more, ...(agentId && { agentId }) })
+  for (const subject of ['Eins', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs']) await call('TaskCreate', { subject, description: '' }, 'a1')
+  await call('TaskUpdate', { taskId: '1', status: 'completed' }, 'a1')
+  // Changed by another than the one who made it.
+  await call('TaskUpdate', { taskId: '2', status: 'in_progress' })
+  await call('TodoWrite', { todos: [{ content: 'Seiten lesen', status: 'in_progress', activeForm: '' }] }, 'a2')
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile']) {
+    const tree = await shown($, surface)
+    for (const x of ['Eins', 'Zwei', 'Drei', 'Vier', '2 weitere offen', 'Seiten lesen', '↳']) expect(tree).toContain(x)
+    expect(tree).not.toContain('Fünf')
+    const order = ['Login umbauen', 'Zwei', 'Quellen suchen', 'Preise recherchieren', 'Seiten lesen'].map(x => tree.lastIndexOf(x))
+    expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true)
+  }
+  // Claude's own plan holds none of them.
+  expect(await shown($, 'desktop')).toContain('4 aktiv')
+  expect(await shown($, 'desktop')).toContain('gestartet von Assistent')
+})

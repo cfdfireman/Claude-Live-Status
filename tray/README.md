@@ -12,35 +12,38 @@ plugin's panel is closed. It is separate from the plugin: installing the plugin 
 | gray ring | nothing recent, or nothing found |
 
 With several at once the most urgent one shows: needs you, then error, then working. Click the icon for each tool's state,
-model and last activity. Right-click it for notifications, starting with Windows (both off at first) and Quit.
+model and last activity. For Claude Code its steps show as well, with the agents at work and their own steps beneath. Right-click it for notifications, starting with Windows (both off at first) and Quit.
 
 ## Install
 
-Needs Windows and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). In PowerShell:
+Needs 64-bit Windows 10 or 11 and nothing else. In PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-It downloads the source, builds it, puts it into `%LOCALAPPDATA%\Programs\LiveStatusTray`, adds it to the Start menu and
+It downloads the ready-built app (about 55 MB, .NET is in it), checks it, puts it into `%LOCALAPPDATA%\Programs\LiveStatusTray`, adds it to the Start menu and
 starts it. Run it again to update. To remove it, turn off "Start with Windows", quit it, and delete that folder and the
 Start menu entry.
 
 ## Build it yourself
 
-To run a built copy, the .NET 11 Desktop Runtime is enough.
+Needs the .NET 11 SDK.
 
 ```
 dotnet publish tray/LiveStatusTray.csproj -c Release -o tray/dist
 dotnet run --project tray/tests
 ```
 
+`tray/release.ps1` prepares a new version for the installer; the steps are at its top.
+
 `dotnet run --project tray/tests -- live` says once what is found on this computer.
 
 ## What it reads
 
-Only files on this computer, only for reading, and nothing is sent anywhere. Kept are the model, the time and whether the
-turn is over, never what was said.
+Only files on this computer, only for reading, and nothing is sent anywhere. What was said is not kept. Kept are the model,
+the time and whether the turn is over, and of Claude Code the names of its steps, agents and folders. Those stay in memory
+and are gone when the app ends.
 
 - **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`)
 - **Gemini CLI and Antigravity:** `~/.gemini` (or `GEMINI_CLI_HOME`)
@@ -48,6 +51,7 @@ turn is over, never what was said.
 
 ## Good to know
 
+- Steps show for Claude Code only, not for Gemini and Hermes.
 - "Needs you" covers questions and plans of Claude Code. A plain permission prompt still shows as working.
 - Chats in a browser and the Gemini desktop app are not seen.
 - A tool that ends in the middle of a turn shows as working for up to 10 minutes.

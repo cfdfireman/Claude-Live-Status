@@ -26,7 +26,12 @@ claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 
 Then start a new session.
 
-## What's new in 1.12
+## What's new in 1.13
+
+- **Subtasks:** each agent's own steps, and the agents it started, stand beneath it.
+- **[Live Status Tray](tray/README.md):** a separate small Windows app that shows the same from the taskbar.
+
+Since 1.12:
 
 - Two new cards for **Gemini** and **Hermes Agent**: whether it is at work, its model, its last activity and its tokens. Each shows only where the tool is set up; otherwise the panel stays as it was.
 
@@ -43,7 +48,7 @@ claude plugin update live-status@live-status-gemini-hermes
 
 - **Usage limits:** 5 hours and week, when they reset, and whether they last at your pace.
 - **Agents:** an animated figure for each trade, what it is doing, for how long, and an estimate of the time left.
-- **Steps** of the current task: done, running and still to come.
+- **Steps** of the current task: done, running and still to come. An agent's own steps stand beneath it, and so do the agents it started.
 - **Gemini** and **Hermes Agent**, each only where it is set up: state, model, last activity and the tokens of the latest session.
 - **Suggestions** the agents had along the way. Pick some and they go into your prompt box; you send them yourself.
 - **The newest picture** of your project. Leaf through the last twelve, or click one to open it in full size.

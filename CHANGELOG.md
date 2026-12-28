@@ -2,6 +2,12 @@
 
 [Deutsch](#deutsch)
 
+## 1.13.0 (2026-12-28)
+
+- **New:** the steps an agent sets itself stand beneath it, and an agent another agent started stands beneath that one, marked with ↳. A click on an agent that is done lists all its steps.
+- **Fixed:** tasks kept with Claude Code's own task tools (`TaskCreate`, `TaskUpdate`) did not show. They now do, like the desktop app's list.
+- **New:** [Live Status Tray](tray/README.md), a separate Windows app that shows the same from the taskbar.
+
 ## 1.12.1 (2026-12-28)
 
 - **Fixed (German):** the line with the tokens on the Gemini and Hermes cards was cut off at the usual width of the panel.
@@ -57,6 +63,12 @@ The plugin now has full Mac support.
 ---
 
 ## Deutsch
+
+### 1.13.0 (28.12.2026)
+
+- **Neu:** Die Schritte, die sich ein Agent selbst setzt, stehen unter ihm, und ein Agent, den ein anderer gestartet hat, steht unter diesem, mit ↳ davor. Ein Klick auf einen fertigen Agenten zeigt alle seine Schritte.
+- **Behoben:** Aufgaben aus Claude Codes eigenen Werkzeugen (`TaskCreate`, `TaskUpdate`) wurden nicht gezeigt. Jetzt erscheinen sie wie die Liste der Desktop-App.
+- **Neu:** [Live Status Tray](tray/README.md), eine eigene Windows-App, die dasselbe in der Taskleiste zeigt (auf Englisch).
 
 ### 1.12.1 (28.12.2026)
 

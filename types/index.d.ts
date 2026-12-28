@@ -26,6 +26,8 @@ export type Call = {
 }
 
 export type Step = {
+  // Its number, where it comes from the task tools.
+  id?: string
   content: string
   status: 'pending' | 'in_progress' | 'completed'
   startedAt?: number
@@ -58,6 +60,9 @@ export type Agent = {
   // The task as given, and the first line of the report it handed in.
   task?: string
   report?: string
+  // The agent that started it; none where it was Claude itself. And the steps it set itself.
+  parentId?: string
+  steps?: Step[]
   // Finished before the person's newest task: no longer listed.
   isPast?: true
 }
@@ -80,6 +85,10 @@ export type Row = {
   // How long it has been at it, in milliseconds, while its clock runs.
   ticks?: number
   rest: { ms?: number; share?: number }
+  // How deep it stands beneath other agents, and the name of the one that started it.
+  depth?: number
+  under?: string
+  steps?: Step[]
 }
 
 /** A line beneath those at work: an agent or a step of the plan, through or still to come. */

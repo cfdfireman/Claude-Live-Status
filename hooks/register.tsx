@@ -18,6 +18,7 @@ import { GAP, roomOf, shareOut } from './layout'
 import { ARROW_W, EMPTY_H, arrowSvg, emptySvg, heightOf, leaf, openPhoto, photoNow, photoSvg, watchPhotos } from './photo'
 import { EVERY, NAME, loadOthers, lookAgain, lookAround, otherAlt, otherHeight, otherSvg, othersNow, setOthers } from './others/index'
 import { SHIFT_W, arranged, loadOrder, resetOrder, shift, shiftArrows } from './order'
+import { SUB_H, SUB_MARK, subSvg, subsOf, withTask } from './tasks'
 import type { Telling } from './roadmap'
 import { ASK_H, acceptText, askSvg, isWayWide, readRoadmap, roadmapNow, roadmapView, waitingIn, wayAlt, wayCard, widenWay } from './roadmap'
 
@@ -123,6 +124,44 @@ const planFrom = (prev: Step[], tool: string, input: Record<string, unknown>): S
     list = list.map((s, i) => (i + 1 === start ? { ...s, status: 'in_progress' } : s))
   }
   return list
+}
+
+// Takes a new state of Claude's own plan over. A new list starts the count anew; a finished step sets the pace.
+async function changePlan($: EngineInterface, change: (before: Step[]) => Step[], at: number, isWhole = false): Promise<void> {
+  const doneOf = (list: Step[]): number => list.filter(x => x.status === 'completed').length
+  const before = await read($, plan)
+  const planned = change(before)
+  if (planned === before) return
+  const after = stampSteps(before, planned, at)
+  // Changed as it is by then: two calls at once must not undo each other.
+  await update($, plan, now => (now === before ? after : stampSteps(now, change(now), at)))
+  const isNew = isWhole && !before.some(x => after.some(y => y.content === x.content))
+  await update($, status, prev => ({
+    ...prev,
+    ...(isNew && { stepsBefore: doneOf(after) }),
+    ...(doneOf(after) !== doneOf(before) && { stepAt: at }),
+  }))
+}
+
+// The same for the steps of an agent.
+async function changeSteps($: EngineInterface, id: string, change: (before: Step[]) => Step[], at: number): Promise<void> {
+  await update($, agents, list =>
+    list.map(a => {
+      if (a.id !== id) return a
+      const before = a.steps ?? []
+      const planned = change(before)
+      return planned === before ? a : { ...a, steps: stampSteps(before, planned, at) }
+    }),
+  )
+}
+
+// A call of the task tools that went through. A new task belongs to whoever made it; any agent may change it later, since
+// all of a session write to one list.
+async function takeTask($: EngineInterface, agentId: string | undefined, tool: string, input: unknown, result: unknown, at: number): Promise<void> {
+  const change = (steps: Step[]): Step[] => withTask(steps, tool, input, result)
+  if (tool === 'TaskCreate') return agentId === undefined ? changePlan($, change, at) : changeSteps($, agentId, change, at)
+  await changePlan($, change, at)
+  for (const a of await read($, agents)) if (a.steps && change(a.steps) !== a.steps) await changeSteps($, a.id, change, at)
 }
 
 async function measure($: EngineInterface): Promise<void> {
@@ -430,20 +469,9 @@ export const register: Register = (on, options) => {
     if (String(e.tool) === 'AskUserQuestion') void chime($, 'ask')
     if (e.agentId === undefined) {
       await update($, status, prev => ({ ...prev, phase: 'tool' as const, calls: prev.calls + (isBookkeeping(e.tool) ? 0 : 1) }))
-      const doneOf = (list: Step[]): number => list.filter(x => x.status === 'completed').length
-      const before = await read($, plan)
-      const planned = planFrom(before, e.tool, input)
-      if (planned !== before) {
-        const after = stampSteps(before, planned, at)
-        await update($, plan, () => after)
-        // A new list starts the count anew; a finished step sets the pace.
-        const isNew = Array.isArray(input.items) && !before.some(x => after.some(y => y.content === x.content))
-        await update($, status, prev => ({
-          ...prev,
-          ...(isNew && { stepsBefore: doneOf(after) }),
-          ...(doneOf(after) !== doneOf(before) && { stepAt: at }),
-        }))
-      }
+      await changePlan($, before => planFrom(before, e.tool, input), at, Array.isArray(input.items))
+    } else if (isBookkeeping(e.tool)) {
+      await changeSteps($, e.agentId, before => planFrom(before, e.tool, input), at)
     } else {
       const last = [nameOf(e.tool), call.detail].filter(Boolean).join(' · ')
       await update($, agents, list => list.map(a => (a.id === e.agentId ? { ...a, last } : a)))
@@ -453,6 +481,7 @@ export const register: Register = (on, options) => {
     try {
       const ran = await pass(e)
       state = ran.deny !== undefined ? 'abgelehnt' : ran.isError ? 'fehler' : 'ok'
+      if (state === 'ok' && /^Task(Create|Update)$/.test(e.tool)) await takeTask($, e.agentId, e.tool, input, ran.result, await $.clock.now()).catch(() => undefined)
       if (state === 'ok' && e.agentId !== undefined && String(e.tool) === HANDS_IN && typeof input.message === 'string') handedIn.set(e.agentId, input.message)
       return ran
     } finally {
@@ -502,6 +531,7 @@ export const register: Register = (on, options) => {
       type: e.subagentType,
       role: roleOf(e.subagentType, e.description, e.prompt),
       task: short(e.prompt, 280),
+      ...(e.parentAgentId !== undefined && { parentId: e.parentAgentId }),
     }
     await update($, agents, list => [...list.filter(a => a.id !== agent.id), { ...agent, nr: nextNr(list, agent) }].slice(-30))
     return started
@@ -568,6 +598,10 @@ export const register: Register = (on, options) => {
         open > 0 && `${open} ${tr('open', 'offen')}`,
       ].filter(Boolean).join(' · ') || tr('nobody at work', 'niemand aktiv')
 
+    // Every step of an agent that is through; while it works they stand beneath it anyway.
+    const stepsOf = (agent: Agent | undefined): string[] =>
+      agent && agent.state !== 'läuft' ? (agent.steps ?? []).map(x => `${SUB_MARK[x.status === 'completed' ? 'ok' : x.status === 'in_progress' ? 'now' : 'to']} ${x.content}`) : []
+
     const row = (c: Call) => (
       <Text key={c.id} wrap="truncate-end">
         <Text color={MARK[c.state][1]}>{MARK[c.state][0]}</Text> <Text weight="semibold">{nameOf(c.tool)}</Text>{' '}
@@ -601,6 +635,7 @@ export const register: Register = (on, options) => {
             {modelName(model)} · {isMain ? s.calls : own.length} {tr('calls', 'Aufrufe')}
           </Text>
           {agent?.report ? <Text wrap="wrap">{tr('Result', 'Ergebnis')}: {agent.report}</Text> : null}
+          {stepsOf(agent).map((x, i) => <Text key={`step-${i}`} dimColor wrap="truncate-end">{x}</Text>)}
           {own.slice(-3).reverse().map(row)}
           {!isMain && (
             <Button
@@ -682,6 +717,7 @@ export const register: Register = (on, options) => {
           { text: (isMain ? s.prompt : agent?.task) || tr('No task text known.', 'Kein Auftragstext bekannt.'), most: 8 },
           { text: `${modelName(model)} · ${isMain ? s.calls : own.length} ${tr('calls', 'Aufrufe')}`, look: 'dim' },
           ...(agent?.report ? [{ text: `${tr('Result', 'Ergebnis')}: ${agent.report}`, most: 8 }] : []),
+          ...stepsOf(agent).map((x): Line => ({ text: x, look: 'dim' })),
           ...own.slice(-3).reverse().map(
             (c): Line => ({
               text: [`${MARK[c.state][0]} ${nameOf(c.tool)}`, c.detail, c.endedAt !== undefined && time(c.endedAt - c.startedAt)].filter(Boolean).join(' · '),
@@ -719,7 +755,7 @@ export const register: Register = (on, options) => {
       const rows = (isFolded ? 1 : 0) + behind.length
       const isNoted = crew.some(d => d.id === chosen) || behind.some(x => x.agentId !== undefined && x.agentId === chosen)
       const noted = isNoted ? noteOf(chosen, { up: true, down: true }) : null
-      const agentsHeight = HEAD_H + tallyHeight(work.bar, countBelow) + rows * ITEM_H + crew.length * ROW_H + FOOT_H + (noted ? noted.height + (noted.isMain ? 0 : PILL_H) : 0)
+      const agentsHeight = HEAD_H + tallyHeight(work.bar, countBelow) + rows * ITEM_H + crew.length * ROW_H + crew.reduce((n, d) => n + subsOf(d.steps).length, 0) * SUB_H + FOOT_H + (noted ? noted.height + (noted.isMain ? 0 : PILL_H) : 0)
       const ideasHeight = offered.length ? HEAD_H + offered.reduce((n, x) => n + x.height, 0) + PILL_H + FOOT_H : 0
       const heights = [limitsHeight(limits, forecast), asks ? ASK_H : 0, agentsHeight, ideasHeight, ...tools.map(otherHeight), isEmpty ? EMPTY_H : 0].filter(h => h > 0)
       const others = heights.reduce((n, h) => n + h, 0) + GAP * (heights.length - 1 + (picture ? 1 : 0) + (way ? 1 : 0))
@@ -799,6 +835,9 @@ export const register: Register = (on, options) => {
                       <Svg source={rowSvg(words, d)} alt={rowAlt(d)} width={words} height={ROW_H} />
                     </Box>
                   </Button>
+                  {subsOf(d.steps).map((x, k) => (
+                    <Svg key={`sub-${d.id}-${k}`} source={subSvg(W, x, link.down)} alt={`${SUB_MARK[x.mark]} ${x.title}`} width={W} height={SUB_H} />
+                  ))}
                   {notesOf(d.id, link)}
                 </Box>
               )
@@ -934,10 +973,10 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column">
           <Text weight="semibold">{tr('Agents', 'Agenten')} · {count}</Text>
           {crew.map(d => (
-            <Box key={`row-${d.id}`} flexDirection="column">
+            <Box key={`row-${d.id}`} flexDirection="column" paddingLeft={2 * (d.depth ?? 0)}>
               <Text wrap="truncate-end">
                 <Text weight="semibold" color={ROLE[d.role].color[1]}>
-                  {d.mood === 'fertig' ? '✓' : d.mood === 'fehler' ? '✗' : '●'} {d.name}
+                  {d.depth ? '↳ ' : ''}{d.mood === 'fertig' ? '✓' : d.mood === 'fehler' ? '✗' : '●'} {d.name}
                 </Text>{' '}
                 <Text dimColor>{d.clock}</Text>
               </Text>
@@ -946,6 +985,11 @@ export const register: Register = (on, options) => {
                 {d.note}
                 {isBusy(d) && d.mood !== 'fragt' ? ` · ${restText(d.rest)}` : ''}
               </Text>
+              {subsOf(d.steps).map((x, i) => (
+                <Text key={`sub-${d.id}-${i}`} dimColor={x.mark !== 'now'} wrap="truncate-end">
+                  {'  '}{SUB_MARK[x.mark]} {x.title}
+                </Text>
+              ))}
               <Button key={`look-${d.id}`} label={d.id === chosen ? tr('Less', 'Weniger') : 'Details'} plain dimColor onPress={() => look(d.id)} />
               {detailsOf(d.id)}
             </Box>

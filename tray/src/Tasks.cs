@@ -1,0 +1,118 @@
+using System.Text.Json;
+
+namespace LiveStatus;
+
+public enum Mark { Open, Now, Done, Note }
+
+/// <summary>A line beneath a tool: one of its steps, or an agent at work.</summary>
+public sealed record Sub(Mark Mark, string Text, int Depth = 0)
+{
+    public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", _ => "" };
+}
+
+public sealed class Step
+{
+    public string? Id;
+    public string Text = "";
+    public Mark Mark;
+    public DateTimeOffset? At;
+}
+
+/// <summary>
+/// The steps a session, or an agent, keeps: by the task tools, the todo tool or the desktop app's list. The same as the
+/// panel's planFrom and hooks/tasks.ts. Only their names are kept, and only while the app runs.
+/// </summary>
+public sealed class StepList
+{
+    const int Most = 40;
+    readonly Dictionary<string, string> _asked = [];
+    public List<Step> Steps { get; private set; } = [];
+    /// <summary>Changes to tasks somebody else made: all agents of a session write to one list.</summary>
+    public List<(string Id, Mark? Mark, string Text, DateTimeOffset? At)> Foreign { get; } = [];
+
+    public void Called(string tool, string callId, JsonElement input, DateTimeOffset? at)
+    {
+        switch (tool)
+        {
+            case "TaskCreate":
+                _asked[callId] = Line(input.Text("subject"));
+                break;
+            case "TaskUpdate":
+                Change(input, at);
+                break;
+            case "TodoWrite":
+                Steps = Whole(input.Items("todos"));
+                break;
+            case "mcp__ccd_turn__wrap_up":
+                foreach (var s in Steps) s.Mark = Mark.Done;
+                break;
+            case "mcp__ccd_turn__update_plan":
+                if (input.Get("items")?.ValueKind == JsonValueKind.Array) { Steps = Whole(input.Items("items")); break; }
+                if (input.IsTrue("advance"))
+                {
+                    if (Steps.Find(s => s.Mark == Mark.Now) is { } now) now.Mark = Mark.Done;
+                    if (Steps.Find(s => s.Mark == Mark.Open) is { } next) next.Mark = Mark.Now;
+                }
+                foreach (var n in input.Items("done")) if (At(n) is { } done) done.Mark = Mark.Done;
+                if (input.Get("start") is { } start && At(start) is { } started) started.Mark = Mark.Now;
+                break;
+        }
+    }
+
+    /// <summary>A new task has its number only in the answer.</summary>
+    public void Answered(string callId, JsonElement? result)
+    {
+        if (!_asked.Remove(callId, out var text) || result?.Get("task") is not { } task) return;
+        var id = Id(task.Get("id"));
+        if (id is null) return;
+        Steps.RemoveAll(s => s.Id == id);
+        Steps.Add(new() { Id = id, Text = text.Length > 0 ? text : Line(task.Text("subject")) });
+        if (Steps.Count > Most) Steps.RemoveAt(0);
+    }
+
+    /// <summary>The person's next message: what is done goes, what is left stays.</summary>
+    public void Begin()
+    {
+        Steps.RemoveAll(s => s.Mark == Mark.Done);
+        Foreign.Clear();
+    }
+
+    void Change(JsonElement input, DateTimeOffset? at)
+    {
+        if (Id(input.Get("taskId")) is not { } id) return;
+        var status = input.Text("status");
+        if (Steps.Find(s => s.Id == id) is not { } step)
+        {
+            if (status != "deleted") Foreign.Add((id, status == "" ? null : MarkOf(status), Line(input.Text("subject")), at));
+            return;
+        }
+        if (status == "deleted") { Steps.Remove(step); return; }
+        if (status != "") { step.Mark = MarkOf(status); step.At = at; }
+        if (input.Text("subject") is { Length: > 0 } text) step.Text = Line(text);
+    }
+
+    Step? At(JsonElement n) => n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) && i >= 1 && i <= Steps.Count ? Steps[i - 1] : null;
+    static List<Step> Whole(IEnumerable<JsonElement> items) =>
+        items.Take(Most).Select(x => new Step { Text = Line(x.Text("content")), Mark = MarkOf(x.Text("status")) }).ToList();
+    static Mark MarkOf(string status) => status switch { "completed" => Mark.Done, "in_progress" => Mark.Now, _ => Mark.Open };
+    static string? Id(JsonElement? e) => e?.ValueKind switch { JsonValueKind.String => e.Value.GetString(), JsonValueKind.Number => e.Value.GetRawText(), _ => null };
+    public static string Line(string s)
+    {
+        var line = string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        line = new string(line.Where(c => !char.IsControl(c)).ToArray());
+        return line.Length > 120 ? line[..119] + "…" : line;
+    }
+
+    /// <summary>In a few lines: from three on those done are only counted, and of those to come the next two show.</summary>
+    public static IEnumerable<Sub> Few(IReadOnlyList<(Mark Mark, string Text)> steps, int depth, IEnumerable<Sub> atWork)
+    {
+        var done = steps.Where(s => s.Mark == Mark.Done).ToList();
+        var next = steps.Where(s => s.Mark == Mark.Open).ToList();
+        if (done.Count > 2) yield return new(Mark.Done, $"{done.Count} steps done", depth);
+        else foreach (var s in done) yield return new(Mark.Done, s.Text, depth);
+        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth);
+        foreach (var s in atWork) yield return s;
+        foreach (var s in next.Take(next.Count > 3 ? 2 : 3)) yield return new(Mark.Open, s.Text, depth);
+        if (next.Count > 3) yield return new(Mark.Open, $"{next.Count - 2} more open", depth);
+    }
+}

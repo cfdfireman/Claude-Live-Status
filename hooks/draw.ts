@@ -65,7 +65,7 @@ export const nameOf = (tool: string): string => {
 }
 
 /** The app's own bookkeeping calls: the plan shows what they say. */
-export const isBookkeeping = (tool: string): boolean => tool.startsWith('mcp__ccd_turn__') || tool === 'TodoWrite'
+export const isBookkeeping = (tool: string): boolean => tool.startsWith('mcp__ccd_turn__') || /^(TodoWrite|Task(Create|Update|List|Get))$/.test(tool)
 
 export const time = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000))

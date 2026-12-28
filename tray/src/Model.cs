@@ -6,10 +6,19 @@ public enum Turn { Done, Running, Asking, Failed }
 /// <summary>What is shown. Ordered by urgency: the tray icon takes the highest.</summary>
 public enum State { None, Quiet, Idle, Working, Error, Waiting }
 
-/// <summary>What one session says of itself. Never holds anything that was written in it.</summary>
-public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset? LastAt);
+/// <summary>What one session says of itself: never what was said in it, and of its work only the names of the steps.</summary>
+public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset? LastAt)
+{
+    public IReadOnlyList<Sub> Subs { get; init; } = [];
+    public int Done { get; init; }
+    public int Total { get; init; }
+    public string Folder { get; init; } = "";
+}
 
-public sealed record Card(string Name, State State, string Word, string Main, string Source, DateTimeOffset? LastAt);
+public sealed record Card(string Name, State State, string Word, string Main, string Source, DateTimeOffset? LastAt)
+{
+    public IReadOnlyList<Sub> Subs { get; init; } = [];
+}
 
 public static class Cards
 {
@@ -17,6 +26,8 @@ public static class Cards
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(10);
     /// <summary>A question may stay open for longer, but not for ever: its window may be gone.</summary>
     public static readonly TimeSpan Unanswered = TimeSpan.FromHours(2);
+
+    const int MostSubs = 14;
 
     public static State StateOf(Told told, DateTimeOffset now)
     {
@@ -47,9 +58,17 @@ public static class Cards
             State.Quiet => "no recent activity",
             _ => "idle",
         };
-        var source = active.Count > 1 ? $"{active.Count} active" : shown.Source;
-        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt);
+        var source = active.Count > 1 ? $"{active.Count} sessions" : shown.Source;
+        if (state >= State.Working && active.Count == 1 && shown.Total > 0) word += $" · {shown.Done} of {shown.Total}";
+        // With several at work each has its folder's name above its steps.
+        var subs = active.Count < 2 ? active.SelectMany(x => x.told.Subs)
+            : active.OrderByDescending(x => x.state).Where(x => x.told.Subs.Count > 0)
+                .SelectMany(x => x.told.Subs.Prepend(new(Mark.Note, $"{x.told.Folder}{(x.told.Total > 0 ? $" · {x.told.Done} of {x.told.Total}" : "")}")));
+        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Subs = Fit(subs.ToList()) };
     }
+
+    static List<Sub> Fit(List<Sub> subs) =>
+        subs.Count <= MostSubs ? subs : [.. subs.Take(MostSubs - 1), new(Mark.Note, $"{subs.Count - MostSubs + 1} more")];
 
     /// <summary>A model as a person calls it: claude-opus-5-6 is Opus 5.6.</summary>
     public static string ModelText(string id)
