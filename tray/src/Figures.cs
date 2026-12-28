@@ -54,7 +54,7 @@ public static class Figures
         _ => Mood.Sleeps,
     };
 
-    /// <summary>The figure at its work on a tile. A step is 0.4 seconds.</summary>
+    /// <summary>The figure at its work on a tile. How long a step is, is set by the person.</summary>
     public static void Tile(Graphics g, string tool, Mood mood, int step, Rectangle at)
     {
         var look = All[tool];

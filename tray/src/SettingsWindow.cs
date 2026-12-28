@@ -49,6 +49,12 @@ public sealed class SettingsWindow : Form
             Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on),
             Box("Show the little figures", settings.Figures, on => Figures.AreOn = settings.Figures = on)]);
 
+        var often = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60, Margin = new(0, 2, 0, 0), AccessibleName = "Animation updates per second" };
+        often.Items.AddRange([.. Enumerable.Range(1, 5).Cast<object>()]);
+        often.SelectedItem = settings.Refresh;
+        often.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.Refresh = (int)often.SelectedItem!; settings.Save(); }); _changed(); };
+        Grid(all, [new Label { Text = "Animation updates per second", AutoSize = true, Margin = new(0, 6, 12, 3) }, often]);
+
         var close = new Button { Text = "Close", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new(0, 16, 0, 0), MinimumSize = new(88, 30) };
         close.Click += (_, _) => Close();
         all.Controls.Add(close);

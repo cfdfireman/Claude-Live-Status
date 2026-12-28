@@ -11,6 +11,8 @@ public sealed class Settings
 
     public bool Notify { get; set; }
     public bool Figures { get; set; } = true;
+    /// <summary>How often a second the icon, the island and the figures move, from 1 to 5.</summary>
+    public int Refresh { get; set => field = Math.Clamp(value, 1, 5); } = 2;
     public bool AutoUpdate { get; set; } = true;
     /// <summary>A version that did not start here.</summary>
     public string SkipVersion { get; set; } = "";

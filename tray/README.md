@@ -22,7 +22,8 @@ done is out of the way: "15 finished agents" or "3 steps done" is one line, and 
 A list longer than the screen scrolls with the mouse wheel. The island closes by the arrow at its top or by a click on a tool's row.
 
 Each tool has a little figure that acts out its state: at the laptop, asking, glad, in trouble or asleep. Claude's is the one of the
-panel. They can be switched off in the settings, and stand still where Windows is set to show no animations.
+panel. They can be switched off in the settings, and stand still where Windows is set to show no animations. How often a second they, the
+icon and the island move is set there too, from 1 to 5 (2 at first): less often spares the processor.
 
 Right-click it for:
 

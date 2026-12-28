@@ -31,7 +31,7 @@ sealed class Tray : ApplicationContext
 {
     readonly NotifyIcon _icon = new() { Text = "Live status", Visible = false };
     readonly Popup _popup = new();
-    readonly System.Windows.Forms.Timer _turning = new() { Interval = 400 };
+    readonly System.Windows.Forms.Timer _turning = new();
     readonly CancellationTokenSource _stop = new();
     readonly Settings _settings = Settings.Load();
     readonly News _news = new();
@@ -59,6 +59,7 @@ sealed class Tray : ApplicationContext
         _icon.ContextMenuStrip = menu;
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
         _icon.BalloonTipClicked += (_, _) => Toggle();
+        Pace();
         _turning.Tick += (_, _) => { _step++; Draw(); _island.Turn(_step); };
         Draw();
         _icon.Visible = true;
@@ -175,8 +176,11 @@ sealed class Tray : ApplicationContext
         if (_watcher.Demo is not null && !_popup.Visible) _popup.ShowAt(Cursor.Position);
     }
 
+    void Pace() { _turning.Interval = 1000 / _settings.Refresh; _popup.Pace(_settings.Refresh); }
+
     void Changed()
     {
+        Pace();
         if (_cards.Length > 0) _island.Tell(_cards);
         _watcher.Wake();
     }

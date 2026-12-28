@@ -644,6 +644,7 @@ Test("what is switched off is not shown, or not even read", () =>
     reads = 0;
     Same(0, new Watcher(tools, new() { OffTools = ["a", "b"] }).Look(NOW).Length);
     Same(0, reads);
+    Same("2 1 5 4", string.Join(" ", new[] { "{}", "{\"Refresh\":0}", "{\"Refresh\":99}", "{\"Refresh\":4}" }.Select(s => Settings.Read(s).Refresh)));
     // Settings of the version before, and broken ones.
     Same((true, 0), (Settings.Read("{\"Notify\":true}").Notify, Settings.Read("{\"OffTools\":null}").OffTools.Length));
     Same(false, Settings.Read("nonsense").Island);
