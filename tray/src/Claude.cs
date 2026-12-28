@@ -26,6 +26,10 @@ public sealed class ClaudeReader(bool isAgent) : ISessionReader
     public HashSet<string> Started { get; } = [];
     /// <summary>The folder it works in, by its last name.</summary>
     public string Folder { get; private set; } = "";
+    /// <summary>What it is at in a few words, for where it keeps no steps.</summary>
+    public string Doing { get; private set; } = "";
+    /// <summary>When the turn began: agents that ended since belong to it.</summary>
+    public DateTimeOffset? Begun { get; private set; }
     /// <summary>A session can go on in another program than it began in: the last one counts.</summary>
     public string App { get; private set; } = "";
 
@@ -47,7 +51,7 @@ public sealed class ClaudeReader(bool isAgent) : ISessionReader
         };
         var at = Json.Later(null, line.Text("timestamp"));
         if (type == "assistant") Answered(line, message, at);
-        else if (!Asked(line, message)) return;
+        else if (!Asked(line, message, at)) return;
         LastAt = Json.Later(LastAt, line.Text("timestamp"));
     }
 
@@ -62,14 +66,18 @@ public sealed class ClaudeReader(bool isAgent) : ISessionReader
             if (tool == "SubagentHandback") _isHandedIn = true;
             else if (Asks.Contains(tool)) _open.Add(id);
             else if (tool is "Agent" or "Task") Started.Add(id);
-            else if (part.Get("input") is { } input) List.Called(tool, id, input, at);
+            else if (part.Get("input") is { } input)
+            {
+                List.Called(tool, id, input, at);
+                if (About(tool, input) is { Length: > 0 } about) Doing = about;
+            }
         }
         // While it is still being written there is no reason yet.
         if (message.Text("stop_reason") is not ("" or "tool_use" or "pause_turn") || _isHandedIn) End(Turn.Done);
         else _turn = Turn.Running;
     }
 
-    bool Asked(JsonElement line, JsonElement message)
+    bool Asked(JsonElement line, JsonElement message, DateTimeOffset? at)
     {
         var said = message.Text("content");
         foreach (var part in message.Items("content"))
@@ -88,13 +96,30 @@ public sealed class ClaudeReader(bool isAgent) : ISessionReader
             _open.Clear();
             _isHandedIn = false;
             // A turn also starts by itself, when an agent reports, and a message sent into a turn belongs to it.
-            if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) List.Begin();
+            if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); (Doing, Begun) = ("", at); }
         }
         _turn = _isHandedIn ? Turn.Done : Turn.Running;
         return true;
     }
 
-    void End(Turn how) { _open.Clear(); _turn = how; }
+    void End(Turn how) { _open.Clear(); _turn = how; Doing = ""; }
+
+    // The words Claude itself puts beside a command, or a file's name. Never the command: it may hold a password.
+    static string About(string tool, JsonElement input)
+    {
+        string File(string verb) => Files.NameOf(input.Text("file_path")) is { Length: > 0 } name ? $"{verb} {name}" : $"{verb} a file";
+        return StepList.Line(tool switch
+        {
+            "Bash" or "PowerShell" => input.Text("description") is { Length: > 0 } said ? said : "Run a command",
+            "Read" => File("Read"),
+            "Edit" or "MultiEdit" or "NotebookEdit" => File("Edit"),
+            "Write" => File("Write"),
+            "Grep" or "Glob" => "Search the files",
+            "WebSearch" => "Search the web",
+            "WebFetch" => "Read a web page",
+            _ => "",
+        });
+    }
 }
 
 public sealed class ClaudeSource(string home)
@@ -135,11 +160,11 @@ public sealed class ClaudeSource(string home)
             .ToDictionary(x => x.Path, x => (ClaudeReader)x.Reader, StringComparer.OrdinalIgnoreCase);
         var hosts = Hosts();
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
-            .Select(p => Session(read[p], agents.GetValueOrDefault(p, []).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(Path.GetFileNameWithoutExtension(p), ""), now)).ToList();
+            .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(Path.GetFileNameWithoutExtension(p), ""), now)).ToList();
         return new(true, sessions);
     }
 
-    Told Session(ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, DateTimeOffset now)
+    Told Session(string id, ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, DateTimeOffset now)
     {
         var atWork = agents.Where(a => a.Log.Turn == Turn.Running && now - a.Log.LastAt < Cards.Quiet).ToList();
         // What agents changed in tasks that are not their own, unless it was changed again since.
@@ -157,23 +182,38 @@ public sealed class ClaudeSource(string home)
             return (mark, text);
         }).ToList();
 
-        var left = atWork.ToList();
+        // Those that ended in this turn stay in sight until the next.
+        var ended = agents.Where(a => a.Log.Turn is Turn.Done or Turn.Failed && a.Log.LastAt >= main.Begun).ToList();
+        var left = atWork.Concat(ended).ToList();
         IEnumerable<Sub> Under(ClaudeReader parent, int depth)
         {
+            var (over, on) = (new List<Sub>(), new List<Sub>());
             foreach (var a in left.Where(a => parent.Started.Contains(StartOf(a.Path).Call)).ToList())
-                if (left.Remove(a)) foreach (var s in Agent(a, depth)) yield return s;
+            {
+                if (!left.Remove(a)) continue;
+                if (!ended.Contains(a)) { on.AddRange(Agent(a, depth)); continue; }
+                over.Add(new(Mark.Done, $"↳ {NameOf(a.Path)} · {(a.Log.Turn == Turn.Failed ? "error" : "done")}", depth));
+                // Its own agents may go on without it.
+                on.AddRange(Under(a.Log, depth).Where(s => s.Mark != Mark.Done));
+            }
+            return (over.Count > 3 ? [new(Mark.Done, $"↳ {over.Count} agents done", depth)] : over).Concat(on);
         }
+        string NameOf(string path) => StartOf(path).About is { Length: > 0 } about ? about : "Agent";
+        // Where no step says so, what it is doing right now.
+        IEnumerable<Sub> Now(ClaudeReader log, List<(Mark Mark, string)> of, int depth) =>
+            log.Turn == Turn.Running && log.Doing != "" && !of.Any(s => s.Mark == Mark.Now) ? [new(Mark.Now, log.Doing, depth)] : [];
         IEnumerable<Sub> Agent((string Path, ClaudeReader Log) a, int depth)
         {
-            var about = StartOf(a.Path).About;
-            yield return new(Mark.Now, $"↳ {(about.Length > 0 ? about : "Agent")}", depth);
+            yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth);
             var next = Math.Min(depth + 1, Deepest);
-            foreach (var s in StepList.Few(StepsOf(a.Log), next, Under(a.Log, next).ToList())) yield return s;
+            var own = StepsOf(a.Log);
+            foreach (var s in StepList.Few(own, next, Now(a.Log, own, next).Concat(Under(a.Log, next)).ToList())) yield return s;
         }
         var steps = StepsOf(main);
         var beneath = steps.Any(s => s.Item1 == Mark.Now) ? 1 : 0;
         var team = Under(main, beneath).ToList();
         // Where the one that started it is not known, or has ended.
+        left.RemoveAll(ended.Contains);
         while (left.Count > 0) { var a = left[0]; left.RemoveAt(0); team.AddRange(Agent(a, beneath)); }
 
         // Its process tells the program it runs in, such as a terminal within Android Studio. The desktop app names itself.
@@ -183,7 +223,8 @@ public sealed class ClaudeSource(string home)
         var lastAt = atWork.Select(a => a.Log.LastAt).Append(main.LastAt).Max();
         return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
         {
-            Subs = StepList.Few(steps, 0, team).ToList(),
+            Id = id,
+            Subs = StepList.Few(steps, 0, Now(main, steps, 0).Concat(team).ToList()).ToList(),
             Done = steps.Count(s => s.Item1 == Mark.Done),
             Total = steps.Count,
             Folder = main.Folder,

@@ -14,6 +14,8 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public int Done { get; init; }
     public int Total { get; init; }
     public string Folder { get; init; } = "";
+    /// <summary>Which session it is, so that several keep their order.</summary>
+    public string Id { get; init; } = "";
     /// <summary>The program it runs in, one of Apps, or empty where that is not known.</summary>
     public string App { get; init; } = "";
 }
@@ -35,7 +37,7 @@ public static class Cards
     public static readonly TimeSpan Slow = TimeSpan.FromSeconds(20);
     static readonly TimeSpan Unsettled = TimeSpan.FromMinutes(30);
 
-    const int MostSubs = 14;
+    const int MostSubs = 18;
 
     public static State StateOf(Told told, DateTimeOffset now)
     {
@@ -70,15 +72,40 @@ public static class Cards
         };
         var source = active.Count > 1 ? $"{active.Count} sessions" : shown.Source;
         if (state >= State.Working && active.Count == 1 && shown.Total > 0) word += $" · {shown.Done} of {shown.Total}";
-        // With several at work each has its folder's name above its steps.
-        var subs = active.Count < 2 ? active.SelectMany(x => x.told.Subs)
-            : active.OrderByDescending(x => x.state).Where(x => x.told.Subs.Count > 0)
-                .SelectMany(x => x.told.Subs.Prepend(new(Mark.Note, $"{x.told.Folder}{(x.told.Total > 0 ? $" · {x.told.Done} of {x.told.Total}" : "")}")));
-        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Subs = Fit(subs.ToList()) };
+        // With several at work each has its folder's name above its steps. One that has just ended shows what it did.
+        List<List<Sub>> subs = active.Count == 0 && state == State.Idle && now - shown.LastAt < Quiet
+            ? [shown.Subs.Select(s => s.Mark == Mark.Now ? s with { Mark = Mark.Open } : s).ToList()]
+            : active.Count < 2 ? active.Select(x => x.told.Subs.ToList()).ToList()
+            : active.OrderByDescending(x => x.state is State.Waiting or State.Maybe ? x.state : State.Working)
+                .ThenBy(x => x.told.Folder, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.told.Id, StringComparer.Ordinal)
+                .Where(x => x.told.Subs.Count > 0)
+                .Select(x => x.told.Subs.Prepend(new(Mark.Note, $"{x.told.Folder}{(x.told.Total > 0 ? $" · {x.told.Done} of {x.told.Total}" : "")}")).ToList()).ToList();
+        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Subs = Fit(subs) };
     }
 
-    static List<Sub> Fit(List<Sub> subs) =>
-        subs.Count <= MostSubs ? subs : [.. subs.Take(MostSubs - 1), new(Mark.Note, $"{subs.Count - MostSubs + 1} more")];
+    /// <summary>Each session has its share of the lines, and what a short one leaves goes to the others.</summary>
+    static List<Sub> Fit(List<List<Sub>> all)
+    {
+        var room = MostSubs;
+        var share = new int[all.Count];
+        var by = Enumerable.Range(0, all.Count).OrderBy(i => all[i].Count).ToList();
+        for (var k = 0; k < by.Count; k++) room -= share[by[k]] = Math.Min(all[by[k]].Count, Math.Max(3, room / (by.Count - k)));
+        return all.SelectMany((subs, i) => Cut(subs, share[i])).ToList();
+    }
+
+    // What is done goes first, then what is still to come: what is being done says the most.
+    static List<Sub> Cut(List<Sub> subs, int most)
+    {
+        if (subs.Count <= most) return subs;
+        var kept = subs.ToList();
+        while (kept.Count > most - 1)
+        {
+            var i = kept.FindLastIndex(s => s.Mark == Mark.Done);
+            if (i < 0) i = kept.FindLastIndex(s => s.Mark == Mark.Open);
+            kept.RemoveAt(i < 0 ? kept.Count - 1 : i);
+        }
+        return [.. kept, new(Mark.Note, $"{subs.Count - kept.Count} more")];
+    }
 
     /// <summary>A model as a person calls it: claude-opus-5-6 is Opus 5.6.</summary>
     public static string ModelText(string id)

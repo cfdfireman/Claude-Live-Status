@@ -139,7 +139,7 @@ public sealed class CodexSource(string home)
         var last = agents.Where(a => a.Parent == r.Id).Select(a => a.LastAt).Append(r.LastAt).Max();
         return new(r.Source, r.Model, r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now), last)
         {
-            Subs = StepList.Few(steps, 0, own).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
+            Id = r.Id, Subs = StepList.Few(steps, 0, own).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
         };
 
         IEnumerable<Sub> Under(string id, int depth)

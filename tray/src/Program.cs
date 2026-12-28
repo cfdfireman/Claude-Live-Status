@@ -10,12 +10,20 @@ static class Program
             CursorHooks.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), CursorHooks.DefaultNotes(), DateTimeOffset.UtcNow);
             return;
         }
-        using var only = new Mutex(true, @"Local\LiveStatusTray", out var isFirst);
+        var only = new Mutex(true, @"Local\LiveStatusTray", out var isFirst);
         if (!isFirst) return;
         ApplicationConfiguration.Initialize();
         // The menu and the settings follow Windows' light or dark.
         Application.SetColorMode(SystemColorMode.System);
-        Application.Run(new Tray());
+        var tray = new Tray(args is [Updater.Argument]);
+        Application.Run(tray);
+        only.Dispose();
+        if (!tray.IsReplaced || Updater.Apply(Environment.ProcessPath!, Updater.Start)) return;
+        // Not that one again.
+        var settings = Settings.Load();
+        settings.SkipVersion = tray.Next;
+        try { settings.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
 
@@ -35,7 +43,11 @@ sealed class Tray : ApplicationContext
     State _state = State.None;
     int _step;
 
-    public Tray()
+    /// <summary>It ends only to make room for a newer version.</summary>
+    public bool IsReplaced { get; private set; }
+    public string Next { get; private set; } = "";
+
+    public Tray(bool isUpdated = false)
     {
         _watcher = new(_providers, _settings);
         var menu = Menu();
@@ -53,6 +65,36 @@ sealed class Tray : ApplicationContext
             try { _popup.BeginInvoke(() => Tell(cards)); }
             catch (InvalidOperationException) { }
         }, _stop.Token));
+        if (Updater.IsInstalled(Environment.ProcessPath!)) _ = Task.Run(() => Update(new(Environment.ProcessPath!, Updater.Current)));
+        if (isUpdated) _icon.ShowBalloonTip(5000, "Live status", $"Updated to version {Updater.Current}", ToolTipIcon.None);
+    }
+
+    async Task Update(Updater updater)
+    {
+        try
+        {
+            await Task.Delay(Updater.First, _stop.Token);
+            updater.Tidy();
+            while (true)
+            {
+                if (_settings.AutoUpdate && await updater.Fetch(_settings.SkipVersion, _stop.Token) is { } next)
+                {
+                    // Not while the person is looking at it.
+                    while (!_popup.Invoke(() => Leave(next))) await Task.Delay(TimeSpan.FromSeconds(5), _stop.Token);
+                    return;
+                }
+                await Task.Delay(Updater.Every, _stop.Token);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { }
+    }
+
+    bool Leave(string next)
+    {
+        if (_popup.Visible || _window is not null || _watcher.Demo is not null || _island.IsOpen) return false;
+        (IsReplaced, Next) = (true, next);
+        ExitThread();
+        return true;
     }
 
     ContextMenuStrip Menu()

@@ -16,6 +16,7 @@ public sealed class Island : Form
     Card[] _cards = [];
     bool _isOpen, _isMoved;
     public Island Opened() { _isOpen = true; return this; }
+    public bool IsOpen => _isOpen;
     int _step;
     Point _pressed, _from;
     bool _isPressed;

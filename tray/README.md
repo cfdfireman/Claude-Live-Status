@@ -13,14 +13,16 @@ work: Claude Code, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Cline, Roo C
 | gray ring | nothing recent, or nothing found |
 
 With several at once the most urgent one shows: needs you, may need you, error, then working. Click the icon for each tool's state,
-model and last activity. For Claude Code its steps show as well, with the agents at work and their own steps beneath.
+model and last activity. For Claude Code its steps show as well, with its agents and their own steps beneath. Where Claude or an
+agent keeps no list of steps, you see what it is doing right now, such as "Edit Cart.cs". What a turn did stays in sight for ten
+minutes after it ended.
 
 Right-click it for:
 
 - **Floating island:** a small pill above all other windows with the tool at work and its step. Click it for the full list, drag
   it anywhere. It never takes the keyboard from the window you work in.
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
-  Cursor), and whether the island hides while nothing is working. Files of a tool that is off are not read.
+  Cursor), whether the island hides while nothing is working, and automatic updates. Files of a tool that is off are not read.
 - **Notifications** and **Start with Windows**, both off at first.
 - **Test with sample agents:** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
   four agents, Codex, Copilot and Gemini, through every state in the table above. Click it again to stop. It writes sample session
@@ -62,7 +64,14 @@ irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/in
 ```
 
 It downloads the ready-built app (about 55 MB, .NET is in it), checks it, puts it into `%LOCALAPPDATA%\Programs\LiveStatusTray`, adds it to the Start menu and
-starts it. Run it again to update. To remove it, turn off "Start with Windows", quit it, and delete that folder and the
+starts it.
+
+From 0.4.0 on it updates itself: every six hours it asks GitHub for a newer release, checks the file against the checksum GitHub
+gives for it, and restarts when you are not looking at it. If the new version does not start, the old one comes back. Switch it off
+in the settings under "Update automatically"; then run the command above again to update. A copy you built yourself does not
+update itself.
+
+To remove it, turn off "Start with Windows", quit it, and delete that folder and the
 Start menu entry.
 
 ## Build it yourself
@@ -80,9 +89,10 @@ dotnet run --project tray/tests
 
 ## What it reads
 
-Only files on this computer, only for reading, and nothing is sent anywhere. What was said is not kept. Kept are the model,
-the time and whether the turn is over, and the names of steps, agents and project folders. Those stay in memory
-and are gone when the app ends.
+Only files on this computer, only for reading, and nothing of it is sent anywhere; the only thing it asks the net for is a newer version of
+itself. What was said is not kept. Kept are the model, the time and whether the turn is over, the names of steps, agents and project
+folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
+command. Those stay in memory and are gone when the app ends.
 
 - **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`)
 - **Codex:** `~/.codex/sessions` (or `CODEX_HOME`)

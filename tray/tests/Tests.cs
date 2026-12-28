@@ -188,14 +188,80 @@ Test("steps and agents stand beneath the one they belong to", () =>
     Same("working · 1 of 2", card.Word);
     Same("✓Fix|↳ Build it|.●Compile|.↳ Look around|○Test", Lines(card));
 });
-Test("long lists are short, two sessions are told apart, and one at rest shows no steps", () =>
+Test("Claude: without a list of steps it says what it is doing, and what its agents did", () =>
+{
+    void Agent(string id, params object[] rows)
+    {
+        Write($"doing/projects/a/s/subagents/agent-{id}.jsonl", rows);
+        File.WriteAllText(Path.Combine(temp, $"doing/projects/a/s/subagents/agent-{id}.meta.json"), J(new { toolUseId = id, description = "Task " + id }));
+    }
+    Card Look() => new ClaudeSource(Path.Combine(temp, "doing")).Look(NOW);
+    object[] main = [Row("user", 9, "x"), UseAt(8, "r", "Read", new { file_path = @"C:\work\shop\Cart.cs" }), UseAt(7, "g1", "Agent", new { }), UseAt(7, "g2", "Agent", new { })];
+    Write("doing/projects/a/s.jsonl", main);
+    Agent("g1", Row("user", 7, "x", side: true), UseAt(6, "b", "Bash", new { command = "secret", description = "Run the tests" }, side: true));
+    Agent("g2", Row("user", 7, "x", side: true), Row("assistant", 5, Say("ok"), "end_turn", side: true));
+    Same("●Read Cart.cs|↳ Task g2 · done|↳ Task g1|.●Run the tests", Lines(Look()));
+    Agent("g1", Row("user", 7, "x", side: true), UseAt(6, "b", "Bash", new { command = "secret" }, side: true));
+    Same(true, Lines(Look()).EndsWith("Run a command"));
+    // Over, but still to be read for a while.
+    Agent("g1", Row("user", 7, "x", side: true), Row("assistant", 4, Say("ok"), "end_turn", side: true));
+    Write("doing/projects/a/s.jsonl", [.. main, Row("assistant", 3, Say("ok"), "end_turn")]);
+    Same((State.Idle, "↳ Task g1 · done|↳ Task g2 · done"), (Look().State, Lines(Look())));
+    // The next turn starts without them.
+    Write("doing/projects/a/s.jsonl", [.. main, Row("assistant", 3, Say("ok"), "end_turn"), Row("user", 1, "y")]);
+    Same("", Lines(Look()));
+});
+Test("several sessions share the room and keep their order", () =>
+{
+    Told Of(string folder, double ago, int open) => new("Terminal", "m", Turn.Running, NOW.AddMinutes(-ago))
+        { Folder = folder, Id = folder, Subs = [new(Mark.Done, "old"), new(Mark.Now, "now " + folder), .. Enumerable.Range(0, open).Select(i => new Sub(Mark.Open, "next"))] };
+    var card = Cards.Of("Claude", true, [Of("b", 1, 30), Of("a", 2, 1)], NOW);
+    Same(18, card.Subs.Count);
+    Same("a|✓old|●now a|○next|b|●now b", string.Join("|", Lines(card).Split("|").Take(6)));
+    Same(Lines(card), Lines(Cards.Of("Claude", true, [Of("a", 1, 1), Of("b", 2, 30)], NOW)));
+});
+Test("updates: only a newer, finished release of this app, from this repository", () =>
+{
+    const string ours = "https://github.com/cfdfireman/Claude-Live-Status/releases/download/";
+    object Rel(string tag, string url = ours + "x", bool draft = false, bool prerelease = false, string? digest = null) =>
+        new { tag_name = tag, draft, prerelease, assets = new[] { new { name = "LiveStatusTray.exe", browser_download_url = url, digest = digest ?? "sha256:" + new string('a', 64) } } };
+    string Of(string skip, params object[] all) { using var d = JsonDocument.Parse(J(all)); return Updater.Pick(d.RootElement, new(0, 4, 0), skip)?.Version.ToString() ?? "-"; }
+    Same("0.10.0", Of("", Rel("tray-v0.5.0"), Rel("tray-v0.10.0"), Rel("tray-v0.9.0")));
+    Same("-", Of("", Rel("tray-v0.4.0"), Rel("tray-v0.3.0"), Rel("v9.0.0"), Rel("tray-vnext")));
+    Same("-", Of("0.5.0", Rel("tray-v0.5.0")), "did not start here");
+    Same("-", Of("", Rel("tray-v0.5.0", draft: true), Rel("tray-v0.5.0", prerelease: true), Rel("tray-v0.5.0", digest: "")));
+    Same("-", Of("", Rel("tray-v0.5.0", "https://example.com/x"), Rel("tray-v0.5.0", "https://github.com/other/repo/releases/download/x")));
+    Same((true, true, ""), (Settings.Read("{}").AutoUpdate, new Settings().AutoUpdate, Settings.Read("{\"SkipVersion\":null}").SkipVersion));
+});
+Test("updates: the new one takes the place, and one that does not start gives it back", () =>
+{
+    var exe = Path.Combine(temp, "up", "app.exe");
+    Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+    void Lay() { File.WriteAllText(exe, "old"); File.WriteAllText(exe + ".new", "new"); }
+    var started = new List<string>();
+    Lay();
+    Same(true, Updater.Apply(exe, (f, a) => { started.Add(File.ReadAllText(f) + a); return true; }));
+    Same("new--updated", string.Join(" ", started));
+    new Updater(exe, new(1, 0, 0)).Tidy();
+    Same("app.exe", string.Join(" ", Directory.GetFiles(Path.GetDirectoryName(exe)!).Select(Path.GetFileName)));
+    started.Clear();
+    Lay();
+    Same(false, Updater.Apply(exe, (f, a) => { started.Add(File.ReadAllText(f) + a); return a == ""; }));
+    Same("new--updated old", string.Join(" ", started));
+    // Nothing there to put in its place.
+    File.Delete(exe + ".new");
+    Same((false, "old"), (Updater.Apply(exe, (_, _) => true), File.ReadAllText(exe)));
+    Same(false, Updater.Start(exe, ""), "no program at all");
+});
+Test("long lists are short, two sessions are told apart, and one long at rest shows no steps", () =>
 {
     var many = Enumerable.Range(1, 9).Select(i => (i < 4 ? Mark.Done : i == 4 ? Mark.Now : Mark.Open, $"s{i}")).ToList();
     Same("3 steps done|s4|s5|s6|3 more open", string.Join("|", StepList.Few(many, 0, []).Select(s => s.Text)));
     Told One(string folder, Turn turn) => new("", "m", turn, NOW) { Subs = [new(Mark.Now, "a")], Total = 1, Folder = folder };
     Same("p · 0 of 1|●a|q · 0 of 1|●a", Lines(Cards.Of("Claude", true, [One("p", Turn.Running), One("q", Turn.Running)], NOW)));
-    Same("", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW)));
-    Same(14, Cards.Of("Claude", true, [new("", "m", Turn.Running, NOW) { Subs = Enumerable.Repeat(new Sub(Mark.Now, "a"), 30).ToList() }], NOW).Subs.Count);
+    Same("○a", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW)));
+    Same("", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW.AddMinutes(11))));
+    Same(18, Cards.Of("Claude", true, [new("", "m", Turn.Running, NOW) { Subs = Enumerable.Repeat(new Sub(Mark.Now, "a"), 30).ToList() }], NOW).Subs.Count);
 });
 
 // --- Gemini, by the cases of hooks/others/others.test.tsx ---------------------
@@ -486,7 +552,7 @@ Test("the test with sample agents goes through every state, and leaves nothing b
     Same("Waiting Working Working Idle", At(60));
     Same("Idle Idle Error Idle", At(90));
     Same("2 sessions", seen[25][0].Source);
-    Same("shop · 1 of 4|✓Read the code|●Build the parts|.↳ Build the cart|..●Write the cart|..↳ Look up the prices|...✓Find the price list|...●Read the prices|..○Test the cart|.↳ Build the search|..✓Write the index|..●Test the search|.↳ Check the design|7 more", Lines(seen[25][0]));
+    Same("shop · 1 of 4|●Build the parts|.↳ Build the cart|..●Write the cart|..↳ Look up the prices|...●Read the prices|..○Test the cart|.↳ Build the search|..●Test the search|.↳ Check the design|..●Compare the pages|..○List what differs|○Ask about the colors|○Update the docs|3 more|website · 0 of 2|●Find the broken link|○Fix it", Lines(seen[25][0]));
     Same("✓Run the tests|●Fix what fails|.↳ Ada", Lines(seen[50][1]));
     Same("↳ Reviewer", Lines(seen[40][2]));
     Same(before + 1, Left());
