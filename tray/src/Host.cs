@@ -11,11 +11,13 @@ public static class Host
 
     public static string AppOf(string program) => program.ToLowerInvariant() switch
     {
-        "code.exe" or "code - insiders.exe" or "vscodium.exe" => Apps.Code,
-        "studio64.exe" => Apps.Studio,
-        "cursor.exe" => Apps.Cursor,
-        "idea64.exe" or "pycharm64.exe" or "webstorm64.exe" or "rider64.exe" or "goland64.exe" or "clion64.exe" or "phpstorm64.exe" or "rubymine64.exe" or "rustrover64.exe" or "datagrip64.exe" => Apps.JetBrains,
-        "windowsterminal.exe" or "conhost.exe" or "openconsole.exe" or "wezterm-gui.exe" or "alacritty.exe" or "explorer.exe" => Apps.Terminal,
+        "code.exe" or "code - insiders.exe" or "vscodium.exe" or "code" or "code-insiders" or "codium" => Apps.Code,
+        "studio64.exe" or "studio" => Apps.Studio,
+        "cursor.exe" or "cursor" => Apps.Cursor,
+        "idea64.exe" or "pycharm64.exe" or "webstorm64.exe" or "rider64.exe" or "goland64.exe" or "clion64.exe" or "phpstorm64.exe" or "rubymine64.exe" or "rustrover64.exe" or "datagrip64.exe"
+            or "idea" or "pycharm" or "webstorm" or "rider" or "goland" or "clion" or "phpstorm" or "rubymine" or "rustrover" or "datagrip" => Apps.JetBrains,
+        "windowsterminal.exe" or "conhost.exe" or "openconsole.exe" or "wezterm-gui.exe" or "alacritty.exe" or "explorer.exe"
+            or "gnome-terminal-" or "ptyxis-agent" or "konsole" or "xfce4-terminal" or "alacritty" or "kitty" or "ghostty" or "wezterm-gui" or "xterm" or "tmux: server" or "screen" or "sshd" or "sshd-session" or "login" => Apps.Terminal,
         _ => "",
     };
 
@@ -50,8 +52,28 @@ public static class Host
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>Linux tells each process in /proc/number/stat: "12 (name) S 1 ...". The name may hold brackets itself.</summary>
+    public static Dictionary<int, (int Parent, string Name)> FromProc(string proc)
+    {
+        var all = new Dictionary<int, (int, string)>();
+        foreach (var at in Files.Dirs(new(proc)))
+        {
+            if (!int.TryParse(at.Name, out var pid)) continue;
+            try
+            {
+                var stat = File.ReadAllText(Path.Combine(at.FullName, "stat"));
+                var (from, to) = (stat.IndexOf('('), stat.LastIndexOf(')'));
+                if (from >= 0 && to > from && stat[(to + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries) is [_, var parent, ..] && int.TryParse(parent, out var above)) all[pid] = (above, stat[(from + 1)..to]);
+            }
+            // It has ended in the meantime.
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return all;
+    }
+
     static Dictionary<int, (int Parent, string Name)> Snapshot()
     {
+        if (OperatingSystem.IsLinux()) return FromProc("/proc");
         var all = new Dictionary<int, (int, string)>();
         var handle = CreateToolhelp32Snapshot(2, 0);
         if (handle == -1) return all;

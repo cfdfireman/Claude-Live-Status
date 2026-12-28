@@ -30,7 +30,8 @@ Right-click it for:
 - **Floating island:** a small pill above all other windows with the tool at work and its step. Click it for the full list, drag
   it anywhere. It never takes the keyboard from the window you work in.
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
-  Cursor), whether the island hides while nothing is working, and automatic updates. Files of a tool that is off are not read.
+  Cursor), whether the island hides while nothing is working, light or dark colors or the same as Windows, and automatic updates.
+  Files of a tool that is off are not read.
 - **Notifications** and **Start with Windows**, both off at first.
 - **Test with sample agents:** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
   four agents, Codex, Copilot and Gemini, through every state in the table above. Click it again to stop. It writes sample session
@@ -95,10 +96,25 @@ dotnet run --project tray/tests
 
 `dotnet run --project tray/tests -- live` says once what is found on this computer.
 
+## All computers in one place
+
+[Emberjar](https://github.com/cfdfireman/emberjar) is the companion for a server of your own, for example an LXC container on Proxmox:
+the AI tools of all your computers on one page, and shared docs for them. To add this computer, run the line the hub shows under
+"Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
+From then on "Open Emberjar hub" in the icon's menu brings you to it.
+
+Sent are the states, models, programs and the names of projects, sessions, steps and agents, never what was said and no paths.
+"Disconnect" ends it.
+
+If your router gives the hub another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
+looks only among the 254 addresses around the old one, only while this computer is in that same network, and the hub has to prove that
+it is the one this computer was paired with before anything is sent to it. A hub in another part of the network, or with a name for an
+address, is not looked for.
+
 ## What it reads
 
-Only files on this computer, only for reading, and nothing of it is sent anywhere; the only thing it asks the net for is a newer version of
-itself. What was said is not kept. Kept are the model, the time and whether the turn is over, the names of steps, agents, sessions and project
+Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a hub of your own (above); else the only thing it asks the
+net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". What was said is not kept. Kept are the model, the time and whether the turn is over, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
 

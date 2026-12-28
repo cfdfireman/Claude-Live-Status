@@ -1,0 +1,44 @@
+# Tests the tray app on every change to it. A tag tray-v<version> also builds it and publishes the release.
+name: Tray
+on:
+  push:
+    branches: [main]
+    tags: ['tray-v*']
+    paths: ['tray/**', '.github/workflows/tray.yml']
+  pull_request:
+    paths: ['tray/**', '.github/workflows/tray.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: '11.0.x' }
+      - run: dotnet run --project tray/tests
+      - run: dotnet publish tray/LiveStatusTray.csproj -c Release -o out --nologo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with: { name: tray, path: out/LiveStatusTray.exe, if-no-files-found: error }
+  release:
+    needs: test
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: tray }
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ github.ref_name }}' }
+        run: |
+          version="${TAG#tray-v}"
+          grep -q "<Version>$version</Version>" tray/LiveStatusTray.csproj || { echo "The tag and the project name different versions."; exit 1; }
+          grep -q "New in $version:" tray/notes.md || { echo "tray/notes.md is not about $version."; exit 1; }
+          gh release create "$TAG" LiveStatusTray.exe --title "Live Status Tray $version" --notes-file tray/notes.md
+          sha256sum LiveStatusTray.exe

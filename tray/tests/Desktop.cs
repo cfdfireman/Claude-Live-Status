@@ -11,6 +11,88 @@ static partial class Picture
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int what);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point at);
 
+    static Control? _screen;
+    /// <summary>
+    /// Runs it as the app runs: within Windows' message loop, and always in the same thread, as Windows tells each thread that ever had a
+    /// window of a change of colors and waits for it. What fails there fails here.
+    /// </summary>
+    public static void OnScreen(Action act)
+    {
+        if (_screen is null)
+        {
+            using var isReady = new ManualResetEventSlim();
+            var thread = new Thread(() =>
+            {
+                var control = new Control();
+                _ = control.Handle;
+                _screen = control;
+                isReady.Set();
+                Application.Run();
+            }) { IsBackground = true };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            isReady.Wait();
+        }
+        Exception? wrong = null;
+        var work = _screen!.BeginInvoke(() => { try { act(); } catch (Exception e) { wrong = e; } });
+        if (!work.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(40))) throw new Exception("it hangs");
+        if (wrong is not null) throw new Exception(wrong.Message, wrong);
+    }
+    public static void Wait(int ms, Func<bool>? isDone = null) { var w = Stopwatch.StartNew(); do { Application.DoEvents(); Thread.Sleep(10); } while (w.ElapsedMilliseconds < ms && isDone?.Invoke() != true); }
+    public static IEnumerable<Control> All(Control from) => from.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+    public static void Click(LinkLabel link) => typeof(LinkLabel).GetMethod("OnLinkClicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(link, [new LinkLabelLinkClickedEventArgs(link.Links[0])]);
+    public static (TextBox Url, TextBox Code, Button Act) HubRow(Control window)
+    {
+        TextBox Named(string name) => All(window).OfType<TextBox>().First(b => b.AccessibleName == name);
+        var url = Named("Hub address");
+        return (url, Named("Pairing code"), url.Parent!.Controls.OfType<Button>().Single());
+    }
+
+    /// <summary>The real window and a real hub: a wrong code, the right one, a report, and out again.</summary>
+    public static void HubSettings(string into, string at, string pairing)
+    {
+        Directory.CreateDirectory(into);
+        ApplicationConfiguration.Initialize();
+        foreach (var isDark in new[] { false, true })
+            OnScreen(() =>
+            {
+                var settings = new Settings { Theme = isDark ? "dark" : "light" };
+                Look.Use(settings.Theme);
+                var hub = new Hub(settings, $"tray {Updater.Current}");
+                using var stop = new CancellationTokenSource();
+                using var window = new SettingsWindow(settings, Tools.All(), () => { }, hub) { ShowInTaskbar = false };
+                void Shot(string name) { Wait(150); using var image = new Bitmap(window.Width, window.Height); window.DrawToBitmap(image, new(Point.Empty, window.Size)); image.Save(Path.Combine(into, $"{name}{(isDark ? "-dark" : "")}.png"), ImageFormat.Png); }
+                window.Show();
+                Shot("settings-new");
+                // As it is on the screen: hints in empty boxes are not drawn into a picture.
+                window.TopMost = true; window.Activate(); Wait(300);
+                using (var image = new Bitmap(window.Width, window.Height))
+                {
+                    using (var g = Graphics.FromImage(image)) g.CopyFromScreen(window.Location, Point.Empty, window.Size);
+                    image.Save(Path.Combine(into, $"screen{(isDark ? "-dark" : "")}.png"), ImageFormat.Png);
+                }
+                window.TopMost = false;
+                using (var island = new Island(new() { Island = true }, null))
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    Card[] cards = [Cards.Of("Claude", true, [new("Terminal", "claude-opus-5-6", Turn.Running, now) { Done = 1, Total = 3, Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the fix"), new(Mark.Open, "Release")] }], now)];
+                    island.Tell(cards);
+                    using (var pill = island.Picture(96)) pill.Save(Path.Combine(into, $"island{(isDark ? "-dark" : "")}.png"), ImageFormat.Png);
+                    island.Opened(); using (var open = island.Picture(96)) open.Save(Path.Combine(into, $"island-open{(isDark ? "-dark" : "")}.png"), ImageFormat.Png);
+                }
+                if (isDark) return;
+                hub.Tell([.. new Watcher(Tools.All(), settings).Look(DateTimeOffset.UtcNow)]);
+                var run = Task.Run(() => hub.Run(stop.Token));
+                var (url, code, act) = HubRow(window);
+                (url.Text, code.Text) = (at, "AAAA-AAAA-AAAA"); act.PerformClick(); Wait(5000, () => act.Enabled); Shot("settings-refused");
+                code.Text = pairing; act.PerformClick(); Wait(5000, () => act.Enabled && act.Text == "Disconnect"); Wait(3000, () => hub.Word == "Connected"); Wait(1200); Shot("settings-connected");
+                Console.WriteLine($"paired {settings.HubUrl}, {hub.Word}, window {window.Size}, screen {Screen.FromControl(window).WorkingArea.Size}, dpi {window.DeviceDpi}");
+                stop.Cancel(); run.Wait();
+                act.PerformClick(); Shot("settings-out");
+                Console.WriteLine($"disconnected: '{settings.HubUrl}'");
+            });
+    }
+
     public static void Desktop(string into)
     {
         Directory.CreateDirectory(into);

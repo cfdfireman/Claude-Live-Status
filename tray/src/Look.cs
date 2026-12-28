@@ -11,8 +11,18 @@ public static class Look
     public static readonly Theme Light = new(Color.FromArgb(250, 249, 246), Color.FromArgb(28, 27, 25), Color.FromArgb(103, 100, 94), Color.FromArgb(226, 223, 216));
     public static readonly Theme Dark = new(Color.FromArgb(38, 37, 35), Color.FromArgb(242, 240, 235), Color.FromArgb(170, 166, 158), Color.FromArgb(62, 60, 57));
 
+    /// <summary>light, dark, or system.</summary>
+    public static string Choice { get; private set; } = "system";
+    /// <summary>From now on in these colors. Windows that are open already have to be made anew.</summary>
+    public static void Use(string choice)
+    {
+        Choice = choice;
+        Application.SetColorMode(choice switch { "light" => SystemColorMode.Classic, "dark" => SystemColorMode.Dark, _ => SystemColorMode.System });
+    }
+
     public static Theme Current()
     {
+        if (Choice != "system") return Choice == "dark" ? Dark : Light;
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return key?.GetValue("AppsUseLightTheme") is 0 ? Dark : Light;
     }

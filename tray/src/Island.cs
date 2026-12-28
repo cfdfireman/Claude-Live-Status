@@ -5,13 +5,15 @@ using System.Runtime.InteropServices;
 namespace LiveStatus;
 
 /// <summary>
-/// A small dark pill that floats above all windows: who is at work, and at what. A click opens it to the full list, dragging
+/// A small pill that floats above all windows: who is at work, and at what. A click opens it to the full list, dragging
 /// moves it. It never takes the keyboard from the window a person works in.
 /// </summary>
 public sealed class Island : Form
 {
     const int High = 36, Narrow = 120, Widest = 380, Lid = 18;
-    static readonly Look.Theme Theme = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
+    static readonly Look.Theme Black = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
+    // Black on any Windows, as it always was, unless light was asked for.
+    static Look.Theme Theme => Look.Choice == "light" ? Look.Light : Black;
     readonly Settings _settings;
     Card[] _all = [], _cards = [];
     int _scroll;
@@ -89,9 +91,12 @@ public sealed class Island : Form
         var whole = Painter.Tall(_cards, dpi) + P(6);
         var tall = _isOpen ? P(Lid) + Math.Min(whole, Math.Max(200, MostHigh() - P(Lid + 16))) : P(High);
         _scroll = _isOpen ? Math.Clamp(_scroll, 0, whole - (tall - P(Lid))) : 0;
-        var image = new Bitmap(wide, tall, PixelFormat.Format32bppPArgb);
-        using (var g = Graphics.FromImage(image))
+        // Drawn as on a screen and then copied: right into a picture Windows draws text as if on black, which looks torn on a light island.
+        using var flat = new Bitmap(wide, tall, PixelFormat.Format32bppRgb);
+        using (var onto = Graphics.FromImage(flat))
+        using (var buffer = BufferedGraphicsManager.Current.Allocate(onto, new(0, 0, wide, tall)))
         {
+            var g = buffer.Graphics;
             g.Clear(Theme.Back);
             if (_isOpen)
             {
@@ -125,7 +130,9 @@ public sealed class Island : Form
                     x += P(14);
                 }
             }
+            buffer.Render(onto);
         }
+        var image = flat.Clone(new Rectangle(Point.Empty, flat.Size), PixelFormat.Format32bppPArgb);
         Round(image, _isOpen ? P(18) : tall / 2f);
         return image;
 

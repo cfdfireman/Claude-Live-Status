@@ -5,8 +5,10 @@ public sealed class SettingsWindow : Form
 {
     readonly Settings _settings;
     readonly Action _changed;
+    /// <summary>Light, dark or as Windows is.</summary>
+    public ComboBox Colors { get; }
 
-    public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed)
+    public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed, Hub hub)
     {
         (_settings, _changed) = (settings, changed);
         Text = "Live status settings";
@@ -43,9 +45,12 @@ public sealed class SettingsWindow : Form
         cursor.Enabled = Directory.Exists(CursorSource.DefaultHome());
         Grid(all, [cursor]);
 
+        Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, and the\nnames of sessions, projects and steps.");
+        AddHub(all, hub);
+
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on),
-            Box("Start with Windows", Settings.StartsWithWindows, on => Settings.StartsWithWindows = on),
+            Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on),
             Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on),
             Box("Show the little figures", settings.Figures, on => Figures.AreOn = settings.Figures = on)]);
 
@@ -53,11 +58,98 @@ public sealed class SettingsWindow : Form
         often.Items.AddRange([.. Enumerable.Range(1, 5).Cast<object>()]);
         often.SelectedItem = settings.Refresh;
         often.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.Refresh = (int)often.SelectedItem!; settings.Save(); }); _changed(); };
-        Grid(all, [new Label { Text = "Animation updates per second", AutoSize = true, Margin = new(0, 6, 12, 3) }, often]);
+        Colors = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, Margin = new(0, 2, 0, 0), AccessibleName = "Colors" };
+        string[] themes = ["system", "light", "dark"];
+        Colors.Items.AddRange(["Same as Windows", "Light", "Dark"]);
+        Colors.SelectedIndex = Array.IndexOf(themes, settings.Theme);
+        Colors.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.Theme = themes[Colors.SelectedIndex]; settings.Save(); }); _changed(); };
+        Grid(all, [new Label { Text = "Colors", AutoSize = true, Margin = new(0, 6, 12, 3) }, Colors,
+            new Label { Text = "Animation updates per second", AutoSize = true, Margin = new(0, 6, 12, 3) }, often]);
 
         var close = new Button { Text = "Close", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new(0, 16, 0, 0), MinimumSize = new(88, 30) };
         close.Click += (_, _) => Close();
         all.Controls.Add(close);
+    }
+
+    // Not paired: an address and a code. Paired: with which hub, how it stands, and a way out.
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        Fit(Screen.FromControl(this).WorkingArea);
+    }
+
+    /// <summary>On a small or a much enlarged screen it is as high as fits, and scrolls.</summary>
+    public void Fit(Rectangle screen)
+    {
+        if (Height > screen.Height)
+        {
+            var (all, wide) = (Controls[0], Width + SystemInformation.VerticalScrollBarWidth);
+            var (at, size) = (all.Location, all.Size);
+            (AutoSize, all.Dock) = (false, DockStyle.None);
+            (all.Location, all.Size, AutoScroll) = (at, size, true);
+            Size = new(wide, screen.Height);
+        }
+        if (Bottom > screen.Bottom && Top <= screen.Bottom || Top < screen.Top && Bottom > screen.Top) Top = Math.Max(screen.Top, screen.Bottom - Height);
+    }
+
+    void AddHub(TableLayoutPanel all, Hub hub)
+    {
+        var row = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new(0, 4, 0, 0) };
+        var url = new TextBox { Width = 250, PlaceholderText = "Address, such as emberjar.lan:8420", AccessibleName = "Hub address", Margin = new(0, 5, 8, 3) };
+        var code = new TextBox { Width = 120, PlaceholderText = "Pairing code", AccessibleName = "Pairing code", Margin = new(0, 5, 8, 3) };
+        var act = new Button { AutoSize = true, MinimumSize = new(88, 28) };
+        // On a line of its own, always as wide and with room for two: in the row it was cut off after the first column.
+        var word = new Label { Name = "HubWord", AutoSize = false, Size = new(500, 36), Margin = new(0, 4, 0, 0) };
+        row.Controls.AddRange([url, code, act]);
+        all.Controls.Add(row);
+        all.Controls.Add(word);
+        var look = new System.Windows.Forms.Timer { Interval = 1000 };
+        var open = new LinkLabel { Name = "HubLink", AutoSize = true, Margin = new(0, 2, 0, 0), LinkColor = Look.Current() == Look.Dark ? Color.FromArgb(130, 185, 255) : Color.FromArgb(0, 90, 180) };
+        open.LinkClicked += (_, _) => Saving.Browse(Hub.Page(_settings));
+        var find = new LinkLabel { Name = "HubFind", Text = "Find it on my network", AutoSize = true, Margin = new(0, 2, 18, 0), LinkColor = open.LinkColor };
+        var links = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+        links.Controls.AddRange([find, open]);
+        all.Controls.Add(links);
+        // The address too: the hub may have moved.
+        look.Tick += (_, _) => { if (_settings.HubUrl != "" && act.Enabled) (word.Text, url.Text) = (hub.Word, _settings.HubUrl); };
+        find.LinkClicked += async (_, _) =>
+        {
+            (act.Enabled, find.Enabled, word.Text) = (false, false, "Looking for a hub on your network...");
+            var found = await hub.Find(CancellationToken.None);
+            if (IsDisposed) return;
+            (act.Enabled, find.Enabled) = (true, true);
+            word.Text = found.Length switch
+            {
+                0 => "No hub was found on your network. Type the address you open its page with.",
+                1 => "Found it. Now type the code its page shows under Connect.",
+                _ => $"Found {found.Length} hubs: {string.Join(", ", found.Select(f => f["http://".Length..]))}. This is the first.",
+            };
+            if (found.Length == 0) return;
+            url.Text = found[0];
+            code.Focus();
+        };
+        Disposed += (_, _) => look.Dispose();
+        void Show()
+        {
+            var isPaired = _settings.HubUrl != "";
+            (url.ReadOnly, code.Visible, code.Text, act.Text) = (isPaired, !isPaired, "", isPaired ? "Disconnect" : "Connect");
+            if (isPaired) url.Text = _settings.HubUrl;
+            word.Text = isPaired ? hub.Word : "";
+            open.Text = isPaired ? "Open the hub in your browser" : "What it is and how to set it up";
+            find.Visible = !isPaired;
+            look.Enabled = isPaired;
+        }
+        act.Click += async (_, _) =>
+        {
+            if (_settings.HubUrl != "") { Saving.Try(() => { (_settings.HubUrl, _settings.HubToken) = ("", ""); _settings.Save(); }); Show(); return; }
+            (act.Enabled, word.Text) = (false, "Connecting...");
+            var problem = await hub.Join(url.Text, code.Text);
+            if (IsDisposed) return;
+            act.Enabled = true;
+            if (problem is null) { Saving.Try(_settings.Save); Show(); } else word.Text = problem;
+        };
+        foreach (var box in new[] { url, code }) box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter && act.Enabled && _settings.HubUrl == "") { e.SuppressKeyPress = true; act.PerformClick(); } };
+        Show();
     }
 
     CheckBox Box(string text, bool isOn, Action<bool> set)
@@ -83,6 +175,12 @@ public sealed class SettingsWindow : Form
 
 static class Saving
 {
+    /// <summary>Opens a web page in the person's own browser.</summary>
+    public static Action<string> Browse { get; set; } = page =>
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { MessageBox.Show($"No browser could be opened. The address is {page}", "Live status"); }
+    };
     public static void Try(Action act)
     {
         try { act(); }

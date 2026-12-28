@@ -3,13 +3,17 @@
 // dotnet run --project tray/tests -- picture x  draws the popup and the icons, with example data, into folder x
 // dotnet run --project tray/tests -- watch codex 60  tells each change of one tool for 60 seconds
 // dotnet run --project tray/tests -- desktop x  shows the real island for some seconds, clicks it and measures it
+// dotnet run --project tray/tests -- settings x <hub> <code>  pairs with a real hub in the real settings window, pictures into folder x
 using System.Drawing.Imaging;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LiveStatus;
 
+// Whatever is tried here, one's own settings stay as they are.
+Environment.SetEnvironmentVariable("LIVE_STATUS_SETTINGS", Path.Combine(Path.GetTempPath(), $"live-status-tests-{Environment.ProcessId}", "own", "settings.json"));
 if (args is ["live", ..])
 {
     Console.OutputEncoding = Encoding.UTF8;
@@ -67,6 +71,9 @@ if (args is ["sample"])
     return 0;
 }
 if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
+if (args is ["find"]) { Console.WriteLine(string.Join(" ", new Finder().All(default).Result)); return 0; }
+if (args is ["follow", var gone, var key]) { Console.WriteLine(new Finder().Again(gone, key, default).Result ?? "not found"); return 0; }
+if (args is ["settings", var shots, var hubAt, var hubCode]) { Picture.HubSettings(shots, hubAt, hubCode); return 0; }
 
 var NOW = DateTimeOffset.Parse("2026-12-28T12:00:00Z");
 var temp = Directory.CreateTempSubdirectory("live-status-tray-").FullName;
@@ -75,8 +82,10 @@ int passed = 0, failed = 0;
 string Ago(double minutes) => NOW.AddMinutes(-minutes).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 string J(object o) => JsonSerializer.Serialize(o);
 void Same<T>(T want, T got, string what = "") { if (!Equals(want, got)) throw new Exception($"{what} wanted <{want}>, got <{got}>"); }
+var only = Environment.GetEnvironmentVariable("TEST_ONLY");
 void Test(string name, Action act)
 {
+    if (only is not null && !name.Contains(only)) return;
     try { act(); passed++; Console.WriteLine($"ok    {name}"); }
     catch (Exception e) { failed++; Console.WriteLine($"FAIL  {name}\n      {e.Message}"); }
 }
@@ -276,7 +285,7 @@ Test("each session has its head and keeps its place, and a line that opens shows
     Painter.Toggle("Claude|b|/open");
     Same(tall, Painter.Tall(Painter.Shown([card]), 96));
 });
-Test("the opened island: a line opens, a word does nothing, the lid and a tool's row close it", () =>
+Test("the opened island: a line opens, a word does nothing, the lid and a tool's row close it", () => Picture.OnScreen(() =>
 {
     var card = Cards.Of("Claude", true, [new("Terminal", "m", Turn.Running, NOW) { Folder = "a", Id = "isl", Subs = [.. StepList.Few([.. Enumerable.Range(0, 7).Select(i => (Mark.Open, $"n{i}"))], 0, [])] }], NOW);
     using var island = new Island(new() { Island = false }, null);
@@ -303,7 +312,7 @@ Test("the opened island: a line opens, a word does nothing, the lid and a tool's
     }
     island.Click(3);
     Same((false, small), (island.IsOpen, Tall()));
-});
+}));
 Test("every tool has its own figure, and all moods can be drawn at any size", () =>
 {
     Same("", string.Join(" ", Tools.All().Select(p => p.Id).Except(Figures.Tools)));
@@ -816,9 +825,334 @@ Test("news comes once, and not for a short turn", () =>
     Same("", At(State.Idle, 32));
 });
 
+// --- the hub -------------------------------------------------------------------
+
+Card[] Shown(string word = "working") => [new("Claude", State.Working, word, "Opus 5.6", "Terminal", NOW)
+    { Tool = "claude", All = [new(Mark.Head, "Shop") { About = "shop · Terminal", State = State.Working, Time = "working" }, new(Mark.Now, "Fix „cart“ <b>", 1) { Key = @"Claude|C:\Users\Me\s.jsonl|/done", In = "i" }] }];
+Test("hub: nothing is sent before this computer is paired, and nothing twice", () =>
+{
+    var web = new FakeWeb();
+    var settings = new Settings();
+    var hub = new Hub(settings, "test 1", web);
+    bool At(double sec) => hub.Send(NOW.AddSeconds(sec), default).Result;
+    hub.Tell(Shown());
+    Same((false, 0, ""), (At(0), web.Asked.Count, hub.Word));
+    (settings.HubUrl, settings.HubToken) = ("http://jar.lan:8420", "key1");
+    Same((true, "Connected"), (At(1), hub.Word));
+    Same(("http://jar.lan:8420/api/report", "Bearer key1"), (web.Asked[0].Url, web.Asked[0].Key));
+    Same((false, false), (At(2), At(15)), "the same");
+    Same(true, At(16), "a sign of life");
+    hub.Tell(Shown("needs you"));
+    Same(true, At(17), "new");
+    settings.HubUrl = "";
+    Same((false, ""), (At(40), hub.Word), "no longer paired");
+    Same(3, web.Asked.Count);
+});
+Test("hub: it waits longer each time the hub can't be reached, and says why", () =>
+{
+    var web = new FakeWeb { Fails = true };
+    var settings = new Settings { HubUrl = "http://jar", HubToken = "k" };
+    var hub = new Hub(settings, "test 1", web);
+    hub.Tell(Shown());
+    for (var s = 0; s < 200; s++) hub.Send(NOW.AddSeconds(s), default).Wait();
+    // At 0, 5, 15, 35, 75, 135 and 195 seconds.
+    Same((7, "The hub can't be reached. It is tried again."), (web.Asked.Count, hub.Word));
+    (web.Fails, web.Code) = (false, HttpStatusCode.Unauthorized);
+    settings.HubToken = "k2";
+    Same((false, "The hub no longer knows this computer. Pair it again."), (hub.Send(NOW.AddSeconds(201), default).Result, hub.Word), "paired anew it does not wait");
+    web.Code = HttpStatusCode.BadGateway;
+    hub.Send(NOW.AddSeconds(300), default).Wait();
+    Same("The hub answered with an error (502).", hub.Word);
+    web.Code = HttpStatusCode.OK;
+    Same((true, "Connected"), (hub.Send(NOW.AddSeconds(400), default).Result, hub.Word));
+});
+Test("hub: it runs until it is told to stop", () =>
+{
+    var web = new FakeWeb();
+    var hub = new Hub(new() { HubUrl = "http://jar", HubToken = "k" }, "test 1", web);
+    hub.Tell(Shown());
+    using var stop = new CancellationTokenSource(300);
+    Same(true, hub.Run(stop.Token).Wait(5000));
+    Same(1, web.Asked.Count);
+});
+Test("hub: what is sent is what the list shows", () =>
+{
+    Same(false, Hub.Body(Shown(), "test 1").Contains("Users"), "no path leaves this computer");
+    using var doc = JsonDocument.Parse(Hub.Body(Shown(), "test 1"));
+    var tool = doc.RootElement.Items("tools").Single();
+    Same(("claude", "Claude", "working", "Opus 5.6", "test 1", "windows"), (tool.Text("id"), tool.Text("name"), tool.Text("state"), tool.Text("model"), doc.RootElement.Text("app"), doc.RootElement.Text("os")));
+    var lines = tool.Items("lines").ToList();
+    Same(("head", "working", "shop · Terminal"), (lines[0].Text("mark"), lines[0].Text("state"), lines[0].Text("about")));
+    Same(("now", "Fix „cart“ <b>", 12, 12, ""), (lines[1].Text("mark"), lines[1].Text("text"), lines[1].Text("key").Length, lines[1].Text("in").Length, lines[1].Text("state")));
+    Same("", lines[0].Text("key"));
+});
+Test("hub: without https only within one's own network", () =>
+{
+    foreach (var (typed, want) in new (string, string?)[]
+    {
+        ("jar:8420", "http://jar:8420"), (" http://jar.lan:8420/x?y ", "http://jar.lan:8420"), ("192.168.1.9:8420", "http://192.168.1.9:8420"), ("10.0.0.2", "http://10.0.0.2"),
+        ("172.16.0.1", "http://172.16.0.1"), ("172.32.0.1", null), ("100.64.0.1", "http://100.64.0.1"), ("100.128.0.1", null), ("169.254.1.1", "http://169.254.1.1"), ("127.0.0.1:1", "http://127.0.0.1:1"),
+        ("http://[fd00::1]:8420", "http://[fd00::1]:8420"), ("http://[2001:db8::1]", null), ("8.8.8.8", null), ("http://jar.example.com", null), ("https://jar.example.com/", "https://jar.example.com"),
+        ("https://me:secret@jar.lan", null), ("ftp://jar", null), ("", null), ("a b", null), ("http://", null),
+    }) Same(want, Hub.Address(typed), typed);
+});
+Test("hub: a code is traded for a key", () =>
+{
+    var settings = new Settings();
+    var web = new FakeWeb { Answer = "{\"token\":\"ej_1_2\"}" };
+    string? Try(string url = "jar:8420") => Hub.Pair(settings, url, " AB-12 ", web).Result;
+    Same(null, Try());
+    Same(("http://jar:8420", "ej_1_2"), (settings.HubUrl, settings.HubToken));
+    using (var sent = JsonDocument.Parse(web.Asked[0].Body)) Same(("AB-12", Environment.MachineName, "http://jar:8420/api/pair"), (sent.RootElement.Text("code"), sent.RootElement.Text("name"), web.Asked[0].Url));
+    Same(true, Try("http://jar.example.com")!.Contains("https://"));
+    Same(1, web.Asked.Count, "never sent there");
+    web.Answer = "{}"; Same("That is not an Emberjar hub.", Try());
+    web.Answer = "<html>"; Same("That is not an Emberjar hub.", Try());
+    web.Code = HttpStatusCode.Forbidden; Same(true, Try()!.Contains("does not take this code"));
+    web.Code = HttpStatusCode.NotFound; Same("The hub answered with an error (404).", Try());
+    web.Fails = true; Same("The hub can't be reached at that address.", Try());
+    Same("ej_1_2", settings.HubToken, "a failed try leaves it as it is");
+});
+Test("finding a hub: only at home, only what says it is one", () =>
+{
+    var knocked = new System.Collections.Concurrent.ConcurrentBag<string>();
+    var web = new Lan { ["192.168.1.90:8420"] = Lan.Health, ["192.168.1.7:8420"] = "<html>a printer</html>", ["192.168.1.8:8420"] = "[1]" };
+    Finder.Net[] nets = [new(IPAddress.Parse("192.168.1.20"), true), new(IPAddress.Parse("192.168.1.21"), true), new(IPAddress.Parse("172.20.0.1"), false), new(IPAddress.Parse("8.8.8.8"), true)];
+    var finder = new Finder(web, (ip, port, _) => { knocked.Add($"{ip}:{port}"); return Task.FromResult(web.ContainsKey($"{ip}:{port}")); }, () => nets);
+    Same("http://192.168.1.90:8420", string.Join(" ", finder.All(default).Result));
+    Same((254, true), (knocked.Count, knocked.All(k => k.StartsWith("192.168.1.") && k.EndsWith(":8420"))), "each once, and no other network");
+    nets = []; Same(0, finder.All(default).Result.Length);
+    foreach (var (text, want) in new[] { (Lan.Health, true), ("{\"ok\":false,\"version\":\"1\",\"engine\":\"x\"}", false), ("{\"ok\":true}", false), ("", false), ("7", false) }) Same(want, Finder.IsHub(text), text);
+});
+Test("finding a hub: real doors, open and shut, and this computer's own networks", () =>
+{
+    var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); listener.Start();
+    var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    var knock = typeof(Finder).GetMethod("Knock", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+    bool Opens() => ((Task<bool>)knock.Invoke(null, [IPAddress.Loopback, port, CancellationToken.None])!).Result;
+    Same(true, Opens()); listener.Stop(); Same(false, Opens());
+    // Reads which networks there are, and asks nobody.
+    var asked = new System.Collections.Concurrent.ConcurrentBag<IPAddress>();
+    Same(0, new Finder(null, (ip, _, _) => { asked.Add(ip); return Task.FromResult(false); }).All(default).Result.Length);
+    Same(0, asked.Count % 254);
+    using var stop = new CancellationTokenSource(); stop.Cancel();
+    Same(true, new Finder(null, (_, _, _) => Task.FromResult(true), () => [new(IPAddress.Parse("10.0.0.1"), true)]).All(stop.Token).ContinueWith(t => t.IsCanceled).Result);
+});
+Test("the hub got another address: it is followed, but only once it has proved itself", () =>
+{
+    var token = "ej_0123456789ab_se_cret";
+    // The hub's own test has the same.
+    Same("732b219261a4ea6432066afdf360be1b5bb9585922bd0dd051d649d4af01c65b", Finder.Proof("se_cret", string.Concat(Enumerable.Repeat("ab", 16)), "192.168.1.95:8420"));
+    string? Again(string proofFor, string url = "http://192.168.1.90:8420", string own = "192.168.1.20", string key = "ej_0123456789ab_se_cret", string secret = "se_cret")
+    {
+        var web = new Lan { ["192.168.1.95:8420"] = Lan.Health };
+        web.Prove = (id, nonce) => id == "0123456789ab" ? $"{{\"proof\":\"{Finder.Proof(secret, nonce, proofFor)}\"}}" : null;
+        return new Finder(web, (ip, port, _) => Task.FromResult(web.ContainsKey($"{ip}:{port}")), () => [new(IPAddress.Parse(own), true)]).Again(url, key, default).Result;
+    }
+    Same("http://192.168.1.95:8420", Again("192.168.1.95:8420"));
+    Same(null, Again("192.168.1.90:8420"), "passed on by another device");
+    Same(null, Again("192.168.1.95:8420", secret: "guess"), "another hub");
+    Same(null, Again("192.168.1.95:8420", key: "odd"));
+    Same(null, Again("192.168.1.95:8420", key: "ej_ffffffffffff_x"), "a hub that does not know this computer");
+    Same(null, Again("192.168.1.95:8420", own: "10.0.0.5"), "away from home nobody is asked");
+    Same((null, null, null), (Again("x", "https://192.168.1.90"), Again("x", "http://jar.lan:8420"), Again("x", "http://8.8.8.8:8420")));
+
+    // The whole way: three tries in vain, then it is found, kept and used.
+    var lan = new Lan { ["192.168.1.95:8420"] = Lan.Health };
+    lan.Prove = (_, nonce) => $"{{\"proof\":\"{Finder.Proof("se_cret", nonce, "192.168.1.95:8420")}\"}}";
+    var looks = 0;
+    var settings = new Settings { HubUrl = "http://192.168.1.90:8420", HubToken = token };
+    var hub = new Hub(settings, "test 1", lan, new Finder(lan, (ip, port, _) => Task.FromResult(lan.ContainsKey($"{ip}:{port}")), () => { looks++; return [new(IPAddress.Parse("192.168.1.20"), true)]; }));
+    hub.Tell(Shown());
+    foreach (var s in new[] { 0, 5 }) hub.Send(NOW.AddSeconds(s), default).Wait();
+    Same((0, "http://192.168.1.90:8420"), (looks, settings.HubUrl), "a restart is no move");
+    hub.Send(NOW.AddSeconds(15), default).Wait();
+    Same((1, "http://192.168.1.95:8420", "http://192.168.1.95:8420"), (looks, settings.HubUrl, Settings.Load().HubUrl));
+    Same((true, "Connected"), (hub.Send(NOW.AddSeconds(16), default).Result, hub.Word));
+    Same(1, lan.Keys("192.168.1.95:8420").Count(k => k == "Bearer " + token), "the key goes there only now");
+
+    // Nowhere: it is not looked for all the time.
+    lan.Clear(); looks = 0; settings.HubUrl = "http://192.168.1.96:8420";
+    for (var s = 100; s < 100 + 660; s++) hub.Send(NOW.AddSeconds(s), default).Wait();
+    Same((2, "http://192.168.1.96:8420"), (looks, settings.HubUrl));
+});
+Test("the settings window on a small screen: it scrolls down to its last button", () => Picture.OnScreen(() =>
+{
+    using var window = new SettingsWindow(new(), Tools.All(), () => { }, new Hub(new(), "tray 1")) { Opacity = 0, ShowInTaskbar = false };
+    window.Show();
+    var close = Picture.All(window).OfType<Button>().Single(b => b.Text == "Close");
+    var before = window.Size;
+    var screen = Screen.FromControl(window).WorkingArea;
+    if (before.Height <= screen.Height) { window.Fit(screen); Same((before, false), (window.Size, window.VerticalScroll.Visible), "enough room"); }
+    window.Fit(new(0, 0, 1280, 600));
+    Same((600, 0, true, false), (window.Height, window.Top, window.VerticalScroll.Visible, window.HorizontalScroll.Visible));
+    bool Shows() => window.RectangleToScreen(window.ClientRectangle).Contains(close.RectangleToScreen(close.ClientRectangle));
+    Same(false, Shows()); window.ScrollControlIntoView(close); Same(true, Shows(), "Close can be reached");
+    window.Close();
+}));
+Test("the settings window finds the hub", () => Picture.OnScreen(() =>
+{
+    var lan = new Lan();
+    var settings = new Settings();
+    using var window = new SettingsWindow(settings, Tools.All(), () => { }, new Hub(settings, "tray 1", lan, new Finder(lan, (ip, port, _) => Task.FromResult(lan.ContainsKey($"{ip}:{port}")), () => [new(IPAddress.Parse("192.168.1.20"), true)]))) { Opacity = 0, ShowInTaskbar = false };
+    window.Show();
+    var (url, _, act) = Picture.HubRow(window);
+    var find = Picture.All(window).OfType<LinkLabel>().Single(l => l.Name == "HubFind");
+    var word = Picture.All(window).OfType<Label>().First(l => l.Name == "HubWord");
+    void Find() { Picture.Click(find); Picture.Wait(5000, () => act.Enabled); Same(true, act.Enabled && find.Enabled); var needs = TextRenderer.MeasureText(word.Text, word.Font, new(word.Width, 0), TextFormatFlags.WordBreak); Same(true, needs.Height <= word.Height, $"'{word.Text}' fits"); }
+    Find(); Same((true, ""), (word.Text.StartsWith("No hub"), url.Text));
+    lan["192.168.1.90:8420"] = Lan.Health; Find(); Same((true, "http://192.168.1.90:8420"), (word.Text.StartsWith("Found it"), url.Text));
+    lan["192.168.1.95:8420"] = Lan.Health; Find(); Same(true, word.Text.Contains("2 hubs"));
+    window.Close();
+}));
+Test("the settings window: refused, connected, disconnected", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings { OffTools = ["cline"] };
+    var web = new FakeWeb { Code = HttpStatusCode.Forbidden };
+    var changes = 0;
+    var hub = new Hub(settings, "tray 1", web);
+    using var window = new SettingsWindow(settings, Tools.All(), () => changes++, hub) { Opacity = 0, ShowInTaskbar = false };
+    window.Show();
+    var (url, code, act) = Picture.HubRow(window);
+    var word = Picture.All(window).OfType<Label>().First(l => l.Name == "HubWord");
+    void Fits() { var needs = TextRenderer.MeasureText(word.Text, word.Font, new(word.Width, 0), TextFormatFlags.WordBreak); Same(true, needs.Height <= word.Height && needs.Width <= word.Width && word.Right <= word.Parent!.Width, $"'{word.Text}' fits"); }
+    void Press(string wanted) { act.PerformClick(); Picture.Wait(3000, () => act.Enabled && word.Text.Contains(wanted)); }
+    Same(("Connect", true, false), (act.Text, code.Visible, url.ReadOnly));
+    (url.Text, code.Text) = ("http://far.example.com", "A"); Press("https://"); Same(0, web.Asked.Count); Same(true, word.Text.Contains("https://")); Fits();
+    url.Text = "jar.lan:8420"; Press("does not take"); Same((true, "A", ""), (word.Text.Contains("does not take this code"), code.Text, settings.HubUrl)); Fits();
+    (web.Code, web.Answer) = (HttpStatusCode.OK, "{\"token\":\"ej_1_2\"}"); Press("");
+    Same(("Disconnect", false, true, "http://jar.lan:8420"), (act.Text, code.Visible, url.ReadOnly, url.Text));
+    Same("ej_1_2", Settings.Load().HubToken, "kept in the file");
+    hub.Tell([]);
+    Same(true, hub.Send(DateTimeOffset.UtcNow, default).Result);
+    Picture.Wait(3000, () => word.Text == "Connected"); Same("Connected", word.Text);
+    web.Code = HttpStatusCode.Unauthorized; hub.Send(DateTimeOffset.UtcNow.AddMinutes(1), default).Wait();
+    Picture.Wait(3000, () => word.Text != "Connected"); Same(true, word.Text.Contains("Pair it again")); Fits();
+    act.PerformClick();
+    Same(("Connect", true, false, "", ""), (act.Text, code.Visible, url.ReadOnly, settings.HubUrl, Settings.Load().HubToken));
+    var cline = Picture.All(window).OfType<CheckBox>().First(b => b.Text.StartsWith("Cline"));
+    Same(false, cline.Checked); cline.Checked = true;
+    Same((1, 0), (changes, Settings.Load().OffTools.Length));
+    window.Close();
+}));
+Test("light, dark or as Windows is: at once, everywhere", () => Picture.OnScreen(() =>
+{
+    Same(("system", "dark", "system"), (Settings.Read("{}").Theme, Settings.Read("{\"Theme\":\"dark\"}").Theme, Settings.Read("{\"Theme\":\"pink\"}").Theme));
+    Same("system", Settings.Read("{\"Theme\":null}").Theme);
+    new Settings { HubUrl = "" }.Save();
+    using var tray = new Tray();
+    tray.Open(new Point(-20000, -20000));
+    var (first, menu) = (tray.Window!, tray.Shortcuts);
+    foreach (var (n, theme, back) in new[] { (2, "dark", Look.Dark), (1, "light", Look.Light) })
+    {
+        var window = tray.Window!;
+        window.Colors.SelectedIndex = n;
+        Picture.Wait(3000, () => tray.Window is { } w && w != window);
+        Same((theme, theme, back), (Settings.Load().Theme, Look.Choice, Look.Current()));
+        Same((true, n, new Point(-20000, -20000)), (window.IsDisposed, tray.Window!.Colors.SelectedIndex, tray.Window.Location), "made anew in its place");
+        Same(theme == "dark", tray.Window.BackColor.GetBrightness() < 0.5, "the window itself");
+        using var island = new Island(new Settings { Island = true }, null);
+        island.Tell([Cards.Of("Claude", true, [new("Terminal", "opus", Turn.Running, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow)]);
+        using var pill = island.Picture(96);
+        Same(theme == "dark", pill.GetPixel(pill.Width / 2, 3).GetBrightness() < 0.5, "the island");
+        // Text drawn as if on black has edges darker than its own ink.
+        var darkest = Enumerable.Range(30, pill.Width - 60).SelectMany(x => Enumerable.Range(8, 20).Select(y => (int)pill.GetPixel(x, y).G)).Min();
+        Same(theme == "dark" ? 20 : Look.Light.Text.G, darkest, "smooth text");
+    }
+    Same(true, menu.IsDisposed && !tray.Shortcuts.IsDisposed);
+    tray.Window!.Colors.SelectedIndex = 0; Picture.Wait(1000);
+    Same("system", Look.Choice);
+    tray.Window!.Close(); Same(null, tray.Window);
+}));
+Test("the hub is a click away, and before there is one, what it is", () => Picture.OnScreen(() =>
+{
+    Same(Hub.About, Hub.Page(new())); Same("http://jar.lan:8420", Hub.Page(new() { HubUrl = "http://jar.lan:8420" }));
+    Same(Hub.About, Hub.Page(new() { HubUrl = "file:///c:/windows/notepad.exe" }), "only a web page is ever opened");
+    var (before, opened) = (Saving.Browse, new List<string>());
+    Saving.Browse = opened.Add;
+    try
+    {
+        new Settings { HubUrl = "http://127.0.0.1:9", HubToken = "k" }.Save();
+        using var tray = new Tray();
+        var item = tray.Shortcuts.Items["Hub"]!;
+        tray.Shortcuts.Show(new Point(-20000, -20000)); Same("Open Emberjar hub", item.Text); item.PerformClick(); tray.Shortcuts.Close();
+        tray.Open(new Point(-20000, -20000));
+        var link = Picture.All(tray.Window!).OfType<LinkLabel>().Single(l => l.Name == "HubLink");
+        Same("Open the hub in your browser", link.Text);
+        Picture.HubRow(tray.Window!).Act.PerformClick();
+        Same("What it is and how to set it up", link.Text);
+        Picture.Click(link);
+        Same($"http://127.0.0.1:9|{Hub.About}", string.Join("|", opened));
+        tray.Window!.Close();
+    }
+    finally { Saving.Browse = before; }
+}));
+Test("settings keep the hub, and older ones have none", () =>
+{
+    Same(("", ""), (Settings.Read("{}").HubUrl, Settings.Read("{\"HubUrl\":null,\"HubToken\":null}").HubToken));
+    Same("http://jar", Settings.Read(J(new Settings { HubUrl = "http://jar" })).HubUrl);
+});
+Test("settings are kept in their file, and a missing or torn one is none", () =>
+{
+    Same(true, Settings.Path.StartsWith(Path.GetTempPath()), "not one's own file");
+    Same(true, Settings.Load().AutoUpdate);
+    new Settings { AutoUpdate = false, OffTools = Settings.With(Settings.With(["a"], "b", false), "a", true), HubToken = "k" }.Save();
+    var back = Settings.Load();
+    Same((false, "b", "k"), (back.AutoUpdate, string.Join(",", back.OffTools), back.HubToken));
+    File.WriteAllText(Settings.Path, "{\"AutoUpdate\":fal");
+    Same(true, Settings.Load().AutoUpdate);
+    Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(Settings.Path))!, true);
+});
+Test("on Linux the program is found by /proc", () =>
+{
+    void Stat(string pid, string text) { Directory.CreateDirectory(Path.Combine(temp, "proc", pid)); File.WriteAllText(Path.Combine(temp, "proc", pid, "stat"), text); }
+    Stat("1", "1 (systemd) S 0 1 1"); Stat("40", "40 (tmux: server) S 1 4"); Stat("41", "41 (a) b (c)) R 40 4"); Stat("42", "torn"); Stat("self", "9 (x) S 1");
+    Directory.CreateDirectory(Path.Combine(temp, "proc", "43"));
+    var all = Host.FromProc(Path.Combine(temp, "proc"));
+    Same("1:0:systemd|40:1:tmux: server|41:40:a) b (c)", string.Join("|", all.OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Value.Parent}:{x.Value.Name}")));
+    Same((Apps.Terminal, Apps.Code, Apps.Studio, Apps.Cursor, Apps.JetBrains, ""), (Host.AppOf("tmux: server"), Host.AppOf("code"), Host.AppOf("studio"), Host.AppOf("cursor"), Host.AppOf("pycharm"), Host.AppOf("bash")));
+});
+
 Directory.Delete(temp, true);
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+/// <summary>In place of the net: keeps what was asked and answers as told.</summary>
+sealed class FakeWeb : HttpMessageHandler
+{
+    public List<(string Url, string Key, string Body)> Asked { get; } = [];
+    public HttpStatusCode Code { get; set; } = HttpStatusCode.OK;
+    public string Answer { get; set; } = "";
+    public bool Fails { get; set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage ask, CancellationToken stop)
+    {
+        Asked.Add((ask.RequestUri!.ToString(), ask.Headers.Authorization?.ToString() ?? "", await ask.Content!.ReadAsStringAsync(stop)));
+        return Fails ? throw new HttpRequestException("no route") : new(Code) { Content = new StringContent(Answer) };
+    }
+}
+
+/// <summary>In place of a home network: who is at which address, and what it says of its health.</summary>
+sealed class Lan : HttpMessageHandler
+{
+    public const string Health = "{\"ok\":true,\"version\":\"0.1.0\",\"engine\":\"ready\"}";
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _at = new();
+    readonly System.Collections.Concurrent.ConcurrentQueue<(string At, string Key)> _asked = new();
+    public string this[string at] { set => _at[at] = value; }
+    public bool ContainsKey(string at) => _at.ContainsKey(at);
+    public void Clear() => _at.Clear();
+    public IEnumerable<string> Keys(string at) => _asked.Where(a => a.At == at).Select(a => a.Key);
+    public Func<string, string, string?> Prove { get; set; } = (_, _) => null;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage ask, CancellationToken stop)
+    {
+        var at = ask.RequestUri!.Authority;
+        _asked.Enqueue((at, ask.Headers.Authorization?.ToString() ?? ""));
+        if (!_at.TryGetValue(at, out var health)) throw new HttpRequestException("no route");
+        if (ask.RequestUri.AbsolutePath == "/healthz") return new(HttpStatusCode.OK) { Content = new StringContent(health) };
+        if (ask.RequestUri.AbsolutePath != "/api/prove") return new(HttpStatusCode.NoContent);
+        using var doc = JsonDocument.Parse(await ask.Content!.ReadAsStringAsync(stop));
+        return Prove(doc.RootElement.Text("id"), doc.RootElement.Text("nonce")) is { } proof ? new(HttpStatusCode.OK) { Content = new StringContent(proof) } : new(HttpStatusCode.NotFound);
+    }
+}
 
 /// <summary>Makes the databases to test on.</summary>
 sealed class Db : IDisposable
@@ -922,7 +1256,7 @@ static partial class Picture
                 using (var g = Graphics.FromImage(onto)) { g.Clear(Color.FromArgb(120, 160, 200)); g.DrawImage(pill, 20, 20, pill.Width, pill.Height); }
                 onto.Save(Path.Combine(into, file + ".png"), ImageFormat.Png);
             }
-            using (var window = new SettingsWindow(new() { Island = true, OffTools = ["hermes"] }, Tools.All(), () => { }))
+            using (var window = new SettingsWindow(new() { Island = true, OffTools = ["hermes"] }, Tools.All(), () => { }, new(new(), "test")))
             {
                 window.StartPosition = FormStartPosition.Manual;
                 window.Location = new(-4000, -4000);
