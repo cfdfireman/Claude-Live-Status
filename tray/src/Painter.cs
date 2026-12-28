@@ -83,12 +83,12 @@ public static class Painter
             var from = P(Edge + 28);
             if (Figures.Has(c.Tool))
             {
-                Figures.Tile(g, c.Tool, Figures.MoodOf(c, now), step, new(P(Edge - 4), top + P(8), P(69), P(48)));
+                Figures.Tile(g, c.Tool, Figures.MoodOf(c, now), step, new(P(Edge - 4), top + P(12), P(52), P(36)));
                 // The sign goes along, small: not everybody can tell a figure's mood.
-                var sign = new Rectangle(P(Edge + 56), top + P(43), P(14), P(14));
+                var sign = new Rectangle(P(Edge + 40), top + P(38), P(12), P(12));
                 using (var rim = new SolidBrush(theme.Back)) g.FillEllipse(rim, sign.X - P(2), sign.Y - P(2), sign.Width + P(4), sign.Height + P(4));
                 Look.Sign(g, c.State, step, sign);
-                from = P(Edge + 76);
+                from = P(Edge + 58);
             }
             else Look.Sign(g, c.State, step, new(P(Edge), top + P(14), P(16), P(16)));
             Pair(from, wide - P(Edge), name, c.Name, theme.Text, small, c.Word, theme.Text, top + P(11), P(22));

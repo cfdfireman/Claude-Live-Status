@@ -82,7 +82,7 @@ public sealed class Island : Form
         // With nobody at work, whoever was the last to work sleeps there.
         Card? CardOf(string called) => _cards.FirstOrDefault(c => c.Name == called) ?? _cards.Where(c => c.State == State.Idle).MaxBy(c => c.LastAt);
         string ToolOf(string called) => CardOf(called) is { } c && Figures.Has(c.Tool) ? c.Tool : "";
-        int Before(string called) => P(ToolOf(called) == "" ? 22 : 36);
+        int Before(string called) => P(ToolOf(called) == "" ? 22 : 30);
         var need = P(28) + parts.Sum(p => Before(p.s.Name) + p.Name + p.About) + P(14) * (parts.Count - 1);
         var wide = _isOpen ? P(Painter.Wide) : Math.Clamp(need, P(Narrow), P(Widest));
         // The lid at the top closes it; beneath, the list is as long as the screen allows and can be scrolled.
@@ -111,9 +111,9 @@ public sealed class Island : Form
                     if (ToolOf(s.Name) is { Length: > 0 } tool)
                     {
                         var mood = Figures.MoodOf(CardOf(s.Name)!, DateTimeOffset.UtcNow);
-                        Figures.Small(g, tool, mood, _step, new(x, (tall - P(24)) / 2, P(28), P(24)));
+                        Figures.Small(g, tool, mood, _step, new(x, (tall - P(19)) / 2, P(22), P(19)));
                         g.SmoothingMode = SmoothingMode.AntiAlias;
-                        var sign = new Rectangle(x + P(20), (tall + P(24)) / 2 - P(10), P(10), P(10));
+                        var sign = new Rectangle(x + P(15), (tall + P(19)) / 2 - P(8), P(9), P(9));
                         using (var rim = new SolidBrush(Theme.Back)) g.FillEllipse(rim, sign.X - P(1), sign.Y - P(1), sign.Width + P(2), sign.Height + P(2));
                         Look.Sign(g, s.State, _step, sign);
                     }

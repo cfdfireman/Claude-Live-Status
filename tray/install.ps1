@@ -7,7 +7,7 @@
 & {
     param([string]$File, [string]$To = "$env:LOCALAPPDATA\Programs\LiveStatusTray", [switch]$NoStart)
     $Version = '0.6.0'
-    $Sha256 = 'B1DB094874CC0681EFE03AA77E3486B6DBFBF831BB24D701270FF328BE7F3C7C'
+    $Sha256 = '0C298C1B50757A46F7E5EFA29C698202E1117D0B9637D0ECA8313D7DC4C643F6'
 
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'

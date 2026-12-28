@@ -11,7 +11,7 @@ public sealed class Popup : Form
     Look.Theme _theme = Look.Current();
     public DateTime ClosedAt { get; private set; }
     // The figures move only while somebody can see them.
-    readonly System.Windows.Forms.Timer _moving = new() { Interval = 250 };
+    readonly System.Windows.Forms.Timer _moving = new() { Interval = 400 };
     int _step = 6;
 
     public Popup()

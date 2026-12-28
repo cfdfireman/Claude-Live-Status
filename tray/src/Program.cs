@@ -31,7 +31,7 @@ sealed class Tray : ApplicationContext
 {
     readonly NotifyIcon _icon = new() { Text = "Live status", Visible = false };
     readonly Popup _popup = new();
-    readonly System.Windows.Forms.Timer _turning = new() { Interval = 250 };
+    readonly System.Windows.Forms.Timer _turning = new() { Interval = 400 };
     readonly CancellationTokenSource _stop = new();
     readonly Settings _settings = Settings.Load();
     readonly News _news = new();

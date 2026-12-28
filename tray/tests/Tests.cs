@@ -38,6 +38,7 @@ if (args is ["watch", var id, var secs])
 }
 // For the test below: reads a Hermes folder in a process of its own.
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
+if (args is ["cost"]) { Picture.Cost(); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
 if (args is ["long", var mb])
 {
@@ -832,6 +833,25 @@ sealed class Db : IDisposable
 
 static partial class Picture
 {
+    /// <summary>What one drawing costs, with the figures and without.</summary>
+    public static void Cost()
+    {
+        var now = DateTimeOffset.UtcNow;
+        Card[] cards = [Cards.Of("Claude", true, [new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "shop", Id = "c", Subs = [new(Mark.Now, "Write the fix")] }], now) with { Tool = "claude" }];
+        foreach (var isOpen in new[] { false, true })
+            foreach (var on in new[] { false, true, false, true })
+            {
+                Figures.AreOn = on;
+                using var island = new Island(new(), null);
+                if (isOpen) island.Opened();
+                island.Tell(cards);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                for (var i = 0; i < 300; i++) using (island.Picture(96)) { }
+                Console.WriteLine($"{(isOpen ? "open" : "pill")} {(on ? "with figures" : "plain       ")} {clock.Elapsed.TotalMilliseconds / 300:0.00} ms");
+            }
+        var watcher = new Watcher(Tools.All(), new());
+        for (var i = 0; i < 6; i++) { var clock = System.Diagnostics.Stopwatch.StartNew(); watcher.Look(DateTimeOffset.UtcNow); Console.WriteLine($"look {clock.Elapsed.TotalMilliseconds:0.0} ms"); Thread.Sleep(1000); }
+    }
     public static void Draw(string into)
     {
         Directory.CreateDirectory(into);
