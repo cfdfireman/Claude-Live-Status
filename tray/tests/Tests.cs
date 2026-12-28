@@ -983,7 +983,8 @@ Test("the settings window on a small screen: it scrolls down to its last button"
     var close = Picture.All(window).OfType<Button>().Single(b => b.Text == "Close");
     var before = window.Size;
     var screen = Screen.FromControl(window).WorkingArea;
-    if (before.Height <= screen.Height) { window.Fit(screen); Same((before, false), (window.Size, window.VerticalScroll.Visible), "enough room"); }
+    // A screen as small as GitHub's has made it scroll already.
+    if (!window.AutoScroll) { window.Fit(screen); Same((before, false), (window.Size, window.VerticalScroll.Visible), "enough room"); }
     window.Fit(new(0, 0, 1280, 600));
     Same((600, 0, true, false), (window.Height, window.Top, window.VerticalScroll.Visible, window.HorizontalScroll.Visible));
     bool Shows() => window.RectangleToScreen(window.ClientRectangle).Contains(close.RectangleToScreen(close.ClientRectangle));
