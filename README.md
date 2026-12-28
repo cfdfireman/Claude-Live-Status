@@ -2,7 +2,7 @@
 
 A side panel for Claude Code that shows who is working, on what, and how long it will take. In English and German. [Deutsche Anleitung](README.de.md)
 
-![The panel with one agent and with a whole team at work](images/live-status.png)
+![The panel with one agent and with a whole team at work, with cards for Gemini and Hermes](images/live-status.png)
 
 *Example data. A community plugin, not made by Anthropic.*
 
@@ -24,7 +24,7 @@ claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 
 In the desktop app: **+** next to the prompt box → **Plugins** → **Add marketplace** → `cfdfireman/Claude-Live-Status` → **Add plugin**.
 
-## What's new in 1.12.0
+## What's new in 1.12
 
 - Two new cards for **Gemini** and **Hermes Agent**: whether it is at work, its model, its last activity and its tokens. Each shows only where the tool is set up; otherwise the panel stays as it was.
 

@@ -176,7 +176,7 @@ test('times, counts and models read well in both languages', () => {
   expect(tokensText({ in: 1, out: 2, cached: 3 })).toBe('1 in · 2 out · 3 cached')
   setLanguage('de')
   expect([0, MIN, 60 * MIN, 48 * 60 * MIN].map(agoText)).toEqual(['gerade eben', 'vor 1 Min.', 'vor 1 Std.', 'vor 2 T.'])
-  expect([12_345, 1_250_000, 2_500_000_000].map(roughly)).toEqual(['12,3 Tsd.', '1,3 Mio.', '2,5 Mrd.'])
+  expect([12_345, 1_250_000, 2_500_000_000].map(roughly)).toEqual(['12,3k', '1,3M', '2,5 Mrd.'])
   expect(tokensText({ in: 1, out: 2, cached: 3 })).toBe('1 rein · 2 raus · 3 aus dem Cache')
   expect(modelText('gemini-4-neon-high')).toBe('Gemini 4 Neon High')
   expect(modelText('anthropic/claude-opus-5-6')).toBe('Opus 5.6')
@@ -487,7 +487,7 @@ test('the cards can be moved like the others, and speak German too', async ($, o
   const p = await panel($, on, { store: { language: 'de' }, files: { ...talk('main', NOW, { type: 'USER_INPUT', created_at: ago(0) }, { type: 'PLANNER_RESPONSE', created_at: ago(0), model: 'gemini-4', input_tokens: 1500, output_tokens: 2, tool_calls: [{}] }), [DB]: { text: 'db', at: 5 } }, answers: hermesSays(`h\t${(NOW - 11 * MIN) / 1000}\t\t1\t1\t2\t3\tuser`) })
   for (const surface of SURFACES) {
     const tree = await p.draw(surface)
-    for (const word of ['arbeitet', 'gerade eben', '1,5 Tsd. rein · 2 raus', 'länger still', 'vor 11 Min.', '3 aus dem Cache']) expect(tree).toContain(word)
+    for (const word of ['arbeitet', 'gerade eben', '1,5k rein · 2 raus', 'länger still', 'vor 11 Min.', '3 aus dem Cache']) expect(tree).toContain(word)
     for (const word of ['working', 'just now', 'cached', 'recent']) expect(tree).not.toContain(word)
     expect(tree.indexOf('Gemini')).toBeLessThan(tree.indexOf('Hermes'))
   }
@@ -535,4 +535,13 @@ test('the cards follow by themselves as time goes on', async ($, on) => {
   // With no further sign it is not said to be at work for ever.
   await p.ticking!.advance(QUIET)
   expect(await p.draw('desktop')).toContain('no recent activity')
+})
+
+test('at the usual width of the panel the tokens stand there whole, in both languages', () => {
+  const told = { source: 'Antigravity CLI', model: 'gemini-3-pro', turn: 'fertig', isMain: true, lastAt: NOW, tokens: { in: 888_800, out: 888_800, cached: 888_800_000 } } as any
+  for (const language of ['en', 'de'] as const) {
+    setLanguage(language)
+    const card = cardOf('gemini', { isThere: true, told }, NOW)
+    expect(otherSvg(352, card)).toContain(`Tokens: ${card.tokens}`)
+  }
 })

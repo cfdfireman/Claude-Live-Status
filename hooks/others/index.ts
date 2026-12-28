@@ -114,8 +114,8 @@ export const agoText = (ms: number): string => {
 export const roughly = (n: number): string => {
   const short = (x: number): string => String(x < 99.95 ? Math.round(x * 10) / 10 : Math.round(x)).replace('.', tr('.', ','))
   if (n < 1000) return String(Math.round(n))
-  if (n < 999_500) return tr(`${short(n / 1000)}k`, `${short(n / 1000)} Tsd.`)
-  return n < 999_500_000 ? tr(`${short(n / 1e6)}M`, `${short(n / 1e6)} Mio.`) : tr(`${short(n / 1e9)}B`, `${short(n / 1e9)} Mrd.`)
+  if (n < 999_500) return `${short(n / 1000)}k`
+  return n < 999_500_000 ? `${short(n / 1e6)}M` : tr(`${short(n / 1e9)}B`, `${short(n / 1e9)} Mrd.`)
 }
 
 export const tokensText = (t: Tokens): string =>

@@ -2,6 +2,11 @@
 
 [Deutsch](#deutsch)
 
+## 1.12.1 (2026-12-28)
+
+- **Fixed (German):** the line with the tokens on the Gemini and Hermes cards was cut off at the usual width of the panel.
+- The pictures in the manuals show the new cards.
+
 ## 1.12.0 (2026-12-28)
 
 - **New:** cards for Gemini and Hermes Agent with state, model, last activity and tokens. Each shows only where the tool is set up; without either the panel is the same as before. They move with the arrows like the others, and show as text in terminals.
@@ -52,6 +57,11 @@ The plugin now has full Mac support.
 ---
 
 ## Deutsch
+
+### 1.12.1 (28.12.2026)
+
+- **Behoben:** Die Zeile mit den Tokens auf den Karten für Gemini und Hermes war bei üblicher Breite des Panels abgeschnitten.
+- Die Bilder in den Anleitungen zeigen die neuen Karten.
 
 ### 1.12.0 (28.12.2026)
 
