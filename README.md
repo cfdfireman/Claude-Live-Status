@@ -1,4 +1,4 @@
-# Claude Live Status
+# <img src="images/live-status-icon.svg" alt="" width="40" align="top"> Claude Live Status
 
 A side panel for Claude Code that shows who is working, on what, and how long it will take. In English and German. [Deutsche Anleitung](README.de.md)
 
@@ -6,34 +6,35 @@ A side panel for Claude Code that shows who is working, on what, and how long it
 
 *Example data. A community plugin, not made by Anthropic.*
 
+Based on [Claude Live Status](https://github.com/kromminga15-prog/Claude-Live-Status) by Cyberbot, with cards for Gemini and Hermes Agent added. Install only one of the two: they share their name and their command.
+
 ## Install
 
 In Claude Code:
 
 ```
-/plugin install live-status --marketplace kromminga15-prog/Claude-Live-Status
+/plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 ```
 
 In a terminal:
 
 ```
-claude plugin install live-status --marketplace kromminga15-prog/Claude-Live-Status
+claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 ```
 
-In the desktop app: **+** next to the prompt box → **Plugins** → **Add marketplace** → `kromminga15-prog/Claude-Live-Status` → **Add plugin**.
+In the desktop app: **+** next to the prompt box → **Plugins** → **Add marketplace** → `cfdfireman/Claude-Live-Status` → **Add plugin**.
 
-## What's new in 1.11.1
+## What's new in 1.12.0
 
-- On Windows and on a Mac the picture card shows in every project, also without git or Unreal.
-- On Windows the search for pictures now goes easy on the processor in very large folders too.
+- Two new cards for **Gemini** and **Hermes Agent**: whether it is at work, its model, its last activity and its tokens. Each shows only where the tool is set up; otherwise the panel stays as it was.
 
 All changes: [CHANGELOG](CHANGELOG.md).
 
 To update, run both commands, then restart Claude Code:
 
 ```
-claude plugin marketplace update claude-live-status
-claude plugin update live-status@claude-live-status
+claude plugin marketplace update live-status-gemini-hermes
+claude plugin update live-status@live-status-gemini-hermes
 ```
 
 ## What the panel shows
@@ -41,6 +42,7 @@ claude plugin update live-status@claude-live-status
 - **Usage limits:** 5 hours and week, when they reset, and whether they last at your pace.
 - **Agents:** an animated figure for each trade, what it is doing, for how long, and an estimate of the time left.
 - **Steps** of the current task: done, running and still to come.
+- **Gemini** and **Hermes Agent**, each only where it is set up: state, model, last activity and the tokens of the latest session.
 - **Suggestions** the agents had along the way. Pick some and they go into your prompt box; you send them yourself.
 - **The newest picture** of your project. Leaf through the last twelve, or click one to open it in full size.
 - **Road map** of the whole project, with the hours still ahead. When a phase waits for your approval, a card with a button shows up.
@@ -56,6 +58,9 @@ The two small arrows at the top right of each card move it up or down. The order
 | `/live-status` | shows or hides the panel; `/reload-plugins` brings it back too |
 | `/live-status en`, `de`, `auto` | sets the language |
 | `/live-status reset` | puts the cards back in their first order |
+| `/live-status gemini on`, `off`, `auto` | shows the Gemini card always, never, or where Gemini is set up (`auto`, the default) |
+| `/live-status hermes on`, `off`, `auto` | the same for the Hermes card |
+| `/live-status hermes folder <path>`, `hermes folder auto` | says where Hermes keeps its data, or lets the panel find it |
 
 ## Your road map
 
@@ -80,6 +85,15 @@ Put a file `docs/roadmap.json` into your project. The panel follows it as it cha
 
 `state` is `done`, `review` (waits for your approval), `running` or `open`. Without such a file the card is left out.
 
+## Gemini and Hermes
+
+Violet stands for Gemini, green for Hermes, and coral for Claude once one of the two is shown.
+
+- **Gemini** is read from the session logs of the Antigravity CLI, the Antigravity app and the Gemini CLI, all in `~/.gemini` (`GEMINI_CLI_HOME` is followed for the Gemini CLI). The latest session shows. The **Gemini desktop app** keeps no status that could be read, so it does not count.
+- **Hermes** is read from its `state.db`, in `HERMES_HOME`, `%LOCALAPPDATA%\hermes` or `~/.hermes`; of several profiles the latest one shows. It has to be a folder on this computer: Hermes on another machine cannot be shown. On a Mac and on Linux this needs `sqlite3`, which a Mac has.
+- **Only read, never written.** No sign-in data, keys or settings files are opened, nothing is sent anywhere, and of your conversations nothing is shown or kept.
+- **No made-up numbers.** What a tool does not write down is left out. Neither writes down a quota, so there is no bar for it. "Working" and "idle" follow from the last entry of the log; after ten quiet minutes in the middle of a task the card says "no recent activity".
+
 ## Good to know
 
 - It runs in the **desktop app on Windows and on a Mac**, with full support for both. Elsewhere the panel may look different; terminals and other surfaces show the same content as text, without the arrows for the order.
@@ -94,6 +108,10 @@ Put a file `docs/roadmap.json` into your project. The panel follows it as it cha
 If you already have busy-clawd installed, turn it off, or Clawd will be there twice.
 
 The file tree that came with it up to version 1.8.0 is gone. If you want it, install [filetree](https://github.com/data-goblin/claude-code-filetree) by Kurt Buhler.
+
+## Working on it
+
+`claude plugin test .` runs the tests of the plugin. In `tools`, after `npm install`, `npm run check` adds a check against real SQLite databases (Node 24 or later), and `npm run coverage` measures how much of the code the tests run.
 
 ## Licence
 

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Live Status">
+  <title>Live Status</title>
+  <rect width="512" height="512" rx="112" fill="#1f1e1c"/>
+  <g fill="none" stroke-width="54" stroke-linecap="round">
+    <path d="M112 226C190 226 272 208 338 156" stroke="#D97757"/>
+    <path d="M112 310C143.3 310 174.6 308.2 205.2 303.3" stroke="#8f8cf4"/>
+    <path d="M289.6 280.5C318.5 268.8 346.2 253.1 372 232" stroke="#8f8cf4"/>
+    <path d="M112 394C172 394 232 384 284 346" stroke="#5fbf8f"/>
+  </g>
+  <circle cx="408" cy="104" r="33" fill="#fff"/>
+</svg>

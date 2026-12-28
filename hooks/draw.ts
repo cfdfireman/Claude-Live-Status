@@ -208,9 +208,14 @@ export const BAR_H = 14
 /** Whether a few words fit between a card's name and what stands at its right end. */
 export const hasRoom = (W: number, title: string, note: string, right: string): boolean =>
   2 * PAD + widthOf(title, 15) * 1.05 + 9 + widthOf(note, 12) + (right ? 12 + widthOf(right, 15) * 1.1 : 0) <= W
-/** The top of a card: its name, a few words beside it where they fit, and a number at the right end. */
-export const cardHead = (end: number, title: string, note: string, right: string, cls: string): string =>
-  `${text(PAD, 24, title, { size: 15, weight: 600 })}${note ? text(PAD + widthOf(title, 15) * 1.05 + 9, 24, note, { size: 12, cls: 's' }) : ''}${right ? text(end, 24, right, { size: 15, weight: 700, cls, end: true }) : ''}`
+/** Whose card it is, where there is more than Claude's: a dot in the color of the plugin's icon. */
+export const DOT = { claude: '#D97757', gemini: '#8f8cf4', hermes: '#5fbf8f' } as const
+export const DOT_W = 15
+/** The top of a card: its name, a few words beside it where they fit, and a number at the right end; with a `dot` before it. */
+export const cardHead = (end: number, title: string, note: string, right: string, cls: string, dot = ''): string => {
+  const x = dot ? PAD + DOT_W : PAD
+  return `${dot ? `<circle cx="${PAD + 4.5}" cy="19" r="4.500" fill="${dot}"/>` : ''}${text(x, 24, title, { size: 15, weight: 600 })}${note ? text(x + widthOf(title, 15) * 1.05 + 9, 24, note, { size: 12, cls: 's' }) : ''}${right ? text(end, 24, right, { size: 15, weight: 700, cls, end: true }) : ''}`
+}
 
 export const chipWidth = (s: string, hasDot = false): number => widthOf(s, 11.5) * 1.08 + 16 + (hasDot ? 11 : 0)
 /** A word on a tinted pill, its right end at `end`. */
@@ -315,7 +320,7 @@ export const limitsAlt = (rows: LimitRow[], using: boolean, forecast: Forecast |
   `${tr('Usage limits', 'Nutzungslimit')}${using ? tr(', in use right now', ', wird gerade verbraucht') : ''}: ${rows.map(r => `${r.name} ${percentText(r.percent)}`).join(', ') || tr('no values yet', 'noch keine Werte')}${forecast ? `. ${forecast.text}` : ''}`
 
 /** One bar per limit, colored by how full it is; a blue chip and a dot on each bar say that the plan is being used. */
-export const limitsSvg = (W: number, rows: LimitRow[], using: boolean, forecast: Forecast | null = null): string => {
+export const limitsSvg = (W: number, rows: LimitRow[], using: boolean, forecast: Forecast | null = null, dot = ''): string => {
   const H = limitsHeight(rows, forecast)
   const bar = W - 2 * PAD
   const body = rows
@@ -335,7 +340,7 @@ ${using && w ? `<circle class="use pulse" cx="${(PAD + w - 3.5).toFixed(1)}" cy=
     W,
     H,
     { ...LIMIT_COLOR, use: PHASE_COLOR.schreibt },
-    `${slab(W, H, { top: true, bottom: true })}${cardHead(W - PAD, tr('Usage limits', 'Nutzungslimit'), '', '', 't')}
+    `${slab(W, H, { top: true, bottom: true })}${cardHead(W - PAD, tr('Usage limits', 'Nutzungslimit'), '', '', 't', dot)}
 ${using ? chip(W - PAD, 10, tr('in use', 'wird verbraucht'), 'use', true) : text(W - PAD, 24, tr('not in use', 'kein Verbrauch'), { size: 12, cls: 'm', end: true })}
 ${body || text(PAD, 50, fit(tr('Comes with the next answer.', 'Kommt mit der nächsten Antwort.'), 12, bar), { size: 12, cls: 'm' })}
 ${forecast ? text(PAD, H - 12, fit(widthOf(forecast.text, 12) > bar * 0.95 ? forecast.short : forecast.text, 12, bar * 0.95), { size: 12, weight: 600, cls: forecast.level }) : ''}`,

@@ -1,10 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { Agent, Call, CardId, Item, Phase, Status, Step, Suggestion, Usage } from '../types'
+import type { Agent, Call, CardId, Item, OtherId, Phase, Status, Step, Suggestion, Usage } from '../types'
 import {
   BAND_H, REDRAW, bandSvg, labelOf,
-  HEAD_H, LIMIT_COLOR, PAD, forecastOf, hasRoom, isBookkeeping, isUsing, limitRows, limitsAlt, limitsHeight, limitsSvg, modelName, nameOf, time,
+  DOT, HEAD_H, LIMIT_COLOR, PAD, forecastOf, hasRoom, isBookkeeping, isUsing, limitRows, limitsAlt, limitsHeight, limitsSvg, modelName, nameOf, time,
 } from './draw'
 import {
   FIGURE_W, FOOT_H, ITEM_H, PILL_H, ROLE, ROW_H, brief, figureSvg, footSvg, headSvg, ideaSvg, isBusy, isLingering, itemSvg, nameOfAgent, nextNr, noteSvg, pillSvg, progressIn, reportIn, restText, roleName, roleOf, rowAlt, rowSvg, rowsOf, stateText, stampSteps, suggestionsIn, tallyHeight, tallySvg, workOf,
@@ -16,6 +16,7 @@ import { apart } from './parts'
 import { BELL_W, QUICK, bellSvg, chime, chimesOn, loadChimes, toggleChimes } from './chime'
 import { GAP, roomOf, shareOut } from './layout'
 import { ARROW_W, EMPTY_H, arrowSvg, emptySvg, heightOf, leaf, openPhoto, photoNow, photoSvg, watchPhotos } from './photo'
+import { EVERY, NAME, loadOthers, lookAgain, lookAround, otherAlt, otherHeight, otherSvg, othersNow, setOthers } from './others/index'
 import { SHIFT_W, arranged, loadOrder, resetOrder, shift, shiftArrows } from './order'
 import type { Telling } from './roadmap'
 import { ASK_H, acceptText, askSvg, isWayWide, readRoadmap, roadmapNow, roadmapView, waitingIn, wayAlt, wayCard, widenWay } from './roadmap'
@@ -269,8 +270,8 @@ export const register: Register = (on, options) => {
     await loadLanguage($)
     await $.command.register({
       name: 'live-status',
-      description: tr('Show or hide the live status panel; en, de or auto sets its language, reset puts the cards back in order', 'Live-Status-Panel ein- oder ausblenden; en, de oder auto stellt die Sprache ein, reset die Reihenfolge der Karten zurück'),
-      argumentHint: '[en|de|auto|reset]',
+      description: tr('Show or hide the live status panel; en, de or auto sets its language, reset puts the cards back in order; gemini and hermes set their cards', 'Live-Status-Panel ein- oder ausblenden; en, de oder auto stellt die Sprache ein, reset die Reihenfolge der Karten zurück; gemini und hermes stellen ihre Karten ein'),
+      argumentHint: '[en|de|auto|reset|gemini …|hermes …]',
     })
     await measure($)
     const learned = durationsIn(await $.store.get(DURATIONS))
@@ -283,6 +284,9 @@ export const register: Register = (on, options) => {
     void settleAgents($).catch(() => undefined)
     await loadChimes($)
     await loadOrder($)
+    await loadOthers($)
+    void lookAround($)
+    $.clock.every(EVERY, () => lookAgain($))
     // A drawn clock runs by itself, one in text needs every second. When nothing runs, once a minute does for the limits.
     $.clock.every(1000, () => {
       void (async () => {
@@ -324,6 +328,8 @@ export const register: Register = (on, options) => {
       await resetOrder($)
       return { text: tr('The cards are back in their first order.', 'Die Karten stehen wieder in der ursprünglichen Reihenfolge.') }
     }
+    const answer = await setOthers($, e.args)
+    if (answer !== undefined) return { text: answer }
     if (e.args.trim())
       return {
         text: (await chooseLanguage($, e.args))
@@ -607,6 +613,7 @@ export const register: Register = (on, options) => {
       )
     }
 
+    const tools = await othersNow($, at)
     const way = await roadmapNow($)
     const asks = waitingIn(way)
     const accept = (x: NonNullable<typeof asks>) => putInPrompt($, acceptText(x))
@@ -714,7 +721,7 @@ export const register: Register = (on, options) => {
       const noted = isNoted ? noteOf(chosen, { up: true, down: true }) : null
       const agentsHeight = HEAD_H + tallyHeight(work.bar, countBelow) + rows * ITEM_H + crew.length * ROW_H + FOOT_H + (noted ? noted.height + (noted.isMain ? 0 : PILL_H) : 0)
       const ideasHeight = offered.length ? HEAD_H + offered.reduce((n, x) => n + x.height, 0) + PILL_H + FOOT_H : 0
-      const heights = [limitsHeight(limits, forecast), asks ? ASK_H : 0, agentsHeight, ideasHeight, isEmpty ? EMPTY_H : 0].filter(h => h > 0)
+      const heights = [limitsHeight(limits, forecast), asks ? ASK_H : 0, agentsHeight, ideasHeight, ...tools.map(otherHeight), isEmpty ? EMPTY_H : 0].filter(h => h > 0)
       const others = heights.reduce((n, h) => n + h, 0) + GAP * (heights.length - 1 + (picture ? 1 : 0) + (way ? 1 : 0))
       const least = Math.round(full * 0.6) + (ways.at(-1)?.height ?? 0)
       // Of a long plan the next steps show, as many as there is room for, two in any case; the rest is one line.
@@ -728,11 +735,15 @@ export const register: Register = (on, options) => {
       const last = rows + crew.length + next.length + (more > 0 ? 1 : 0) - 1
       const linkAt = (i: number): Link => ({ up: i > 0, down: i < last })
 
+      const toolCard = (id: OtherId) => {
+        const c = tools.find(x => x.id === id)
+        return c ? { height: otherHeight(c), draw: () => <Svg source={otherSvg(W, c)} alt={otherAlt(c)} width={W} height={otherHeight(c)} /> } : null
+      }
       const cards: Record<CardId, { height: number; draw: () => RenderChildren } | null> = {
         limits: {
           height: limitsHeight(limits, forecast),
           draw: () => (
-            <Svg source={limitsSvg(W, limits, using, forecast)} alt={limitsAlt(limits, using, forecast)} width={W} height={limitsHeight(limits, forecast)} />
+            <Svg source={limitsSvg(W, limits, using, forecast, tools.length ? DOT.claude : '')} alt={limitsAlt(limits, using, forecast)} width={W} height={limitsHeight(limits, forecast)} />
           ),
         },
         ask: asks && {
@@ -802,6 +813,8 @@ export const register: Register = (on, options) => {
           </Box>
           ),
         },
+        gemini: toolCard('gemini'),
+        hermes: toolCard('hermes'),
         ideas: offered.length > 0 ? {
           height: ideasHeight,
           draw: () => (
@@ -874,6 +887,7 @@ export const register: Register = (on, options) => {
         limits: tr('Usage limits', 'Nutzungslimit'),
         ask: tr('Approval', 'Abnahme'),
         agents: tr('Agents', 'Agenten'),
+        ...NAME,
         ideas: tr('Suggestions', 'Vorschläge'),
         photo: tr('Project picture', 'Projektbild'),
         way: tr('Roadmap', 'Fahrplan'),
@@ -903,7 +917,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Text weight="semibold" color={using ? '#378ADD' : undefined}>
-            {tr('Usage limits', 'Nutzungslimit')}{using ? ` ● ${tr('in use', 'wird verbraucht')}` : ''}
+            {tools.length > 0 && <Text color={DOT.claude}>● </Text>}{tr('Usage limits', 'Nutzungslimit')}{using ? ` ● ${tr('in use', 'wird verbraucht')}` : ''}
           </Text>
           {limits.map(l => (
             <Text key={`limit-${l.name}`}>
@@ -955,6 +969,15 @@ export const register: Register = (on, options) => {
           })}
           {work.next.length > next.length && <Text dimColor>+ {work.next.length - next.length} {tr('more open', 'weitere offen')}</Text>}
         </Box>
+        {tools.map(c => (
+          <Box key={`tool-${c.id}`} flexDirection="column">
+            <Text weight="semibold" wrap="truncate-end">
+              <Text color={DOT[c.id]}>● </Text>{c.name}{c.source ? <Text dimColor> · {c.source}</Text> : ''}{c.word ? <Text dimColor> · {c.word}</Text> : ''}
+            </Text>
+            <Text wrap="truncate-end">{[c.main, c.ago].filter(Boolean).join(' · ')}</Text>
+            {c.tokens ? <Text dimColor wrap="truncate-end">Tokens: {c.tokens}</Text> : null}
+          </Box>
+        ))}
         {offers}
         {asks && <Button key="accept" label={`${asks.stretch.name}: ${tr('approve', 'abnehmen')}`} variant="primary" onPress={() => accept(asks)} />}
         {way && roadmapView(ui, way)}

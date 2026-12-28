@@ -1,9 +1,9 @@
 {
   "name": "live-status",
-  "version": "1.11.1",
-  "description": "A live side panel for Claude Code: usage limits, agents at work, steps, project pictures and a road map, in English and German. With Clawd above the prompt. For Windows and Mac.",
-  "author": { "name": "Cyberbot" },
+  "version": "1.12.0",
+  "description": "A live side panel for Claude Code: usage limits, agents at work, steps, Gemini and Hermes Agent, project pictures and a road map, in English and German. With Clawd above the prompt. For Windows and Mac.",
+  "author": { "name": "cfdfireman" },
   "license": "MIT",
-  "repository": "https://github.com/kromminga15-prog/Claude-Live-Status",
+  "repository": "https://github.com/cfdfireman/Claude-Live-Status",
   "types": "./types/index.d.ts"
 }

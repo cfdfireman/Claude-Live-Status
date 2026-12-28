@@ -2,6 +2,13 @@
 
 [Deutsch](#deutsch)
 
+## 1.12.0 (2026-12-28)
+
+- **New:** cards for Gemini and Hermes Agent with state, model, last activity and tokens. Each shows only where the tool is set up; without either the panel is the same as before. They move with the arrows like the others, and show as text in terminals.
+- **New:** `/live-status gemini on|off|auto`, `/live-status hermes on|off|auto` and `/live-status hermes folder <path>|auto`.
+- Gemini is read from the logs of the Antigravity CLI, the Antigravity app and the Gemini CLI, Hermes from its database. Both are only read, and no sign-in data is opened. The Gemini desktop app keeps no status that could be read.
+- **New:** an icon, and tools for working on the plugin: test coverage and a check against real databases.
+
 ## 1.11.1 (2026-12-28)
 
 - **Better (Windows):** a large folder is looked through less often for pictures, as on a Mac, and so takes far less of the processor.
@@ -45,6 +52,13 @@ The plugin now has full Mac support.
 ---
 
 ## Deutsch
+
+### 1.12.0 (28.12.2026)
+
+- **Neu:** Karten für Gemini und Hermes Agent mit Zustand, Modell, letzter Aktivität und Tokens. Jede erscheint nur, wo das Werkzeug eingerichtet ist; ohne beide ist das Panel wie zuvor. Sie lassen sich mit den Pfeilen verschieben wie die anderen und stehen im Terminal als Text da.
+- **Neu:** `/live-status gemini on|off|auto`, `/live-status hermes on|off|auto` und `/live-status hermes folder <Pfad>|auto`.
+- Gemini wird aus den Protokollen von Antigravity CLI, Antigravity-App und Gemini CLI gelesen, Hermes aus seiner Datenbank. Beides wird nur gelesen, Anmeldedaten werden nicht geöffnet. Die Gemini-Desktop-App legt keinen lesbaren Status ab.
+- **Neu:** ein Symbol, dazu Werkzeuge für die Arbeit am Plugin: Testabdeckung und eine Prüfung an echten Datenbanken.
 
 ### 1.11.1 (28.12.2026)
 

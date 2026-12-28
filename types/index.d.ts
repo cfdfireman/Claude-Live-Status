@@ -11,7 +11,7 @@ export type Stretch = {
 export type Roadmap = { goal: string; stretches: Stretch[] }
 
 /** The cards of the panel, by what they show. */
-export type CardId = 'limits' | 'ask' | 'agents' | 'ideas' | 'photo' | 'way'
+export type CardId = 'limits' | 'ask' | 'agents' | 'gemini' | 'hermes' | 'ideas' | 'photo' | 'way'
 
 export type Phase = 'bereit' | 'wartet' | 'denkt' | 'schreibt' | 'tool' | 'freigabe'
 
@@ -114,6 +114,26 @@ export type Usage = {
   limits?: Limit[]
 }
 
+// --- Gemini and Hermes (hooks/others) ----------------------------------------
+
+export type OtherId = 'gemini' | 'hermes'
+/** What a session used so far: read anew, written, and taken from the cache. */
+export type Tokens = { in: number; out: number; cached: number }
+/** What the newest session of another tool says of itself; what it does not say is absent, and the model empty. */
+export type Told = {
+  // Which program or profile wrote it.
+  source: string
+  model: string
+  lastAt?: number
+  turn: 'läuft' | 'fertig' | 'fehler'
+  tokens?: Tokens
+}
+/** Whether a tool is set up here, and its newest session if it has one. */
+export type Found = { isThere: boolean; told?: Told; isUnreadable?: true }
+export type Mode = 'on' | 'off' | 'auto'
+/** What the person set: when each card shows, and the folder of Hermes, empty where it is to be found by itself. */
+export type Setup = Record<OtherId, Mode> & { home: string }
+
 // --- Clawd on the message box (hooks/clawd) ----------------------------------
 
 /** The kinds of work he does himself. */
@@ -173,6 +193,9 @@ declare module 'claude-code' {
       chimes: boolean
       // The cards from top to bottom, and the one in the person's hand.
       order: CardId[]
+      // The other tools: what was found of them, and which are to show.
+      others: Partial<Record<OtherId, Found>>
+      setup: Setup
       // Clawd's.
       crew: Doing
       stage: Stage

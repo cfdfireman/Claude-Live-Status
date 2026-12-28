@@ -1,6 +1,6 @@
 {
-  "name": "claude-live-status",
-  "description": "Claude Live Status: a live side panel for Claude Code",
-  "owner": { "name": "Cyberbot" },
+  "name": "live-status-gemini-hermes",
+  "description": "Claude Live Status with Gemini and Hermes Agent: a live side panel for Claude Code",
+  "owner": { "name": "cfdfireman" },
   "plugins": [{ "name": "live-status", "source": "./" }]
 }

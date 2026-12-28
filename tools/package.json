@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "description": "Tools for working on the plugin; the plugin itself needs none of them.",
+  "type": "module",
+  "scripts": {
+    "check": "claude plugin validate .. && claude plugin test .. && node --test sqlite.test.mjs",
+    "coverage": "node coverage.mjs"
+  },
+  "devDependencies": {
+    "istanbul-lib-coverage": "^3.2.2",
+    "istanbul-lib-instrument": "^6.0.3"
+  }
+}
