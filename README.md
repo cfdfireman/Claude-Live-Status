@@ -10,19 +10,21 @@ Based on [Claude Live Status](https://github.com/kromminga15-prog/Claude-Live-St
 
 ## Install
 
-In Claude Code:
+**In the desktop app:** click **+** next to the prompt box → **Plugins** → **Add marketplace**, enter `cfdfireman/Claude-Live-Status`, then click **Add plugin**. The `/plugin install` command below does not work there; it only opens the plugin window.
 
-```
-/plugin install live-status --marketplace cfdfireman/Claude-Live-Status
-```
-
-In a terminal:
+**In a terminal** (PowerShell, Terminal), not in the Claude prompt. The desktop app on the same computer picks it up too:
 
 ```
 claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 ```
 
-In the desktop app: **+** next to the prompt box → **Plugins** → **Add marketplace** → `cfdfireman/Claude-Live-Status` → **Add plugin**.
+**In Claude Code running in a terminal:** press `y` to add the marketplace, then choose where to install with Enter.
+
+```
+/plugin install live-status --marketplace cfdfireman/Claude-Live-Status
+```
+
+Then start a new session.
 
 ## What's new in 1.12
 
