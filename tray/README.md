@@ -68,7 +68,7 @@ It downloads the ready-built app (about 55 MB, .NET is in it), checks it, puts i
 starts it.
 
 From 0.4.0 on it updates itself: every six hours it asks GitHub for a newer release, checks the file against the checksum GitHub
-gives for it, and restarts when you are not looking at it. If the new version does not start, the old one comes back. Switch it off
+gives for it, and restarts when you are not looking at it. If the new version does not start, the old one comes back. "Check for updates now" in the icon's menu does it at once. Switch it off
 in the settings under "Update automatically"; then run the command above again to update. A copy you built yourself does not
 update itself.
 

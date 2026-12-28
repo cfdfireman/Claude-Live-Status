@@ -270,6 +270,19 @@ Test("updates: only a newer, finished release of this app, from this repository"
     Same("-", Of("", Rel("tray-v0.5.0", "https://example.com/x"), Rel("tray-v0.5.0", "https://github.com/other/repo/releases/download/x")));
     Same((true, true, ""), (Settings.Read("{}").AutoUpdate, new Settings().AutoUpdate, Settings.Read("{\"SkipVersion\":null}").SkipVersion));
 });
+Test("updates: whether there is none, or nobody could say", () =>
+{
+    // GitHub itself: nothing is newer than 99.
+    var exe = Path.Combine(temp, "ask", "app.exe");
+    Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+    using var stop = new CancellationTokenSource();
+    Same(new Updater.Answer(null, true), new Updater(exe, new(99, 0, 0)).Fetch("", stop.Token).Result, "needs the net:");
+    Same(0, Directory.GetFiles(Path.GetDirectoryName(exe)!).Length);
+    // A folder that is not there: found, but it cannot be laid down.
+    var told = "";
+    Same(new Updater.Answer(null, false), new Updater(Path.Combine(temp, "none", "app.exe"), new(0, 0, 1)).Fetch("", stop.Token, v => told = v.ToString()).Result);
+    Same(true, told != "");
+});
 Test("updates: the new one takes the place, and one that does not start gives it back", () =>
 {
     var exe = Path.Combine(temp, "up", "app.exe");

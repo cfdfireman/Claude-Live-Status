@@ -13,7 +13,11 @@ public sealed class Updater(string exe, Version current)
     public const string Argument = "--updated";
     const string Repo = "cfdfireman/Claude-Live-Status", List = $"https://api.github.com/repos/{Repo}/releases?per_page=30", From = $"https://github.com/{Repo}/releases/download/";
     const long Largest = 300_000_000;
-    public static readonly TimeSpan First = TimeSpan.FromSeconds(20), Every = TimeSpan.FromHours(6);
+    public static readonly TimeSpan First = TimeSpan.FromSeconds(20), Every = TimeSpan.FromHours(6), Again = TimeSpan.FromMinutes(15);
+    readonly SemaphoreSlim _one = new(1);
+
+    /// <summary>The version that lies ready, or none. Whether GitHub could be asked at all, and the file was right.</summary>
+    public sealed record Answer(string? Next, bool IsSure);
 
     public sealed record Release(Version Version, string Url, string Sha256);
 
@@ -43,28 +47,37 @@ public sealed class Updater(string exe, Version current)
         return best;
     }
 
-    /// <summary>Fetches a newer version, if there is one, and lays it beside this one. Without a net there is none.</summary>
-    public async Task<string?> Fetch(string skip, CancellationToken stop)
+    /// <summary>Fetches a newer version, if there is one, and lays it beside this one.</summary>
+    public async Task<Answer> Fetch(string skip, CancellationToken stop, Action<Version>? found = null)
+    {
+        // Never two at once: both would write the same file.
+        await _one.WaitAsync(stop).ConfigureAwait(false);
+        try { return await Get(skip, stop, found).ConfigureAwait(false); }
+        finally { _one.Release(); }
+    }
+
+    async Task<Answer> Get(string skip, CancellationToken stop, Action<Version>? tell)
     {
         try
         {
             using var web = new HttpClient { Timeout = TimeSpan.FromMinutes(10), MaxResponseContentBufferSize = 5_000_000 };
             web.DefaultRequestHeaders.UserAgent.ParseAdd("LiveStatusTray");
             Release? found;
-            using (var list = JsonDocument.Parse(await web.GetStringAsync(List, stop).ConfigureAwait(false))) found = Pick(list.RootElement, current, skip);
-            if (found is null) return null;
+            using (var list = JsonDocument.Parse(await web.GetStringAsync($"{List}&at={DateTime.UtcNow.Ticks}", stop).ConfigureAwait(false))) found = Pick(list.RootElement, current, skip);
+            if (found is null) return new(null, true);
+            tell?.Invoke(found.Version);
             using (var answer = await web.GetAsync(found.Url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false))
             {
                 answer.EnsureSuccessStatusCode();
-                if (answer.Content.Headers.ContentLength is null or > Largest) return null;
+                if (answer.Content.Headers.ContentLength is null or > Largest) return new(null, false);
                 await using var file = File.Create(New(exe));
                 await answer.Content.CopyToAsync(file, stop).ConfigureAwait(false);
             }
-            if (IsRight(New(exe), found)) return found.Version.ToString();
+            if (IsRight(New(exe), found)) return new(found.Version.ToString(), true);
             File.Delete(New(exe));
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException or JsonException) { }
-        return null;
+        return new(null, false);
     }
 
     // It has to be the very file that was released. And one that called itself older would be fetched again and again.

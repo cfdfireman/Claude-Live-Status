@@ -38,6 +38,9 @@ sealed class Tray : ApplicationContext
     readonly IReadOnlyList<Provider> _providers = Tools.All();
     readonly Watcher _watcher;
     readonly Island _island;
+    // Only the installed copy updates itself.
+    readonly Updater? _updater = Updater.IsInstalled(Environment.ProcessPath!) ? new(Environment.ProcessPath!, Updater.Current) : null;
+    bool _isAsking;
     SettingsWindow? _window;
     Card[] _cards = [];
     State _state = State.None;
@@ -65,7 +68,7 @@ sealed class Tray : ApplicationContext
             try { _popup.BeginInvoke(() => Tell(cards)); }
             catch (InvalidOperationException) { }
         }, _stop.Token));
-        if (Updater.IsInstalled(Environment.ProcessPath!)) _ = Task.Run(() => Update(new(Environment.ProcessPath!, Updater.Current)));
+        if (_updater is not null) _ = Task.Run(() => Update(_updater));
         if (isUpdated) _icon.ShowBalloonTip(5000, "Live status", $"Updated to version {Updater.Current}", ToolTipIcon.None);
     }
 
@@ -77,21 +80,45 @@ sealed class Tray : ApplicationContext
             updater.Tidy();
             while (true)
             {
-                if (_settings.AutoUpdate && await updater.Fetch(_settings.SkipVersion, _stop.Token) is { } next)
+                var isSure = true;
+                if (_settings.AutoUpdate)
                 {
-                    // Not while the person is looking at it.
-                    while (!_popup.Invoke(() => Leave(next))) await Task.Delay(TimeSpan.FromSeconds(5), _stop.Token);
-                    return;
+                    (var next, isSure) = await updater.Fetch(_settings.SkipVersion, _stop.Token);
+                    if (next is not null)
+                    {
+                        // Not while the person is looking at it.
+                        while (!_popup.Invoke(() => Leave(next))) await Task.Delay(TimeSpan.FromSeconds(5), _stop.Token);
+                        return;
+                    }
                 }
-                await Task.Delay(Updater.Every, _stop.Token);
+                // Just after Windows has started there may be no net yet.
+                await Task.Delay(isSure ? Updater.Every : Updater.Again, _stop.Token);
             }
         }
         catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { }
     }
 
-    bool Leave(string next)
+    // The person asks: at once, also with automatic updates off, and also for a version that did not start before.
+    async void AskForUpdate()
     {
-        if (_popup.Visible || _window is not null || _watcher.Demo is not null || _island.IsOpen) return false;
+        if (_updater is null || _isAsking) return;
+        _isAsking = true;
+        try
+        {
+            var (next, isSure) = await Task.Run(() => _updater.Fetch("", _stop.Token, v => _popup.BeginInvoke(() => Say($"Downloading version {v}. It restarts by itself."))));
+            if (next is not null) Leave(next, isAsked: true);
+            else Say(isSure ? $"You have the latest version ({Updater.Current})." : "The update could not be fetched. Check your connection and try again.");
+        }
+        catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { }
+        finally { _isAsking = false; }
+
+        void Say(string text) => _icon.ShowBalloonTip(5000, "Live status", text, ToolTipIcon.None);
+    }
+
+    bool Leave(string next, bool isAsked = false)
+    {
+        if (IsReplaced) return true;
+        if (!isAsked && (_popup.Visible || _window is not null || _watcher.Demo is not null || _island.IsOpen)) return false;
         (IsReplaced, Next) = (true, next);
         ExitThread();
         return true;
@@ -118,6 +145,13 @@ sealed class Tray : ApplicationContext
         sample.Click += (_, _) => Test();
         menu.Opening += (_, _) => sample.Checked = _watcher.Demo is not null;
         menu.Items.Add(sample);
+        if (_updater is not null)
+        {
+            var update = new ToolStripMenuItem("Check for updates now");
+            update.Click += (_, _) => AskForUpdate();
+            menu.Opening += (_, _) => (update.Enabled, update.Text) = _isAsking ? (false, "Checking for updates...") : (true, "Check for updates now");
+            menu.Items.Add(update);
+        }
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
         return menu;
     }
