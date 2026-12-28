@@ -72,6 +72,10 @@ sealed class Tray : ApplicationContext
         menu.Items.Add(start);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Settings...", null, (_, _) => Open());
+        var sample = new ToolStripMenuItem("Test with sample agents");
+        sample.Click += (_, _) => Test();
+        menu.Opening += (_, _) => sample.Checked = _watcher.Demo is not null;
+        menu.Items.Add(sample);
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
         return menu;
     }
@@ -85,6 +89,13 @@ sealed class Tray : ApplicationContext
             _window.Show();
         }
         _window.Activate();
+    }
+
+    void Test()
+    {
+        if (_watcher.Demo is not null) { _watcher.Demo = null; return; }
+        Saving.Try(() => _watcher.Demo = new(DateTimeOffset.UtcNow));
+        if (_watcher.Demo is not null && !_popup.Visible) _popup.ShowAt(Cursor.Position);
     }
 
     void Changed()
@@ -134,6 +145,7 @@ sealed class Tray : ApplicationContext
     protected override void ExitThreadCore()
     {
         _stop.Cancel();
+        _watcher.Demo?.Dispose();
         _turning.Dispose();
         _icon.Visible = false;
         _icon.Icon?.Dispose();

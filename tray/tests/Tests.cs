@@ -39,6 +39,20 @@ if (args is ["watch", var id, var secs])
 // For the test below: reads a Hermes folder in a process of its own.
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
+if (args is ["sample"])
+{
+    Console.OutputEncoding = Encoding.UTF8;
+    var from = DateTimeOffset.UtcNow;
+    var w = new Watcher([], new()) { Demo = new(from) };
+    for (var s = 0; s < 95; s += 6)
+    {
+        Console.WriteLine($"--- {s} s");
+        foreach (var c in w.Look(from.AddSeconds(s))) Console.WriteLine($"{c.Name,-17} {c.Word,-24} {c.Source,-12} {string.Join(" / ", c.Subs.Select(x => x.Text))}");
+    }
+    w.Demo = null;
+    w.Look(from);
+    return 0;
+}
 if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
 
 var NOW = DateTimeOffset.Parse("2026-12-28T12:00:00Z");
@@ -457,6 +471,34 @@ Test("what is switched off is not shown, or not even read", () =>
     Same((true, 0), (Settings.Read("{\"Notify\":true}").Notify, Settings.Read("{\"OffTools\":null}").OffTools.Length));
     Same(false, Settings.Read("nonsense").Island);
 });
+Test("the test with sample agents goes through every state, and leaves nothing behind", () =>
+{
+    var start = DateTimeOffset.UtcNow;
+    int Left() => Directory.GetDirectories(Path.GetTempPath(), "live-status-sample-*").Length;
+    var before = Left();
+    var watcher = new Watcher([], new() { OffTools = ["codex"], OffApps = [Apps.Terminal] }) { Demo = new(start) };
+    var seen = new Dictionary<int, Card[]>();
+    for (var s = 0; s < 95; s++) seen[s] = watcher.Look(start.AddSeconds(s));
+    string At(int s) => string.Join(" ", seen[s].Select(c => c.State));
+    Same("Working Working Working Working", At(18));
+    Same("Working Working Waiting Working", At(24));
+    Same("Working Maybe Working Working", At(33));
+    Same("Waiting Working Working Idle", At(60));
+    Same("Idle Idle Error Idle", At(90));
+    Same("2 sessions", seen[25][0].Source);
+    Same("shop · 1 of 4|✓Read the code|●Build the parts|.↳ Build the cart|..●Write the cart|..↳ Look up the prices|...✓Find the price list|...●Read the prices|..○Test the cart|.↳ Build the search|..✓Write the index|..●Test the search|.↳ Check the design|7 more", Lines(seen[25][0]));
+    Same("✓Run the tests|●Fix what fails|.↳ Ada", Lines(seen[50][1]));
+    Same("↳ Reviewer", Lines(seen[40][2]));
+    Same(before + 1, Left());
+    Same(0, watcher.Look(start.AddSeconds(95)).Length, "over");
+    Same((true, before), (watcher.Demo is null, Left()));
+    // Stopped before its end.
+    watcher.Demo = new(start);
+    watcher.Look(start);
+    watcher.Demo = null;
+    watcher.Look(start);
+    Same(before, Left());
+});
 Test("the island says the most urgent first and stays on the screen", () =>
 {
     Card C(string name, State state, string word = "") => new(name, state, word, "", "", NOW);
@@ -635,6 +677,16 @@ static partial class Picture
             using var image = new Bitmap(popup.Width, popup.Height);
             popup.DrawToBitmap(image, new(Point.Empty, popup.Size));
             image.Save(Path.Combine(into, "popup.png"), ImageFormat.Png);
+            var sample = new Watcher([], new()) { Demo = new(now) };
+            popup.Tell(sample.Look(now.AddSeconds(25)));
+            popup.Fit();
+            using (var full = new Bitmap(popup.Width, popup.Height))
+            {
+                popup.DrawToBitmap(full, new(Point.Empty, popup.Size));
+                full.Save(Path.Combine(into, "sample.png"), ImageFormat.Png);
+            }
+            sample.Demo = null;
+            sample.Look(now);
             Card[] one = [Cards.Of("Claude", true, [new("VS Code", "claude-opus-5-6", Turn.Running, now) { Done = 1, Total = 4, Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the fix"), new(Mark.Open, "Release")] }], now)];
             Card[] idle = [Cards.Of("Claude", true, [new("VS Code", "claude-opus-5-6", Turn.Done, now)], now)];
             Card[] many = [.. one, Cards.Of("Codex", true, [new("Terminal", "gpt-5", Turn.Asking, now)], now), Cards.Of("Copilot", true, [new("VS Code", "gpt-5", Turn.Running, now)], now)];

@@ -22,6 +22,9 @@ Right-click it for:
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
   Cursor), and whether the island hides while nothing is working. Files of a tool that is off are not read.
 - **Notifications** and **Start with Windows**, both off at first.
+- **Test with sample agents:** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
+  four agents, Codex, Copilot and Gemini, through every state in the table above. Click it again to stop. It writes sample session
+  files to a temporary folder, which the app reads as it reads real ones, and removes them afterwards. No AI is used.
 
 ## What each tool tells
 

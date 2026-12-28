@@ -5,11 +5,35 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
 {
     static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
     readonly SemaphoreSlim _wake = new(0);
+    volatile Demo? _demo;
+    Demo? _playing;
+
+    /// <summary>The test with sample agents. While it runs, it is shown in place of the real tools; it ends by itself.</summary>
+    public Demo? Demo { get => _demo; set { _demo = value; Wake(); } }
 
     public Card[] Look(DateTimeOffset now)
     {
+        if (Sample(now) is { } sample) return sample;
         var (offTools, offApps) = (settings.OffTools, settings.OffApps);
         return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now)).ToArray();
+    }
+
+    Card[]? Sample(DateTimeOffset now)
+    {
+        var demo = _demo;
+        // Its files go only here, where nothing is reading them any more.
+        if (_playing is { } before && before != demo) before.Dispose();
+        _playing = demo;
+        if (demo is null) return null;
+        try
+        {
+            if (!demo.IsOver(now)) { demo.Play(now); return demo.Providers.Select(p => One(p, [], now)).ToArray(); }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        demo.Dispose();
+        _playing = null;
+        Interlocked.CompareExchange(ref _demo, null, demo);
+        return null;
     }
 
     /// <summary>Something was switched on or off: look at once.</summary>
@@ -26,6 +50,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
             }
         }
         catch (OperationCanceledException) { }
+        finally { _playing?.Dispose(); }
     }
 
     static Card One(Provider p, IReadOnlyCollection<string> offApps, DateTimeOffset now)
