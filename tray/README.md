@@ -46,7 +46,7 @@ for Claude Code; Codex may show under another name. The Gemini that is built int
 and the file as it was is kept beside it. The prompt is handed over too, but not kept. The Grok Build terminal agent reads the same
 file, so its sessions show under Cursor. Switch it off before you remove the app.
 
-Claude Code was tried live. Codex 0.180, OpenCode 2.6 and Copilot CLI 1.0 were run for real, with an approval each, against a
+Claude Code was tried live, also in Android Studio: in its terminal, and with an agent from its agent panel. Codex 0.180, OpenCode 2.6 and Copilot CLI 1.0 were run for real, with an approval each, against a
 stand-in model. The other readers were written from the tools' source code or from what others found out about their files, and
 tested with samples. If one shows something wrong, please open an issue.
 
