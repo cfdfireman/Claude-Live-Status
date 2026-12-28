@@ -54,8 +54,12 @@
             $link.TargetPath = $exe
             $link.WorkingDirectory = $To
             $link.Save()
-            Start-Process $exe
-            Write-Host 'Started. Look for the icon by the clock, or behind the ^ arrow there.'
+            # By way of Explorer: started from here it would end with this terminal, where that ends all it started.
+            Start-Process explorer.exe "`"$exe`""
+            $until = (Get-Date).AddSeconds(15)
+            while (-not (Get-Process LiveStatusTray -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300 }
+            if (Get-Process LiveStatusTray -ErrorAction SilentlyContinue) { Write-Host 'Started. Look for the icon by the clock, or behind the ^ arrow there.' }
+            else { Write-Warning 'Installed, but it did not start. Open "Live Status Tray" from the Start menu.' }
         }
     } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
 } @args
