@@ -93,7 +93,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
                 List.Called(tool, id, input, at);
                 if (About(tool, input) is { Length: > 0 } about) Doing = about;
                 if (tool is "Bash" or "PowerShell") _commands[id] = Doing;
-                else if (tool == "TaskStop") _background.Remove(input.Text("task_id"));
+                else if (tool is "TaskStop" or "KillShell") _background.Remove(input.Text("task_id") is { Length: > 0 } stopped ? stopped : input.Text("shell_id"));
             }
         }
         // While it is still being written there is no reason yet.
@@ -157,6 +157,9 @@ public sealed class ClaudeSource(string home)
     readonly Dictionary<string, (DateTime At, string Id)> _sessionOf = [];
     readonly Dictionary<string, (string Call, string About)> _started = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Since when a process runs, or null where it is gone.</summary>
+    public Func<int, DateTimeOffset?> Since { get; init; } = Host.Since;
+
     public static string DefaultHome() =>
         Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } own ? own
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
@@ -183,19 +186,19 @@ public sealed class ClaudeSource(string home)
         }
         // The newest always, others only while they or their agents may still be at something.
         var paths = main.OrderByDescending(f => f.LastWriteTimeUtc).Take(Most)
-            .Where((f, i) => i == 0 || now - f.LastWriteTimeUtc < Cards.Unanswered || alive.Contains(IdOf(f.FullName))
+            .Where((f, i) => i == 0 || now - f.LastWriteTimeUtc < Cards.Unanswered || alive.ContainsKey(IdOf(f.FullName))
                 || agents.TryGetValue(f.FullName, out var own) && own.Any(a => now - a.LastWriteTimeUtc < Cards.Quiet)).Select(f => f.FullName).ToList();
         var isAgent = paths.SelectMany(p => agents.GetValueOrDefault(p, [])).Select(f => f.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = _logs.Look([.. paths, .. isAgent], p => new ClaudeReader(isAgent.Contains(p)), Whole)
             .ToDictionary(x => x.Path, x => (ClaudeReader)x.Reader, StringComparer.OrdinalIgnoreCase);
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
-            .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.Contains(IdOf(p)), now)).ToList();
+            .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
         return new(true, sessions);
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);
 
-    Told Session(string id, ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, bool isOpen, DateTimeOffset now)
+    Told Session(string id, ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, DateTimeOffset? since, DateTimeOffset now)
     {
         var atWork = agents.Where(a => a.Log.Turn == Turn.Running && now - a.Log.LastAt < Cards.Quiet).ToList();
         // What agents changed in tasks that are not their own, unless it was changed again since.
@@ -228,7 +231,7 @@ public sealed class ClaudeSource(string home)
             yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth) { Time = Cards.Span(now - a.Log.FirstAt) };
             var next = Math.Min(depth + 1, Deepest);
             var own = StepsOf(a.Log);
-            foreach (var s in StepList.Few(own, next, Now(a.Log, own, next).Concat(Under(a.Log, next)).ToList())) yield return s;
+            foreach (var s in StepList.Few(own, next, Now(a.Log, own, next).Concat(Under(a.Log, next)).ToList(), Path.GetFileName(a.Path))) yield return s;
         }
         var steps = StepsOf(main);
         var beneath = steps.Any(s => s.Item1 == Mark.Now) ? 1 : 0;
@@ -237,14 +240,16 @@ public sealed class ClaudeSource(string home)
         while (left.Count > 0) { var a = left[0]; left.RemoveAt(0); team.AddRange(Agent(a, beneath)); }
 
         // What goes on beside it, and who has been at work in it: the last one first.
-        var background = isOpen ? main.Background.OrderBy(b => b.At).ToList() : [];
+        // A command ends with the program that began it, and then nobody writes its end down.
+        var background = since is { } began ? main.Background.Where(b => b.At >= began).OrderBy(b => b.At).ToList() : [];
         var over = agents.Where(a => !atWork.Contains(a)).OrderByDescending(a => a.Log.FirstAt).ToList();
         List<Sub> beside = [];
         if (background.Count > 0) beside.Add(new(Mark.Note, $"Background tasks · {background.Count}"));
-        beside.AddRange(background.Select(b => new Sub(Mark.Now, b.About) { Time = Cards.Span(now - b.At) }));
-        if (over.Count > 0) beside.Add(new(Mark.Note, $"Finished agents · {over.Count}"));
-        beside.AddRange(over.Select(a => new Sub(Mark.Done, NameOf(a.Path) + (a.Log.Turn switch { Turn.Failed => " · error", Turn.Done => "", _ => " · no end told" }))
-            { Time = Cards.Span(a.Log.LastAt - a.Log.FirstAt) }));
+        beside.AddRange(background.Select(b => new Sub(Mark.Now, b.About, 1) { Time = Cards.Span(now - b.At) }));
+        // What is over is only counted: a click shows it.
+        if (over.Count > 0) beside.Add(new(Mark.Done, $"{over.Count} finished agent{(over.Count == 1 ? "" : "s")}") { Key = "agents" });
+        beside.AddRange(over.Select(a => new Sub(Mark.Done, NameOf(a.Path) + (a.Log.Turn switch { Turn.Failed => " · error", Turn.Done => "", _ => " · no end told" }), 1)
+            { Time = Cards.Span(a.Log.LastAt - a.Log.FirstAt), In = "agents" }));
 
         // Its process tells the program it runs in, such as a terminal within Android Studio. The desktop app names itself.
         var app = main.App != Apps.Desktop && host != "" ? host : main.App;
@@ -259,14 +264,15 @@ public sealed class ClaudeSource(string home)
             Done = steps.Count(s => s.Item1 == Mark.Done),
             Total = steps.Count,
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
+            Project = main.Folder,
             App = app,
         };
     }
 
     // The sessions that are open now, by the small file each process of Claude Code keeps.
-    (Dictionary<string, string> Hosts, HashSet<string> Alive) Open()
+    (Dictionary<string, string> Hosts, Dictionary<string, DateTimeOffset> Alive) Open()
     {
-        var alive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var alive = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         var hosts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Files.In(new(Path.Combine(home, "sessions")), "*.json"))
         {
@@ -278,7 +284,8 @@ public sealed class ClaudeSource(string home)
                     using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
                     _sessionOf[file.FullName] = known = (file.LastWriteTimeUtc, doc.RootElement.Text("sessionId"));
                 }
-                if (known.Id != "" && Host.IsAlive(pid)) alive.Add(known.Id);
+                // Open twice, the older one may be the one that began it.
+                if (known.Id != "" && Since(pid) is { } since && !(alive.TryGetValue(known.Id, out var other) && other < since)) alive[known.Id] = since;
                 if (known.Id != "" && Host.Of(pid) is { Length: > 0 } app) hosts[known.Id] = app;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }

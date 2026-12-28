@@ -148,7 +148,7 @@ public sealed class CodexSource(string home)
             foreach (var a in agents.Where(a => a.Parent == id))
             {
                 yield return new(Mark.Now, $"↳ {(a.Role.Length > 0 ? StepList.Line(a.Role) : "Agent")}", depth);
-                foreach (var s in StepList.Few(a.List.Steps.Select(s => (s.Mark, s.Text)).ToList(), depth + 1, Under(a.Id, depth + 1).ToList())) yield return s;
+                foreach (var s in StepList.Few(a.List.Steps.Select(s => (s.Mark, s.Text)).ToList(), depth + 1, Under(a.Id, depth + 1).ToList(), a.Id)) yield return s;
             }
         }
     }

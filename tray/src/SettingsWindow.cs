@@ -46,7 +46,8 @@ public sealed class SettingsWindow : Form
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on),
             Box("Start with Windows", Settings.StartsWithWindows, on => Settings.StartsWithWindows = on),
-            Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on)]);
+            Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on),
+            Box("Show the little figures", settings.Figures, on => Figures.AreOn = settings.Figures = on)]);
 
         var close = new Button { Text = "Close", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new(0, 16, 0, 0), MinimumSize = new(88, 30) };
         close.Click += (_, _) => Close();

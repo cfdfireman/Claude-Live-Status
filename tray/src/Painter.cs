@@ -5,51 +5,134 @@ namespace LiveStatus;
 /// <summary>Draws the rows of the tools, for the popup and the opened island alike.</summary>
 public static class Painter
 {
-    public const int Wide = 380, Edge = 16;
-    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16;
+    public const int Wide = 400, Edge = 16;
+    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Pad = 8, Gap = 8;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+
+    /// <summary>The lists a person has opened, in the popup or on the island.</summary>
+    public static HashSet<string> Opened { get; } = [];
+    public static void Toggle(string key) { if (!Opened.Remove(key)) Opened.Add(key); }
 
     /// <summary>Tools that are not set up here only take room, unless there is nothing else to say.</summary>
     public static Card[] Shown(Card[] cards)
     {
-        var there = cards.Where(c => c.IsThere).ToArray();
+        var there = cards.Where(c => c.IsThere).Select(c => c.All.Count > 0 ? c with { Subs = Cards.Fold(c.All, Opened) } : c).ToArray();
         return there.Length > 0 ? there : [new("Live status", State.None, "", cards.Length == 0 ? "All tools are switched off in the settings" : "No AI tool found on this computer", "", null)];
     }
 
     public static int Px(float x, int dpi) => (int)Math.Round(x * dpi / 96f);
-    /// <summary>The lines that fit beneath the tools on a screen this tall.</summary>
-    public static int Room(Card[] cards, int screen, int dpi) => Math.Clamp((int)((screen * 96f / dpi - 40 - (Row + SubEnd) * Shown(cards).Length) / SubRow), 10, 36);
-    public static int Tall(Card[] cards, int dpi) => cards.Sum(c => HeightOf(c, dpi));
-    static int HeightOf(Card c, int dpi) => Px(Row, dpi) + (c.Subs.Count > 0 ? Px(SubRow, dpi) * c.Subs.Count + Px(SubEnd, dpi) : 0);
+    public static int Tall(Card[] cards, int dpi) => cards.Sum(c => Lay(c, dpi).Tall);
+
+    /// <summary>What a click there opens or closes: Top is the row of a tool itself, and Key a line that opens.</summary>
+    public static (bool IsTop, string Key) At(Card[] cards, int y, int dpi)
+    {
+        foreach (var c in cards)
+        {
+            var (lines, _, tall) = Lay(c, dpi);
+            if (y < tall) return (y >= 0 && y < Px(Row, dpi) - Px(4, dpi), lines.FirstOrDefault(l => y >= l.Y && y < l.Y + l.High).Sub?.Key ?? "");
+            y -= tall;
+        }
+        return (false, "");
+    }
+
+    // Where each line of a tool stands, counted from its top, and the blocks its sessions make.
+    static (List<(Sub Sub, int Y, int High, bool IsIn)> Lines, List<(int Y, int High, State State)> Blocks, int Tall) Lay(Card c, int dpi)
+    {
+        List<(Sub, int, int, bool)> lines = [];
+        List<(int, int, State)> blocks = [];
+        var y = Px(Row - 4, dpi);
+        (int Y, State State)? open = null;
+        void Close() { if (open is { } b) { y += Px(Pad, dpi); blocks.Add((b.Y, y - b.Y, b.State)); y += Px(Gap, dpi); open = null; } }
+        foreach (var s in c.Subs)
+        {
+            if (s.Mark == Mark.Head) { Close(); open = (y, s.State); y += Px(Pad - 2, dpi); }
+            var high = Px(s.Mark == Mark.Head ? Head : SubRow, dpi);
+            lines.Add((s, y, high, open is not null));
+            y += high;
+        }
+        Close();
+        return (lines, blocks, c.Subs.Count > 0 ? y + Px(blocks.Count > 0 ? 4 : SubEnd + 4, dpi) : Px(Row, dpi));
+    }
+
+    /// <summary>A thin mark at the right edge for how far down the list is.</summary>
+    public static void Bar(Graphics g, Look.Theme theme, Rectangle at, int whole, int scroll, int dpi)
+    {
+        if (whole <= at.Height) return;
+        var high = Math.Max(Px(24, dpi), (int)((long)at.Height * at.Height / whole));
+        var y = at.Y + (int)((long)(at.Height - high) * scroll / Math.Max(1, whole - at.Height));
+        using var fill = new SolidBrush(Color.FromArgb(150, theme.Soft));
+        g.FillRectangle(fill, at.Right - Px(6, dpi), y, Px(3, dpi), high);
+    }
 
     public static void Draw(Graphics g, Card[] cards, Look.Theme theme, int wide, int top, int dpi, int step = 0)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var name = new Font("Segoe UI Semibold", P(15), GraphicsUnit.Pixel);
+        using var title = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
         using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
         using var line = new Pen(theme.Line, P(1));
+        using var back = new SolidBrush(Color.FromArgb(theme.Text.R > 128 ? 16 : 11, theme.Text));
         var now = DateTimeOffset.UtcNow;
+        var end = (int)g.VisibleClipBounds.Bottom;
         for (var i = 0; i < cards.Length; i++)
         {
             var c = cards[i];
+            var (lines, blocks, tall) = Lay(c, dpi);
+            if (top + tall < 0 || top > end) { top += tall; continue; }
             if (i > 0) g.DrawLine(line, P(Edge), top, wide - P(Edge), top);
-            Look.Sign(g, c.State, step, new(P(Edge), top + P(14), P(16), P(16)));
-            Pair(name, c.Name, theme.Text, small, c.Word, theme.Text, top + P(11), P(22));
+            var from = P(Edge + 28);
+            if (Figures.Has(c.Tool))
+            {
+                Figures.Tile(g, c.Tool, Figures.MoodOf(c, now), step, new(P(Edge - 4), top + P(8), P(69), P(48)));
+                // The sign goes along, small: not everybody can tell a figure's mood.
+                var sign = new Rectangle(P(Edge + 56), top + P(43), P(14), P(14));
+                using (var rim = new SolidBrush(theme.Back)) g.FillEllipse(rim, sign.X - P(2), sign.Y - P(2), sign.Width + P(4), sign.Height + P(4));
+                Look.Sign(g, c.State, step, sign);
+                from = P(Edge + 76);
+            }
+            else Look.Sign(g, c.State, step, new(P(Edge), top + P(14), P(16), P(16)));
+            Pair(from, wide - P(Edge), name, c.Name, theme.Text, small, c.Word, theme.Text, top + P(11), P(22));
             var about = c.Source == "" ? c.Main : $"{c.Main} · {c.Source}";
-            Pair(small, about, theme.Soft, small, Cards.Ago(c.LastAt, now), theme.Soft, top + P(35), P(18));
-            for (var k = 0; k < c.Subs.Count; k++) Beneath(c.Subs[k], top + P(Row - 4) + P(SubRow) * k);
-            top += HeightOf(c, dpi);
+            Pair(from, wide - P(Edge), small, about, theme.Soft, small, Cards.Ago(c.LastAt, now), theme.Soft, top + P(35), P(18));
+            // Each session on a field of its own, with a bar in the color of its state.
+            g.SmoothingMode = SmoothingMode.None;
+            foreach (var (y, high, state) in blocks)
+            {
+                g.FillRectangle(back, P(Edge - 4), top + y, wide - 2 * P(Edge - 4), high);
+                using var bar = new SolidBrush(Look.Of(state));
+                g.FillRectangle(bar, P(Edge - 4), top + y, P(3), high);
+            }
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (var (s, y, high, isIn) in lines)
+            {
+                if (top + y + high < 0 || top + y > end) continue;
+                if (s.Mark == Mark.Head)
+                {
+                    Pair(P(Edge + 8), wide - P(Edge + 4), title, s.Text, theme.Text, small, s.Time, Look.Of(s.State), top + y, P(20));
+                    TextRenderer.DrawText(g, s.About, small, new Rectangle(P(Edge + 8), top + y + P(19), wide - P(2 * Edge + 12), P(16)), theme.Soft, Left);
+                }
+                else Beneath(s, top + y, isIn);
+            }
+            top += tall;
         }
 
         int P(float x) => Px(x, dpi);
 
-        void Beneath(Sub s, int y)
+        void Beneath(Sub s, int y, bool isIn)
         {
-            var x = P(Edge + 28 + Step * s.Depth);
-            var to = wide - P(Edge);
+            var x = P((isIn ? Edge + 24 : Edge + 28) + Step * s.Depth);
+            var to = wide - P(isIn ? Edge + 4 : Edge);
             // An agent has its arrow for a sign.
             var isAgent = s.Text.StartsWith('↳');
-            if (!isAgent && s.Mark != Mark.Note)
+            if (s.Key != "")
+            {
+                // It opens: an arrow to the right, or down once it is open.
+                var (ax, ay, u) = (x + P(5.5f), y + P(10), dpi / 96f);
+                using var fill = new SolidBrush(theme.Soft);
+                g.FillPolygon(fill, s.IsOpen ? [new PointF(ax - 4 * u, ay - 2 * u), new(ax + 4 * u, ay - 2 * u), new(ax, ay + 3 * u)] : [new PointF(ax - 2 * u, ay - 4 * u), new(ax - 2 * u, ay + 4 * u), new(ax + 3 * u, ay)]);
+                x += P(16);
+            }
+            else if (!isAgent && s.Mark != Mark.Note)
             {
                 var dot = new RectangleF(x + P(1), y + P(5), P(9), P(9));
                 using var fill = new SolidBrush(Look.Of(s.Mark == Mark.Done ? State.Idle : State.Working));
@@ -63,20 +146,12 @@ public static class Painter
                 }
                 x += P(16);
             }
-            if (s.Time != "")
-            {
-                var w = TextRenderer.MeasureText(g, s.Time, small, Size.Empty, TextFormatFlags.NoPadding).Width;
-                TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - w, y, w, P(SubRow)), theme.Soft, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
-                to -= w + P(8);
-            }
-            TextRenderer.DrawText(g, s.Text, small, new Rectangle(x, y, to - x, P(SubRow)), s.Mark == Mark.Now ? theme.Text : theme.Soft, Left);
+            Pair(x, to, small, s.Text, s.Mark == Mark.Now ? theme.Text : theme.Soft, small, s.Time, theme.Soft, y, P(SubRow));
         }
 
         // What stands at the right is shown whole; what stands at the left gives way.
-        void Pair(Font lf, string l, Color lc, Font rf, string r, Color rc, int y, int h)
+        void Pair(int from, int to, Font lf, string l, Color lc, Font rf, string r, Color rc, int y, int h)
         {
-            var from = P(Edge + 28);
-            var to = wide - P(Edge);
             var w = r == "" ? 0 : TextRenderer.MeasureText(g, r, rf, Size.Empty, TextFormatFlags.NoPadding).Width;
             TextRenderer.DrawText(g, l, lf, new Rectangle(from, y, to - from - w - (w > 0 ? P(8) : 0), h), lc, Left);
             if (w > 0) TextRenderer.DrawText(g, r, rf, new Rectangle(to - w, y, w, h), rc, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
@@ -84,5 +159,5 @@ public static class Painter
     }
 
     public static string InWords(Card[] cards) =>
-        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}"))}"));
+        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}" : "")}"))}"));
 }

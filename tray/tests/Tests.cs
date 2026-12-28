@@ -193,12 +193,12 @@ Test("steps and agents stand beneath the one they belong to", () =>
     var card = new ClaudeSource(Path.Combine(temp, "tree")).Look(NOW);
     // Silent for 20 minutes itself, but its agents are not.
     Same((State.Working, "working · 0 of 2"), (card.State, card.Word));
-    Same("●Fix|.↳ Build it|..●Compile|..↳ Look around|○Test|Finished agents · 1|✓Finished one", Lines(card));
+    Same("●Fix|.↳ Build it|..●Compile|..↳ Look around|○Test|✓1 finished agent", Lines(card));
     // An agent ticks off a task of the session's.
     Agent("c", "g2", "Look around", Row("user", 1, "x", side: true), UseAt(1, "u", "TaskUpdate", new { taskId = "1", status = "completed" }, side: true));
     card = new ClaudeSource(Path.Combine(temp, "tree")).Look(NOW);
     Same("working · 1 of 2", card.Word);
-    Same("✓Fix|↳ Build it|.●Compile|.↳ Look around|○Test|Finished agents · 1|✓Finished one", Lines(card));
+    Same("✓1 step done|↳ Build it|.●Compile|.↳ Look around|○Test|✓1 finished agent", Lines(card));
 });
 Test("Claude: without a list of steps it says what it is doing, and what its agents did", () =>
 {
@@ -212,17 +212,17 @@ Test("Claude: without a list of steps it says what it is doing, and what its age
     Write("doing/projects/a/s.jsonl", main);
     Agent("g1", Row("user", 7, "x", side: true), UseAt(6, "b", "Bash", new { command = "secret", description = "Run the tests" }, side: true));
     Agent("g2", Row("user", 7, "x", side: true), Row("assistant", 5, Say("ok"), "end_turn", side: true));
-    Same("●Read Cart.cs|↳ Task g1|.●Run the tests|Finished agents · 1|✓Task g2", Lines(Look()));
+    Same("●Read Cart.cs|↳ Task g1|.●Run the tests|✓1 finished agent", Lines(Look()));
     Agent("g1", Row("user", 7, "x", side: true), UseAt(6, "b", "Bash", new { command = "secret" }, side: true));
     Same(true, Lines(Look()).Contains("|.●Run a command|"));
     // Over, but still to be read for a while.
     Agent("g1", Row("user", 7, "x", side: true), Row("assistant", 4, Say("ok"), "end_turn", side: true));
     Write("doing/projects/a/s.jsonl", [.. main, Row("assistant", 3, Say("ok"), "end_turn")]);
-    Same((State.Idle, "Finished agents · 2|✓Task g1|✓Task g2"), (Look().State, Lines(Look())));
+    Same((State.Idle, "✓2 finished agents"), (Look().State, Lines(Look())));
     // The next turn still lists them, as Claude does.
     Write("doing/projects/a/s.jsonl", [.. main, Row("assistant", 3, Say("ok"), "end_turn"), Row("user", 1, "y")]);
-    Same("Finished agents · 2|✓Task g1|✓Task g2", Lines(Look()));
-    Same("3m 0s", Look().Subs[1].Time);
+    Same("✓2 finished agents", Lines(Look()));
+    Same("3m 0s", Look().All[1].Time);
 });
 Test("Claude: commands in the background show until they end, while the session is open", () =>
 {
@@ -232,30 +232,91 @@ Test("Claude: commands in the background show until they end, while the session 
         Row("user", 1500, "x"), UseAt(1240, "c1", "Bash", new { command = "secret", description = "Run the app" }), Ran(1240, "c1", "b1"), UseAt(20, "c2", "PowerShell", new { description = "Run all checks" }), Ran(17, "c2", "b2"),
         UseAt(16, "c3", "Bash", new { description = "Not behind" }), Made("c3", "x")];
     object[] rest = [.. on, Row("assistant", 15, Say("ok"), "end_turn")];
-    Card Of(params object[] rows) { Write("behind/projects/a/s.jsonl", rows); return new ClaudeSource(Path.Combine(temp, "behind")).Look(NOW); }
+    var since = NOW.AddDays(-2);
+    Card Of(params object[] rows) { Write("behind/projects/a/s.jsonl", rows); return new ClaudeSource(Path.Combine(temp, "behind")) { Since = pid => Host.Since(pid) is null ? null : since }.Look(NOW); }
     Same("", Lines(Of(rest)), "its process is gone");
     Write($"behind/sessions/{Environment.ProcessId}.json", new { sessionId = "s" });
     var card = Of(rest);
-    Same((State.Idle, "idle · 2 in background", "Background tasks · 2|●Run the app|●Run all checks"), (card.State, card.Word, Lines(card)));
-    Same("20h 40m 17m 0s", string.Join(" ", card.Subs.Skip(1).Select(s => s.Time)));
+    Same((State.Idle, "idle · 2 in background", "Drawing styles|Background tasks · 2|.●Run the app|.●Run all checks"), (card.State, card.Word, Lines(card)));
+    Same("20h 40m 17m 0s", string.Join(" ", card.Subs.Skip(2).Select(s => s.Time)));
     // News on the way is no end. The end comes by itself, in the queue or as a message, or it is stopped.
-    Same(3, Of([.. rest, new { type = "queue-operation", content = Note("b1", "<event>x</event>") }]).Subs.Count);
+    Same(4, Of([.. rest, new { type = "queue-operation", content = Note("b1", "<event>x</event>") }]).Subs.Count);
     foreach (var end in new object[] { new { type = "queue-operation", content = Note("b1", "<status>completed</status>") }, new { type = "attachment", attachment = new { prompt = Note("b1", "<status>failed</status>") } } })
-        Same("Background tasks · 1|●Run all checks", Lines(Of([.. rest, end])));
+        Same("Drawing styles|Background tasks · 1|.●Run all checks", Lines(Of([.. rest, end])));
     Same(false, Lines(Of([.. rest, Row("user", 1, Note("b1", "<status>completed</status>"))])).Contains("Run the app"));
     Same(false, Lines(Of([.. rest, UseAt(1, "st", "TaskStop", new { task_id = "b2" })])).Contains("Run all checks"));
+    // Begun by a program that has ended since: they ended with it, though nobody wrote it down.
+    since = NOW.AddMinutes(-60);
+    Same("Drawing styles|Background tasks · 1|.●Run all checks", Lines(Of(rest)));
+    since = NOW.AddDays(-2);
     // Two at once: the name of the session, not of its folder.
     Write("behind/projects/a/t.jsonl", Row("user", 1, "x"), UseAt(1, "r", "Read", new { file_path = "a.cs" }));
-    Same("|●Read a.cs|Drawing styles|Background tasks · 2|●Run the app|●Run all checks", Lines(Of(rest)));
+    Same("Session|●Read a.cs|Drawing styles|Background tasks · 2|.●Run the app|.●Run all checks", Lines(Of(rest)));
 });
-Test("several sessions share the room and keep their order", () =>
+Test("each session has its head and keeps its place, and a line that opens shows the others", () =>
 {
-    Told Of(string folder, double ago, int open) => new("Terminal", "m", Turn.Running, NOW.AddMinutes(-ago))
-        { Folder = folder, Id = folder, Subs = [new(Mark.Done, "old"), new(Mark.Now, "now " + folder), .. Enumerable.Range(0, open).Select(i => new Sub(Mark.Open, "next"))] };
-    var card = Cards.Of("Claude", true, [Of("b", 1, 30), Of("a", 2, 1)], NOW);
-    Same(18, card.Subs.Count);
-    Same("a|✓old|●now a|○next|b|●now b", string.Join("|", Lines(card).Split("|").Take(6)));
-    Same(Lines(card), Lines(Cards.Of("Claude", true, [Of("a", 1, 1), Of("b", 2, 30)], NOW)));
+    Told Of(string folder, double ago) => new("Terminal", "m", Turn.Running, NOW.AddMinutes(-ago))
+        { Folder = folder, Project = "house", Id = folder, Total = 9, Done = 1, Subs = [.. StepList.Few([(Mark.Done, "old"), (Mark.Now, "now " + folder), .. Enumerable.Range(0, 7).Select(i => (Mark.Open, $"n{i}"))], 0, [])] };
+    var card = Cards.Of("Claude", true, [Of("b", 1), Of("a", 2)], NOW);
+    Same("a|✓1 step done|●now a|○n0|○n1|○5 more open|b|✓1 step done|●now b|○n0|○n1|○5 more open", Lines(card));
+    Same(("house · Terminal", "working · 1 of 9", State.Working), (card.Subs[0].About, card.Subs[0].Time, card.Subs[0].State));
+    Same(Lines(card), Lines(Cards.Of("Claude", true, [Of("a", 1), Of("b", 2)], NOW)));
+    Same("Terminal", Cards.Of("Claude", true, [Of("house", 1)], NOW).Subs[0].About, "the project is not said twice");
+    // Opened by a click on its line, and only there.
+    Card[] shown = Painter.Shown([card]);
+    var tall = Painter.Tall(shown, 96);
+    var hits = Enumerable.Range(0, tall).Select(y => Painter.At(shown, y, 96)).ToList();
+    Same("Claude|a|/done Claude|a|/open Claude|b|/done Claude|b|/open", string.Join(" ", hits.Select(h => h.Key).Where(k => k != "").Distinct()));
+    Same((true, false, 80), (hits[10].IsTop, hits[80].IsTop, hits.Count(h => h.Key != "")));
+    Painter.Toggle("Claude|b|/open");
+    shown = Painter.Shown([card]);
+    Same("a|✓1 step done|●now a|○n0|○n1|○5 more open|b|✓1 step done|●now b|○n0|○n1|○5 more open|○n2|○n3|○n4|○n5|○n6", Lines(shown[0]));
+    Same(tall + 100, Painter.Tall(shown, 96));
+    Painter.Toggle("Claude|b|/open");
+    Same(tall, Painter.Tall(Painter.Shown([card]), 96));
+});
+Test("the opened island: a line opens, a word does nothing, the lid and a tool's row close it", () =>
+{
+    var card = Cards.Of("Claude", true, [new("Terminal", "m", Turn.Running, NOW) { Folder = "a", Id = "isl", Subs = [.. StepList.Few([.. Enumerable.Range(0, 7).Select(i => (Mark.Open, $"n{i}"))], 0, [])] }], NOW);
+    using var island = new Island(new() { Island = false }, null);
+    island.Tell([card]);
+    int Tall() { using var p = island.Picture(96); return p.Height; }
+    var small = Tall();
+    island.Click(5);
+    var open = Tall();
+    Same((true, true), (island.IsOpen, open > small));
+    var shown = Painter.Shown([card]);
+    var line = Enumerable.Range(0, open).First(y => Painter.At(shown, y, 96).Key != "") + 18 + 5;
+    // On a screen of another scale the lid is taller; the rest of the test is for 100 %.
+    if (island.DeviceDpi == 96)
+    {
+        island.Click(line - 25);
+        Same((true, open), (island.IsOpen, Tall()), "a step");
+        island.Click(line);
+        Same((true, open + 100), (island.IsOpen, Tall()), "opened");
+        island.Click(line);
+        Same((true, open), (island.IsOpen, Tall()), "closed again");
+        island.Click(40);
+        Same(false, island.IsOpen, "the tool's row");
+        island.Click(5);
+    }
+    island.Click(3);
+    Same((false, small), (island.IsOpen, Tall()));
+});
+Test("every tool has its own figure, and all moods can be drawn at any size", () =>
+{
+    Same("", string.Join(" ", Tools.All().Select(p => p.Id).Except(Figures.Tools)));
+    using var image = new Bitmap(200, 150);
+    using var g = Graphics.FromImage(image);
+    foreach (var tool in Figures.Tools)
+        foreach (var mood in Enum.GetValues<Figures.Mood>())
+            for (var step = 0; step < 40; step++) { Figures.Tile(g, tool, mood, step, new(0, 0, 60 + step * 3, 45 + step * 2)); Figures.Small(g, tool, mood, step, new(0, 0, 28, 24)); }
+    Figures.Mood Of(State s, double sec) => Figures.MoodOf(new("", s, "", "", "", NOW.AddSeconds(-sec)), NOW);
+    Same("Works Asks Asks Failed Done Sleeps Sleeps", string.Join(" ", Of(State.Working, 0), Of(State.Waiting, 0), Of(State.Maybe, 0), Of(State.Error, 0), Of(State.Idle, 5), Of(State.Idle, 60), Of(State.Quiet, 5)));
+    Same((true, false), (Figures.Has("claude"), Figures.Has("other")));
+    Figures.AreOn = false;
+    Same(false, Figures.Has("claude"));
+    Figures.AreOn = true;
 });
 Test("updates: only a newer, finished release of this app, from this repository", () =>
 {
@@ -306,12 +367,11 @@ Test("updates: the new one takes the place, and one that does not start gives it
 Test("long lists are short, two sessions are told apart, and one long at rest shows no steps", () =>
 {
     var many = Enumerable.Range(1, 9).Select(i => (i < 4 ? Mark.Done : i == 4 ? Mark.Now : Mark.Open, $"s{i}")).ToList();
-    Same("3 steps done|s4|s5|s6|3 more open", string.Join("|", StepList.Few(many, 0, []).Select(s => s.Text)));
+    Same("3 steps done|s4|s5|s6|3 more open", string.Join("|", Cards.Fold(StepList.Few(many, 0, []).ToList(), new HashSet<string>()).Select(s => s.Text)));
     Told One(string folder, Turn turn) => new("", "m", turn, NOW) { Subs = [new(Mark.Now, "a")], Total = 1, Folder = folder };
-    Same("p · 0 of 1|●a|q · 0 of 1|●a", Lines(Cards.Of("Claude", true, [One("p", Turn.Running), One("q", Turn.Running)], NOW)));
-    Same("○a", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW)));
+    Same("p|●a|q|●a", Lines(Cards.Of("Claude", true, [One("p", Turn.Running), One("q", Turn.Running)], NOW)));
+    Same("p|○a", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW)));
     Same("", Lines(Cards.Of("Claude", true, [One("p", Turn.Done)], NOW.AddMinutes(11))));
-    Same(18, Cards.Of("Claude", true, [new("", "m", Turn.Running, NOW) { Subs = Enumerable.Repeat(new Sub(Mark.Now, "a"), 30).ToList() }], NOW).Subs.Count);
 });
 
 // --- Gemini, by the cases of hooks/others/others.test.tsx ---------------------
@@ -448,7 +508,7 @@ Test("Codex: an old session taken up again is found, its agents stand beneath it
     Write("codex/sessions/2026/01/02/rollout-a.jsonl", CodexMeta("A", "codex-tui", "cli"), Ev(5, "event_msg", new { type = "task_started" }));
     Write("codex/sessions/2026/12/28/rollout-b.jsonl", CodexMeta("B", "codex-tui", new { subagent = new { thread_spawn = new { parent_thread_id = "A", agent_nickname = "Ada" } } }), Ev(2, "event_msg", new { type = "task_started" }));
     var card = new CodexSource(home).Look(NOW);
-    Same((State.Working, "Terminal", "↳ Ada"), (card.State, card.Source, Lines(card)));
+    Same((State.Working, "Terminal", "shop|↳ Ada"), (card.State, card.Source, Lines(card)));
 });
 Test("Copilot: permissions and questions wait, rounds go on, agents and errors count", () =>
 {
@@ -494,7 +554,7 @@ Test("VS Code chat: changes are followed by their path, and an old open state is
     File.WriteAllText(Path.Combine(temp, "user/workspaceStorage/h/workspace.json"), "{\"folder\":\"file:///c%3A/my%20shop\"}");
     var source = new CopilotSource(Path.Combine(temp, "none"), [Path.Combine(temp, "user")]);
     var card = source.Look(NOW);
-    Same((State.Working, "demo", "●Fix"), (card.State, card.Main, Lines(card)));
+    Same((State.Working, "demo", "my shop|●Fix"), (card.State, card.Main, Lines(card)));
     Same("my shop", source.Find(NOW).Sessions[0].Folder);
     Same(State.Idle, source.Look(NOW.AddMinutes(4)).State);
 });
@@ -526,7 +586,7 @@ Test("OpenCode: the newer database tells when it is busy, its steps, questions a
             """);
     Card Of() => new OpenCodeSource(path, "OpenCode").Look(NOW);
     var card = Of();
-    Same((State.Working, "m1", "●Fix|.↳ explore"), (card.State, card.Main, Lines(card)));
+    Same((State.Working, "m1", "shop|●Fix|.↳ explore"), (card.State, card.Main, Lines(card)));
     using (var db = new Db(path)) db.Do($$$$"""INSERT INTO session_part VALUES ('a','tool',{{{{Ms(1)}}}},'{"name":"question","state":{"status":"running"}}');""");
     Same(State.Waiting, Of().State);
     using (var db = new Db(path)) db.Do($"UPDATE session_v2 SET time_idle = {Ms(0)}, idle_outcome = 'failed'");
@@ -545,7 +605,7 @@ Test("OpenCode and Kilo: the older database goes by the last message", () =>
             INSERT INTO todo VALUES ('a','Two','pending',1),('a','One','completed',0);
             """);
     Card Of() => new OpenCodeSource(path, "Kilo Code").Look(NOW);
-    Same((State.Working, "✓One|○Two"), (Of().State, Lines(Of())));
+    Same((State.Working, "shop|✓1 step done|○Two"), (Of().State, Lines(Of())));
     using (var db = new Db(path)) db.Do("""UPDATE message SET data = '{"role":"assistant","modelID":"m1","time":{"created":1,"completed":2}}' WHERE id = '2'""");
     Same(State.Idle, Of().State);
     using (var db = new Db(path)) db.Do("""UPDATE message SET data = '{"role":"assistant","modelID":"m1","time":{"created":1},"error":{"name":"x"}}' WHERE id = '2'""");
@@ -602,9 +662,9 @@ Test("the test with sample agents goes through every state, and leaves nothing b
     Same("Waiting Working Working Idle", At(60));
     Same("Idle Idle Error Idle", At(90));
     Same("2 sessions", seen[25][0].Source);
-    Same("shop · 1 of 4|●Build the parts|.↳ Build the cart|..●Write the cart|..↳ Look up the prices|...●Read the prices|..○Test the cart|.↳ Build the search|..●Test the search|.↳ Check the design|..●Compare the pages|Background tasks · 2|●Run the shop for a look at it|●Run all the tests|6 more|website · 0 of 2|●Find the broken link|○Fix it", Lines(seen[25][0]));
-    Same("✓Run the tests|●Fix what fails|.↳ Ada", Lines(seen[50][1]));
-    Same("↳ Reviewer", Lines(seen[40][2]));
+    Same("shop|✓1 step done|●Build the parts|.↳ Build the cart|..●Write the cart|..↳ Look up the prices|...✓1 step done|...●Read the prices|..○Test the cart|.↳ Build the search|..✓1 step done|..●Test the search|.↳ Check the design|..●Compare the pages|..○List what differs|○Ask about the colors|○Update the docs|Background tasks · 2|.●Run the shop for a look at it|.●Run all the tests|website|●Find the broken link|○Fix it", Lines(seen[25][0]));
+    Same("app|✓1 step done|●Fix what fails|.↳ Ada", Lines(seen[50][1]));
+    Same("api|↳ Reviewer", Lines(seen[40][2]));
     Same(before + 1, Left());
     Same(0, watcher.Look(start.AddSeconds(95)).Length, "over");
     Same((true, before), (watcher.Demo is null, Left()));
@@ -793,16 +853,31 @@ static partial class Picture
             using var image = new Bitmap(popup.Width, popup.Height);
             popup.DrawToBitmap(image, new(Point.Empty, popup.Size));
             image.Save(Path.Combine(into, "popup.png"), ImageFormat.Png);
+            // All figures in all moods, on dark and light.
+            using (var sheet = new Bitmap(5 * 150 + 10, 9 * 108 + 10))
+            using (var g = Graphics.FromImage(sheet))
+            {
+                g.Clear(Look.Dark.Back);
+                g.FillRectangle(Brushes.WhiteSmoke, 5 * 150 - 145, 0, 155, sheet.Height);
+                foreach (var (tool, y) in Figures.Tools.Select((x, n) => (x, n)))
+                    foreach (var mood in Enum.GetValues<Figures.Mood>()) Figures.Tile(g, tool, mood, 9, new(10 + 150 * (int)mood, 8 + y * 108, 138, 96));
+                sheet.Save(Path.Combine(into, "figures.png"), ImageFormat.Png);
+            }
             string[] did = ["Expand the siding library", "Ultra realistic: view outside", "Products in the editor", "Products by maker: contract, server, pages", "Lived-in details", "Read window rating tables", "Read how SIP walls and roofs are built", "Indoors: short tidy pipes", "Wires: direct, short routes", "Yard: straight ways underground", "Slopes: fences, patios, walks straight", "Outside walls: mini split lines, vents, ducts", "User guide with true screenshots", "Load: what uses which amps", "Website: white, home, features, pricing"];
-            Cards.MostSubs = 32;
-            popup.Tell([Cards.Of("Claude", true, [
-                new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "gitberth-fixit", Id = "g", Subs = [new(Mark.Now, "See the backup stand-in's surface")] },
-                new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Drawing styles", Id = "h", Background = 3, Subs = [new(Mark.Now, "Read the checks so far and mend the page they point at"),
-                    new(Mark.Note, "Background tasks · 3"), new(Mark.Now, "Run the app for the user with its own database") { Time = "20h 40m" }, new(Mark.Now, "Keep my tests at the lowest priority for another") { Time = "5h 25m" }, new(Mark.Now, "Run all checks of version 38.6") { Time = "17m 1s" },
-                    new(Mark.Note, "Finished agents · 15"), .. did.Select(x => new Sub(Mark.Done, x) { Time = "1h 47m" })] }], now)]);
+            Card[] last = [Cards.Of("Claude", true, [
+                new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Simple Docker deploy manager for GitHub repos", Project = "gitberth", Id = "g", Subs = [new(Mark.Now, "See the backup stand-in's surface")] },
+                new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Drawing styles", Project = "house", Id = "h", Background = 3, Subs = [new(Mark.Now, "Read the checks so far and mend the page they point at"),
+                    new(Mark.Note, "Background tasks · 3"), new(Mark.Now, "Run the app for the user with its own database", 1) { Time = "20h 40m" }, new(Mark.Now, "Keep my tests at the lowest priority for another", 1) { Time = "5h 25m" }, new(Mark.Now, "Run all checks of version 38.6", 1) { Time = "17m 1s" },
+                    new(Mark.Done, "15 finished agents") { Key = "agents" }, .. did.Select(x => new Sub(Mark.Done, x, 1) { Time = "1h 47m", In = "agents" })] }], now) with { Tool = "claude" }];
+            popup.Tell(last);
             popup.Fit();
             using (var full = new Bitmap(popup.Width, popup.Height)) { popup.DrawToBitmap(full, new(Point.Empty, popup.Size)); full.Save(Path.Combine(into, "tester.png"), ImageFormat.Png); }
-            Cards.MostSubs = 18;
+            Painter.Toggle("Claude|h|agents");
+            popup.Tell([.. last]);
+            popup.Fit();
+            using (var full = new Bitmap(popup.Width, popup.Height)) { popup.DrawToBitmap(full, new(Point.Empty, popup.Size)); full.Save(Path.Combine(into, "tester-opened.png"), ImageFormat.Png); }
+            using (var isl = new Island(new(), null)) { isl.Opened(); isl.Tell(last); using var p = isl.Picture(96); p.Save(Path.Combine(into, "tester-island.png"), ImageFormat.Png); }
+            Painter.Toggle("Claude|h|agents");
             var sample = new Watcher([], new()) { Demo = new(now) };
             popup.Tell(sample.Look(now.AddSeconds(25)));
             popup.Fit();
@@ -820,7 +895,7 @@ static partial class Picture
             {
                 using var island = new Island(new(), null);
                 if (isOpen) island.Opened();
-                island.Tell(cards);
+                island.Tell([.. cards.Select(c => c with { Tool = c.Name.ToLowerInvariant() })]);
                 using var pill = island.Picture(dpi);
                 using var onto = new Bitmap(pill.Width + 40, pill.Height + 40);
                 using (var g = Graphics.FromImage(onto)) { g.Clear(Color.FromArgb(120, 160, 200)); g.DrawImage(pill, 20, 20, pill.Width, pill.Height); }

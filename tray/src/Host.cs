@@ -41,11 +41,13 @@ public static class Host
         try { using var p = Process.GetProcessById(pid); return p.StartTime; }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception) { return null; }
     }
-    public static bool IsAlive(int pid)
+    public static bool IsAlive(int pid) => Since(pid) is not null;
+    /// <summary>Since when it runs. One that may not be asked for its age counts as old.</summary>
+    public static DateTimeOffset? Since(int pid)
     {
-        try { using var p = Process.GetProcessById(pid); return !p.HasExited; }
-        catch (Win32Exception) { return true; }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
+        try { using var p = Process.GetProcessById(pid); return p.HasExited ? null : new DateTimeOffset(p.StartTime); }
+        catch (Win32Exception) { return DateTimeOffset.MinValue; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
     }
 
     static Dictionary<int, (int Parent, string Name)> Snapshot()

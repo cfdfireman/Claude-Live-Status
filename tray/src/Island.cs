@@ -10,10 +10,11 @@ namespace LiveStatus;
 /// </summary>
 public sealed class Island : Form
 {
-    const int High = 36, Narrow = 120, Widest = 380;
+    const int High = 36, Narrow = 120, Widest = 380, Lid = 18;
     static readonly Look.Theme Theme = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
     readonly Settings _settings;
-    Card[] _cards = [];
+    Card[] _all = [], _cards = [];
+    int _scroll;
     bool _isOpen, _isMoved;
     public Island Opened() { _isOpen = true; return this; }
     public bool IsOpen => _isOpen;
@@ -45,7 +46,7 @@ public sealed class Island : Form
 
     public void Tell(Card[] cards)
     {
-        _cards = Painter.Shown(cards);
+        _cards = Painter.Shown(_all = cards);
         AccessibleDescription = Painter.InWords(_cards);
         var isWanted = _settings.Island && (!_settings.IslandHides || _isOpen || _cards.Any(c => c.State >= State.Working));
         if (isWanted && !Visible) { Draw(); Show(); Draw(); }
@@ -77,22 +78,47 @@ public sealed class Island : Form
         using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
         var says = Says(_cards);
         var parts = says.Select(s => (s, Name: Width(s.Name, name), About: s.About == "" ? 0 : P(8) + Width(s.About, small))).ToList();
-        var need = P(28) + parts.Sum(p => P(22) + p.Name + p.About) + P(14) * (parts.Count - 1);
+        // With a figure before its name the sign becomes a small one at the figure's foot.
+        // With nobody at work, whoever was the last to work sleeps there.
+        Card? CardOf(string called) => _cards.FirstOrDefault(c => c.Name == called) ?? _cards.Where(c => c.State == State.Idle).MaxBy(c => c.LastAt);
+        string ToolOf(string called) => CardOf(called) is { } c && Figures.Has(c.Tool) ? c.Tool : "";
+        int Before(string called) => P(ToolOf(called) == "" ? 22 : 36);
+        var need = P(28) + parts.Sum(p => Before(p.s.Name) + p.Name + p.About) + P(14) * (parts.Count - 1);
         var wide = _isOpen ? P(Painter.Wide) : Math.Clamp(need, P(Narrow), P(Widest));
-        var tall = _isOpen ? Painter.Tall(_cards, dpi) + P(8) : P(High);
+        // The lid at the top closes it; beneath, the list is as long as the screen allows and can be scrolled.
+        var whole = Painter.Tall(_cards, dpi) + P(6);
+        var tall = _isOpen ? P(Lid) + Math.Min(whole, Math.Max(200, MostHigh() - P(Lid + 16))) : P(High);
+        _scroll = _isOpen ? Math.Clamp(_scroll, 0, whole - (tall - P(Lid))) : 0;
         var image = new Bitmap(wide, tall, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(image))
         {
             g.Clear(Theme.Back);
-            if (_isOpen) Painter.Draw(g, _cards, Theme, wide, P(4), dpi, _step);
+            if (_isOpen)
+            {
+                Painter.Draw(g, _cards, Theme, wide, P(Lid) - _scroll, dpi, _step);
+                Painter.Bar(g, Theme, new(0, P(Lid), wide - P(2), tall - P(Lid) - P(16)), whole - P(16), _scroll, dpi);
+                using (var lid = new SolidBrush(Theme.Back)) g.FillRectangle(lid, 0, 0, wide, P(Lid));
+                using var arrow = new Pen(Theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.DrawLines(arrow, [new Point(wide / 2 - P(7), P(12)), new(wide / 2, P(7)), new(wide / 2 + P(7), P(12))]);
+            }
             else
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 var x = need < wide ? (wide - need) / 2 + P(14) : P(14);
                 foreach (var (s, w, _) in parts)
                 {
-                    Look.Sign(g, s.State, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
-                    x += P(22);
+                    if (ToolOf(s.Name) is { Length: > 0 } tool)
+                    {
+                        var mood = Figures.MoodOf(CardOf(s.Name)!, DateTimeOffset.UtcNow);
+                        Figures.Small(g, tool, mood, _step, new(x, (tall - P(24)) / 2, P(28), P(24)));
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        var sign = new Rectangle(x + P(20), (tall + P(24)) / 2 - P(10), P(10), P(10));
+                        using (var rim = new SolidBrush(Theme.Back)) g.FillEllipse(rim, sign.X - P(1), sign.Y - P(1), sign.Width + P(2), sign.Height + P(2));
+                        Look.Sign(g, s.State, _step, sign);
+                    }
+                    else Look.Sign(g, s.State, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
+                    x += Before(s.Name);
                     TextRenderer.DrawText(g, s.Name, name, new Rectangle(x, 0, w, tall), Theme.Text, Painter.Left);
                     x += w;
                     if (s.About != "") TextRenderer.DrawText(g, s.About, small, new Rectangle(x + P(8), 0, wide - P(14) - x - P(8), tall), Theme.Soft, Painter.Left);
@@ -160,6 +186,24 @@ public sealed class Island : Form
         finally { SelectObject(memory, old); DeleteObject(bits); DeleteDC(memory); ReleaseDC(IntPtr.Zero, screen); }
     }
 
+    int MostHigh() => Screen.FromPoint(new(_settings.IslandX ?? 0, _settings.IslandY ?? 0)).WorkingArea.Height;
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (!_isOpen) return;
+        _scroll -= e.Delta * Painter.Px(60, DeviceDpi) / 120;
+        Draw();
+    }
+
+    /// <summary>What a click there does: a line that opens does so, the lid and the row of a tool close the island, all else is only read.</summary>
+    public void Click(int y)
+    {
+        var (isTop, key) = y < Painter.Px(Lid, DeviceDpi) ? (true, "") : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi);
+        if (!_isOpen || isTop) (_isOpen, _scroll) = (!_isOpen, 0);
+        else if (key != "") { Painter.Toggle(key); _cards = Painter.Shown(_all); }
+    }
+
     // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
     Point Place(Size size)
     {
@@ -200,7 +244,7 @@ public sealed class Island : Form
             (_settings.IslandX, _settings.IslandY) = (Location.X + Width / 2, Location.Y);
             Saving.Try(_settings.Save);
         }
-        else _isOpen = !_isOpen;
+        else Click(e.Y);
         Draw();
     }
 

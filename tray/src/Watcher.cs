@@ -15,7 +15,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
     {
         if (Sample(now) is { } sample) return sample;
         var (offTools, offApps) = (settings.OffTools, settings.OffApps);
-        return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now)).ToArray();
+        return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now) with { Tool = p.Id }).ToArray();
     }
 
     Card[]? Sample(DateTimeOffset now)
@@ -27,7 +27,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
         if (demo is null) return null;
         try
         {
-            if (!demo.IsOver(now)) { demo.Play(now); return demo.Providers.Select(p => One(p, [], now)).ToArray(); }
+            if (!demo.IsOver(now)) { demo.Play(now); return demo.Providers.Select(p => One(p, [], now) with { Tool = p.Id }).ToArray(); }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         demo.Dispose();

@@ -15,8 +15,14 @@ work: Claude Code, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Cline, Roo C
 With several at once the most urgent one shows: needs you, may need you, error, then working. Click the icon for each tool's state,
 model and last activity. For Claude Code its steps show as well, with its agents and their own steps beneath. Where Claude or an
 agent keeps no list of steps, you see what it is doing right now, such as "Edit Cart.cs". Beneath stand the commands
-it runs in the background and all agents that have finished in this session, each with the time it took, much as in Claude's own
-agent map. What a turn did stays in sight for ten minutes after it ended, background commands for as long as they run.
+it runs in the background.
+
+Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state. What is
+done is out of the way: "15 finished agents" or "3 steps done" is one line, and a click on it opens the list with the time each took.
+A list longer than the screen scrolls with the mouse wheel. The island closes by the arrow at its top or by a click on a tool's row.
+
+Each tool has a little figure that acts out its state: at the laptop, asking, glad, in trouble or asleep. Claude's is the one of the
+panel. They can be switched off in the settings, and stand still where Windows is set to show no animations.
 
 Right-click it for:
 

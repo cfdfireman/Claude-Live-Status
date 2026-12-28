@@ -52,6 +52,7 @@ sealed class Tray : ApplicationContext
 
     public Tray(bool isUpdated = false)
     {
+        Figures.AreOn = _settings.Figures;
         _watcher = new(_providers, _settings);
         var menu = Menu();
         _island = new(_settings, menu);
@@ -190,7 +191,6 @@ sealed class Tray : ApplicationContext
     void Tell(Card[] cards)
     {
         _cards = cards;
-        Cards.MostSubs = Painter.Room(cards, Screen.PrimaryScreen?.WorkingArea.Height ?? 800, _popup.DeviceDpi);
         _popup.Tell(cards);
         _island.Tell(cards);
         var text = Tip(cards);

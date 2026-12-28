@@ -10,6 +10,7 @@ public sealed class Settings
     static readonly string Path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveStatusTray", "settings.json");
 
     public bool Notify { get; set; }
+    public bool Figures { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
     /// <summary>A version that did not start here.</summary>
     public string SkipVersion { get; set; } = "";
