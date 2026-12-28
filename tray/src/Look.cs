@@ -19,7 +19,7 @@ public static class Look
 
     public static Color Of(State state) => state switch
     {
-        State.Waiting => Color.FromArgb(229, 165, 10),
+        State.Waiting or State.Maybe => Color.FromArgb(229, 165, 10),
         State.Error => Color.FromArgb(208, 69, 63),
         State.Working => Color.FromArgb(217, 119, 87),
         State.Idle => Color.FromArgb(79, 168, 122),
@@ -27,16 +27,27 @@ public static class Look
     };
 
     /// <summary>
-    /// The icon, told apart by shape as well as by color: a turning arc works, "!" needs you, a cross failed, a full disc is
+    /// The icon, told apart by shape as well as by color: a turning arc works, "!" needs you, a hollow one may, a cross failed, a full disc is
     /// idle, a ring has nothing to show.
     /// </summary>
     public static Icon Tray(State state, int step, int size)
     {
         using var image = new Bitmap(size, size);
-        using (var g = Graphics.FromImage(image))
+        using (var g = Graphics.FromImage(image)) Sign(g, state, step, new(0, 0, size, size));
+        var handle = image.GetHicon();
+        // A copy of its own, so that Windows' handle can be given back at once.
+        try { using var borrowed = Icon.FromHandle(handle); return (Icon)borrowed.Clone(); }
+        finally { DestroyIcon(handle); }
+    }
+
+    /// <summary>The same sign, drawn anywhere.</summary>
+    public static void Sign(Graphics g, State state, int step, Rectangle at)
+    {
+        var before = g.Save();
+        g.TranslateTransform(at.X, at.Y);
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var u = size / 16f;
+            var u = at.Width / 16f;
             var color = Of(state);
             using var fill = new SolidBrush(color);
             using var ring = new Pen(color, 2.4f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round };
@@ -54,6 +65,15 @@ public static class Look
                     g.DrawLine(white, 8 * u, 4.4f * u, 8 * u, 8.6f * u);
                     g.FillEllipse(Brushes.White, 6.9f * u, 10.6f * u, 2.2f * u, 2.2f * u);
                     break;
+                case State.Maybe:
+                    // The same sign, but hollow.
+                    using (var thin = new Pen(color, 1.8f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    {
+                        g.DrawEllipse(thin, 1.9f * u, 1.9f * u, 12.2f * u, 12.2f * u);
+                        g.DrawLine(thin, 8 * u, 5 * u, 8 * u, 8.4f * u);
+                    }
+                    g.FillEllipse(fill, 7f * u, 10.2f * u, 2f * u, 2f * u);
+                    break;
                 case State.Error:
                     g.FillEllipse(fill, all);
                     g.DrawLine(white, 5.5f * u, 5.5f * u, 10.5f * u, 10.5f * u);
@@ -67,10 +87,7 @@ public static class Look
                     break;
             }
         }
-        var handle = image.GetHicon();
-        // A copy of its own, so that Windows' handle can be given back at once.
-        try { using var borrowed = Icon.FromHandle(handle); return (Icon)borrowed.Clone(); }
-        finally { DestroyIcon(handle); }
+        g.Restore(before);
     }
 
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);

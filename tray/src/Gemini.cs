@@ -81,7 +81,9 @@ public sealed partial class GeminiSource(string folder)
     [GeneratedRegex(@"^([\w-]+)\.(?:db|db-wal|pb)$")] private static partial Regex Conversation();
     [GeneratedRegex(@"^session-.*\.jsonl?$")] private static partial Regex Chat();
 
-    public Card Look(DateTimeOffset now)
+    public Card Look(DateTimeOffset now) => Find(now).Card("Gemini", now);
+
+    public Found Find(DateTimeOffset now)
     {
         var root = new DirectoryInfo(folder);
         var logs = new List<(string Path, string Source, DateTime At)>();
@@ -104,6 +106,7 @@ public sealed partial class GeminiSource(string folder)
             .Where(x => x.Reader.LastAt is not null).ToList();
         // Those a person talks in; an agent's own only where there is nothing else.
         var shown = read.Any(x => x.Reader.IsMain) ? read.Where(x => x.Reader.IsMain) : read;
-        return Cards.Of("Gemini", isThere, shown.Select(x => new Told(newest[x.Path], x.Reader.Model, x.Reader.Turn, x.Reader.LastAt)).ToList(), now);
+        return new(isThere, shown.Select(x => new Told(newest[x.Path], x.Reader.Model, x.Reader.Turn, x.Reader.LastAt)
+            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal }).ToList());
     }
 }

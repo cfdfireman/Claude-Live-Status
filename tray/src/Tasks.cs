@@ -41,13 +41,13 @@ public sealed class StepList
                 Change(input, at);
                 break;
             case "TodoWrite":
-                Steps = Whole(input.Items("todos"));
+                Put(input.Items("todos"), "content");
                 break;
             case "mcp__ccd_turn__wrap_up":
                 foreach (var s in Steps) s.Mark = Mark.Done;
                 break;
             case "mcp__ccd_turn__update_plan":
-                if (input.Get("items")?.ValueKind == JsonValueKind.Array) { Steps = Whole(input.Items("items")); break; }
+                if (input.Get("items")?.ValueKind == JsonValueKind.Array) { Put(input.Items("items"), "content"); break; }
                 if (input.IsTrue("advance"))
                 {
                     if (Steps.Find(s => s.Mark == Mark.Now) is { } now) now.Mark = Mark.Done;
@@ -92,9 +92,10 @@ public sealed class StepList
     }
 
     Step? At(JsonElement n) => n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) && i >= 1 && i <= Steps.Count ? Steps[i - 1] : null;
-    static List<Step> Whole(IEnumerable<JsonElement> items) =>
-        items.Take(Most).Select(x => new Step { Text = Line(x.Text("content")), Mark = MarkOf(x.Text("status")) }).ToList();
-    static Mark MarkOf(string status) => status switch { "completed" => Mark.Done, "in_progress" => Mark.Now, _ => Mark.Open };
+    /// <summary>A list that is always given whole.</summary>
+    public void Put(IEnumerable<JsonElement> items, string text) =>
+        Steps = items.Take(Most).Select(x => new Step { Text = Line(x.Text(text)), Mark = MarkOf(x.Text("status")) }).ToList();
+    public static Mark MarkOf(string status) => status switch { "completed" => Mark.Done, "in_progress" or "in-progress" => Mark.Now, _ => Mark.Open };
     static string? Id(JsonElement? e) => e?.ValueKind switch { JsonValueKind.String => e.Value.GetString(), JsonValueKind.Number => e.Value.GetRawText(), _ => null };
     public static string Line(string s)
     {

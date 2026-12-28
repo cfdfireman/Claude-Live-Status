@@ -1,18 +1,54 @@
 # Live Status Tray
 
-A small Windows app that shows in the system tray whether Claude Code, Gemini or Hermes Agent is at work, also while the
-plugin's panel is closed. It is separate from the plugin: installing the plugin does not install it.
+A small Windows app that shows in the system tray, and on a floating island if you like, which of your AI coding tools is at
+work: Claude Code, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Cline, Roo Code, Kilo Code and Hermes Agent. It is separate from the plugin: installing the plugin does not install it.
 
 | Icon | Meaning |
 |---|---|
 | turning arc | at least one tool is working |
 | yellow, `!` | a tool needs you |
+| yellow ring, `!` | a tool may need you: a call has had no answer for 20 seconds, which is an approval or a slow command |
 | red cross | a tool stopped with an error in the last 10 minutes |
 | green disc | idle |
 | gray ring | nothing recent, or nothing found |
 
-With several at once the most urgent one shows: needs you, then error, then working. Click the icon for each tool's state,
-model and last activity. For Claude Code its steps show as well, with the agents at work and their own steps beneath. Right-click it for notifications, starting with Windows (both off at first) and Quit.
+With several at once the most urgent one shows: needs you, may need you, error, then working. Click the icon for each tool's state,
+model and last activity. For Claude Code its steps show as well, with the agents at work and their own steps beneath.
+
+Right-click it for:
+
+- **Floating island:** a small pill above all other windows with the tool at work and its step. Click it for the full list, drag
+  it anywhere. It never takes the keyboard from the window you work in.
+- **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
+  Cursor), and whether the island hides while nothing is working. Files of a tool that is off are not read.
+- **Notifications** and **Start with Windows**, both off at first.
+
+## What each tool tells
+
+| Tool | Working, done | Needs you | Steps |
+|---|---|---|---|
+| Claude Code | yes | questions and plans, not permission prompts | yes, with agents |
+| Codex | yes | its questions; "may need you" for approvals | if its plan tool is on, with agents |
+| GitHub Copilot (CLI, app, agent in VS Code) | yes | yes | agents |
+| GitHub Copilot (chat panel in VS Code) | delayed: VS Code saves it about once a minute | delayed | yes |
+| Gemini CLI, Antigravity | yes | no | no |
+| Cursor | yes | its questions | yes |
+| OpenCode | yes | its questions; "may need you" for permissions | yes, with agents |
+| Kilo Code | yes | as OpenCode | yes |
+| Cline, Roo Code | yes | in older Cline and Roo | no |
+| Hermes Agent | yes | no | no |
+
+**Android Studio:** Claude Code and Codex agents in it are seen by their own files. Whether a session runs in Android Studio is known
+for Claude Code; Codex may show under another name. The Gemini that is built into Android Studio writes nothing that can be read.
+
+**Cursor hooks:** Cursor's own files name no model. "Exact status by hooks" in the settings adds two entries to
+`~/.cursor/hooks.json`, by which Cursor tells this app when a prompt is sent and when a turn ends. Your other hooks stay as they are,
+and the file as it was is kept beside it. The prompt is handed over too, but not kept. The Grok Build terminal agent reads the same
+file, so its sessions show under Cursor. Switch it off before you remove the app.
+
+Claude Code was tried live. Codex 0.180, OpenCode 2.6 and Copilot CLI 1.0 were run for real, with an approval each, against a
+stand-in model. The other readers were written from the tools' source code or from what others found out about their files, and
+tested with samples. If one shows something wrong, please open an issue.
 
 ## Install
 
@@ -42,18 +78,21 @@ dotnet run --project tray/tests
 ## What it reads
 
 Only files on this computer, only for reading, and nothing is sent anywhere. What was said is not kept. Kept are the model,
-the time and whether the turn is over, and of Claude Code the names of its steps, agents and folders. Those stay in memory
+the time and whether the turn is over, and the names of steps, agents and project folders. Those stay in memory
 and are gone when the app ends.
 
 - **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`)
+- **Codex:** `~/.codex/sessions` (or `CODEX_HOME`)
 - **Gemini CLI and Antigravity:** `~/.gemini` (or `GEMINI_CLI_HOME`)
+- **GitHub Copilot:** `~/.copilot/session-state` (or `COPILOT_HOME`) and VS Code's `chatSessions`
+- **Cursor:** `~/.cursor/projects`
+- **OpenCode and Kilo Code:** `opencode.db` and `kilo.db` in `~/.local/share`
+- **Cline and Roo Code:** `~/.cline/data/sessions` and their folders in VS Code's `globalStorage`
 - **Hermes Agent:** `state.db` in `%LOCALAPPDATA%\hermes` or `~/.hermes` (or `HERMES_HOME`)
 
 ## Good to know
 
-- Steps show for Claude Code only, not for Gemini and Hermes.
-- "Needs you" covers questions and plans of Claude Code. A plain permission prompt still shows as working.
-- Chats in a browser and the Gemini desktop app are not seen.
+- Chats in a browser, the ChatGPT and Gemini desktop apps and plain Claude chats are not seen: they keep nothing readable here.
 - A tool that ends in the middle of a turn shows as working for up to 10 minutes.
 - A Hermes folder set with `/live-status hermes folder` is not known here; use `HERMES_HOME`.
 - `src/Gemini.cs` and `src/Hermes.cs` are ported from `hooks/others`. A change in one place belongs in the other too.

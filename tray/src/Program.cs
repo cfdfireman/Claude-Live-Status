@@ -3,11 +3,18 @@ namespace LiveStatus;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args is [CursorHooks.Argument])
+        {
+            CursorHooks.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), CursorHooks.DefaultNotes(), DateTimeOffset.UtcNow);
+            return;
+        }
         using var only = new Mutex(true, @"Local\LiveStatusTray", out var isFirst);
         if (!isFirst) return;
         ApplicationConfiguration.Initialize();
+        // The menu and the settings follow Windows' light or dark.
+        Application.SetColorMode(SystemColorMode.System);
         Application.Run(new Tray());
     }
 }
@@ -20,20 +27,28 @@ sealed class Tray : ApplicationContext
     readonly CancellationTokenSource _stop = new();
     readonly Settings _settings = Settings.Load();
     readonly News _news = new();
+    readonly IReadOnlyList<Provider> _providers = Tools.All();
+    readonly Watcher _watcher;
+    readonly Island _island;
+    SettingsWindow? _window;
+    Card[] _cards = [];
     State _state = State.None;
     int _step;
 
     public Tray()
     {
-        _icon.ContextMenuStrip = Menu();
+        _watcher = new(_providers, _settings);
+        var menu = Menu();
+        _island = new(_settings, menu);
+        _icon.ContextMenuStrip = menu;
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
         _icon.BalloonTipClicked += (_, _) => Toggle();
-        _turning.Tick += (_, _) => { _step++; Draw(); };
+        _turning.Tick += (_, _) => { _step++; Draw(); _island.Turn(_step); };
         Draw();
         _icon.Visible = true;
         // Made now, so that the watcher has a window to hand its findings to.
         var window = _popup.Handle;
-        _ = Task.Run(() => Watcher.Default().Run(cards =>
+        _ = Task.Run(() => _watcher.Run(cards =>
         {
             try { _popup.BeginInvoke(() => Tell(cards)); }
             catch (InvalidOperationException) { }
@@ -44,24 +59,38 @@ sealed class Tray : ApplicationContext
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Show status", null, (_, _) => Toggle());
+        var island = new ToolStripMenuItem("Floating island");
+        island.Click += (_, _) => { _settings.Island = !_settings.Island; Saving.Try(_settings.Save); Changed(); };
+        menu.Items.Add(island);
         menu.Items.Add(new ToolStripSeparator());
-        var notify = new ToolStripMenuItem("Notify me when a tool is done or needs me") { Checked = _settings.Notify, CheckOnClick = true };
-        notify.CheckedChanged += (_, _) => { _settings.Notify = notify.Checked; Try(_settings.Save); };
+        var notify = new ToolStripMenuItem("Notify me when a tool is done or needs me");
+        notify.Click += (_, _) => { _settings.Notify = !_settings.Notify; Saving.Try(_settings.Save); };
         var start = new ToolStripMenuItem("Start with Windows");
-        start.Click += (_, _) => Try(() => Settings.StartsWithWindows = !start.Checked);
-        menu.Opening += (_, _) => start.Checked = Settings.StartsWithWindows;
+        start.Click += (_, _) => Saving.Try(() => Settings.StartsWithWindows = !start.Checked);
+        menu.Opening += (_, _) => (island.Checked, notify.Checked, start.Checked) = (_settings.Island, _settings.Notify, Settings.StartsWithWindows);
         menu.Items.Add(notify);
         menu.Items.Add(start);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Settings...", null, (_, _) => Open());
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
         return menu;
     }
 
-    static void Try(Action act)
+    void Open()
     {
-        try { act(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        { MessageBox.Show($"That could not be saved: {e.Message}", "Live status"); }
+        if (_window is null)
+        {
+            _window = new(_settings, _providers, Changed);
+            _window.FormClosed += (_, _) => { _window.Dispose(); _window = null; };
+            _window.Show();
+        }
+        _window.Activate();
+    }
+
+    void Changed()
+    {
+        if (_cards.Length > 0) _island.Tell(_cards);
+        _watcher.Wake();
     }
 
     void Toggle()
@@ -73,16 +102,26 @@ sealed class Tray : ApplicationContext
 
     void Tell(Card[] cards)
     {
+        _cards = cards;
         _popup.Tell(cards);
-        var text = string.Join("\n", cards.Select(c => $"{c.Name}: {(c.Word == "" ? "not active" : c.Word)}"));
+        _island.Tell(cards);
+        var text = Tip(cards);
         if (_icon.Text != text) _icon.Text = text;
         var news = _news.In(cards, DateTimeOffset.UtcNow);
         if (_settings.Notify && news.Count > 0) _icon.ShowBalloonTip(5000, "Live status", string.Join("\n", news), ToolTipIcon.None);
-        var state = cards.Max(c => c.State);
+        _turning.Enabled = cards.Any(c => c.State == State.Working);
+        var state = cards.Length == 0 ? State.None : cards.Max(c => c.State);
         if (state == _state) return;
         _state = state;
-        _turning.Enabled = state == State.Working;
         Draw();
+    }
+
+    /// <summary>Windows takes 127 letters at most.</summary>
+    static string Tip(Card[] cards)
+    {
+        var active = cards.Where(c => c.State >= State.Working).OrderByDescending(c => c.State).Select(c => $"{c.Name}: {c.Word}").ToList();
+        var text = active.Count == 0 ? "Live status: nothing active" : string.Join("\n", active);
+        return text.Length > 127 ? text[..126] + "…" : text;
     }
 
     void Draw()
@@ -99,6 +138,8 @@ sealed class Tray : ApplicationContext
         _icon.Visible = false;
         _icon.Icon?.Dispose();
         _icon.Dispose();
+        _window?.Dispose();
+        _island.Dispose();
         _popup.Dispose();
         base.ExitThreadCore();
     }

@@ -21,8 +21,11 @@ public static class Sqlite
     [DllImport(Dll)] static extern IntPtr sqlite3_errmsg16(IntPtr db);
     const int Row = 100, Done = 101, ReadOnly = 1, Uri = 64;
 
-    public static string[]? First(string uri, string sql)
+    public static string[]? First(string uri, string sql) => All(uri, sql, 1).FirstOrDefault();
+
+    public static List<string[]> All(string uri, string sql, int most = 1000)
     {
+        var rows = new List<string[]>();
         var query = IntPtr.Zero;
         var opened = sqlite3_open_v2(Encoding.UTF8.GetBytes(uri + "\0"), out var db, ReadOnly | Uri, IntPtr.Zero);
         try
@@ -30,10 +33,14 @@ public static class Sqlite
             Check(db, opened);
             sqlite3_busy_timeout(db, 500);
             Check(db, sqlite3_prepare_v2(db, Encoding.UTF8.GetBytes(sql + "\0"), -1, out query, IntPtr.Zero));
-            var code = sqlite3_step(query);
-            if (code == Done) return null;
-            if (code != Row) Check(db, code);
-            return Enumerable.Range(0, sqlite3_column_count(query)).Select(i => Marshal.PtrToStringUni(sqlite3_column_text16(query, i)) ?? "").ToArray();
+            while (rows.Count < most)
+            {
+                var code = sqlite3_step(query);
+                if (code == Done) break;
+                if (code != Row) Check(db, code);
+                rows.Add(Enumerable.Range(0, sqlite3_column_count(query)).Select(i => Marshal.PtrToStringUni(sqlite3_column_text16(query, i)) ?? "").ToArray());
+            }
+            return rows;
         }
         finally { sqlite3_finalize(query); sqlite3_close_v2(db); }
     }
@@ -84,7 +91,9 @@ public sealed class HermesSource(IReadOnlyList<string> homes)
         return new(source, model, isAtWork ? Turn.Running : Turn.Done, DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)));
     }
 
-    public Card Look(DateTimeOffset now)
+    public Card Look(DateTimeOffset now) => Find(now).Card("Hermes", now);
+
+    public Found Find(DateTimeOffset now)
     {
         var isThere = false;
         foreach (var home in homes)
@@ -97,9 +106,9 @@ public sealed class HermesSource(IReadOnlyList<string> homes)
             if (dbs.Count == 0) continue;
             var looked = dbs.Select(x => LookAt(Path.Combine(x.Item1, "state.db"), x.Item2, now)).ToList();
             var told = looked.Where(x => x.Told is not null).Select(x => x.Told!).ToList();
-            return Cards.Of("Hermes", true, told, now, looked.Any(x => x.IsBad) ? "Its sessions can't be read" : null);
+            return new(true, told, looked.Any(x => x.IsBad) ? "Its sessions can't be read" : null);
         }
-        return Cards.Of("Hermes", isThere, [], now);
+        return new(isThere, []);
     }
 
     (string Mark, Told? Told, bool IsBad, DateTimeOffset At) LookAt(string path, string source, DateTimeOffset now)

@@ -10,11 +10,14 @@ public sealed class News
     public IReadOnlyList<string> In(IEnumerable<Card> cards, DateTimeOffset now)
     {
         var news = new List<string>();
+        cards = cards.ToList();
+        // One that was switched off starts afresh.
+        foreach (var gone in _before.Keys.Except(cards.Select(c => c.Name)).ToList()) _before.Remove(gone);
         foreach (var c in cards)
         {
             var isKnown = _before.TryGetValue(c.Name, out var was);
             // Counted from the first sign of work, through any question in between.
-            DateTimeOffset? since = c.State is State.Working or State.Waiting ? was.Since ?? now : null;
+            DateTimeOffset? since = c.State is State.Working or State.Maybe or State.Waiting ? was.Since ?? now : null;
             if (isKnown && c.State != was.State)
             {
                 if (c.State == State.Waiting) news.Add($"{c.Name} needs you");

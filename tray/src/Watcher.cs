@@ -1,26 +1,44 @@
 namespace LiveStatus;
 
-/// <summary>Looks at all three tools every other second, off the window's thread.</summary>
-public sealed class Watcher(ClaudeSource claude, GeminiSource gemini, HermesSource hermes)
+/// <summary>Looks at the tools that are switched on every other second, off the window's thread.</summary>
+public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings)
 {
     static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
+    readonly SemaphoreSlim _wake = new(0);
 
-    public static Watcher Default() => new(new(ClaudeSource.DefaultHome()), new(GeminiSource.DefaultFolder()), new(HermesSource.DefaultHomes()));
+    public Card[] Look(DateTimeOffset now)
+    {
+        var (offTools, offApps) = (settings.OffTools, settings.OffApps);
+        return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now)).ToArray();
+    }
 
-    public Card[] Look(DateTimeOffset now) =>
-        [Safe("Claude", () => claude.Look(now)), Safe("Gemini", () => gemini.Look(now)), Safe("Hermes", () => hermes.Look(now))];
+    /// <summary>Something was switched on or off: look at once.</summary>
+    public void Wake() => _wake.Release();
 
     public async Task Run(Action<Card[]> tell, CancellationToken stop)
     {
-        using var timer = new PeriodicTimer(Every);
-        try { do tell(Look(DateTimeOffset.UtcNow)); while (await timer.WaitForNextTickAsync(stop).ConfigureAwait(false)); }
+        try
+        {
+            while (true)
+            {
+                tell(Look(DateTimeOffset.UtcNow));
+                await _wake.WaitAsync(Every, stop).ConfigureAwait(false);
+            }
+        }
         catch (OperationCanceledException) { }
     }
 
-    // One tool's trouble must not hide the others.
-    static Card Safe(string name, Func<Card> look)
+    static Card One(Provider p, IReadOnlyCollection<string> offApps, DateTimeOffset now)
     {
-        try { return look(); }
-        catch (Exception e) { return new(name, State.None, "", $"Can't be read ({e.GetType().Name})", "", null); }
+        try
+        {
+            var found = p.Find(now);
+            // One whose program is not known always shows.
+            var shown = found.Sessions.Where(s => s.App == "" || !offApps.Contains(s.App)).ToList();
+            if (shown.Count == 0 && found.Sessions.Count > 0) return new(p.Name, State.None, "", "Only in apps that are switched off", "", null);
+            return (found with { Sessions = shown }).Card(p.Name, now) with { IsThere = found.IsThere };
+        }
+        // One tool's trouble must not hide the others.
+        catch (Exception e) { return new(p.Name, State.None, "", $"Can't be read ({e.GetType().Name})", "", null); }
     }
 }

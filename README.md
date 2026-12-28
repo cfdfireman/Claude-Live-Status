@@ -29,7 +29,7 @@ Then start a new session.
 ## What's new in 1.13
 
 - **Subtasks:** each agent's own steps, and the agents it started, stand beneath it.
-- **[Live Status Tray](tray/README.md):** a separate small Windows app that shows the same from the taskbar.
+- **[Live Status Tray](tray/README.md):** a separate small Windows app that shows the same from the taskbar, or on a floating island, also for Codex, Copilot, Cursor, OpenCode and others.
 
 Since 1.12:
 

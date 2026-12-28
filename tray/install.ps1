@@ -6,8 +6,8 @@
 # For a new version tray/release.ps1 sets the two lines beneath.
 & {
     param([string]$File, [string]$To = "$env:LOCALAPPDATA\Programs\LiveStatusTray", [switch]$NoStart)
-    $Version = '0.2.0'
-    $Sha256 = '5DB3907FF7CA7A86FCF9AE9633B60939604FF9440F414B47F9E09887FB0EA034'
+    $Version = '0.3.0'
+    $Sha256 = '855E814C3EFA57CDE40F6CEE15EBF7BD5B9E6F20154959342A47B35FDC42E6C9'
 
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
@@ -36,8 +36,14 @@
         if ($running) { $running | Stop-Process -Force; $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue }
 
         New-Item -ItemType Directory -Force $To | Out-Null
-        Get-ChildItem $To -Force | Remove-Item -Recurse -Force
-        Copy-Item $new $exe
+        # Windows may hold on to the file for a moment after the app has ended.
+        for ($try = 1; ; $try++) {
+            try { Get-ChildItem $To -Force | Remove-Item -Recurse -Force; Copy-Item $new $exe; break }
+            catch {
+                if ($try -ge 30) { throw "The old version is still in use, so it was not replaced. Quit it from its icon by the clock, then try again. ($_)" }
+                Start-Sleep -Milliseconds 500
+            }
+        }
         Write-Host "Installed in $To"
         if (-not $NoStart) {
             $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Live Status Tray.lnk'))

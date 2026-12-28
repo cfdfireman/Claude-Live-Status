@@ -26,6 +26,8 @@ public sealed class ClaudeReader(bool isAgent) : ISessionReader
     public HashSet<string> Started { get; } = [];
     /// <summary>The folder it works in, by its last name.</summary>
     public string Folder { get; private set; } = "";
+    /// <summary>A session can go on in another program than it began in: the last one counts.</summary>
+    public string App { get; private set; } = "";
 
     public bool Wants(string line) => line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"");
 
@@ -34,7 +36,15 @@ public sealed class ClaudeReader(bool isAgent) : ISessionReader
         var type = line.Text("type");
         if (type is not ("user" or "assistant") || line.IsTrue("isSidechain") != isAgent) return;
         if (line.IsTrue("isMeta") || line.IsTrue("isCompactSummary") || line.Get("message") is not { } message) return;
-        if (Folder == "" && line.Text("cwd") is { Length: > 0 } cwd) Folder = Path.GetFileName(cwd.TrimEnd('\\', '/'));
+        if (Folder == "" && line.Text("cwd") is { Length: > 0 } cwd) Folder = Files.NameOf(cwd);
+        App = line.Text("entrypoint") switch
+        {
+            "claude-desktop" => Apps.Desktop,
+            "claude-vscode" => Apps.Code,
+            "cli" or "sdk-cli" => Apps.Terminal,
+            "" => App,
+            _ => "",
+        };
         var at = Json.Later(null, line.Text("timestamp"));
         if (type == "assistant") Answered(line, message, at);
         else if (!Asked(line, message)) return;
@@ -91,16 +101,19 @@ public sealed class ClaudeSource(string home)
 {
     const int Most = 40, Deepest = 3;
     readonly LogSet _logs = new();
+    readonly Dictionary<string, (DateTime At, string Id)> _sessionOf = [];
     readonly Dictionary<string, (string Call, string About)> _started = new(StringComparer.OrdinalIgnoreCase);
 
     public static string DefaultHome() =>
         Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } own ? own
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
 
-    public Card Look(DateTimeOffset now)
+    public Card Look(DateTimeOffset now) => Find(now).Card("Claude", now);
+
+    public Found Find(DateTimeOffset now)
     {
         var root = new DirectoryInfo(Path.Combine(home, "projects"));
-        if (!root.Exists) return Cards.Of("Claude", Directory.Exists(home), [], now);
+        if (!root.Exists) return new(Directory.Exists(home), []);
         var main = new List<FileInfo>();
         // By the log of the session they belong to.
         var agents = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -120,12 +133,13 @@ public sealed class ClaudeSource(string home)
         var isAgent = agents.Values.SelectMany(x => x).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = _logs.Look([.. paths, .. isAgent], p => new ClaudeReader(isAgent.Contains(p)), 32 * 1024 * 1024)
             .ToDictionary(x => x.Path, x => (ClaudeReader)x.Reader, StringComparer.OrdinalIgnoreCase);
+        var hosts = Hosts();
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
-            .Select(p => Session(read[p], agents.GetValueOrDefault(p, []).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), now)).ToList();
-        return Cards.Of("Claude", true, sessions, now);
+            .Select(p => Session(read[p], agents.GetValueOrDefault(p, []).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(Path.GetFileNameWithoutExtension(p), ""), now)).ToList();
+        return new(true, sessions);
     }
 
-    Told Session(ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, DateTimeOffset now)
+    Told Session(ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, DateTimeOffset now)
     {
         var atWork = agents.Where(a => a.Log.Turn == Turn.Running && now - a.Log.LastAt < Cards.Quiet).ToList();
         // What agents changed in tasks that are not their own, unless it was changed again since.
@@ -162,16 +176,40 @@ public sealed class ClaudeSource(string home)
         // Where the one that started it is not known, or has ended.
         while (left.Count > 0) { var a = left[0]; left.RemoveAt(0); team.AddRange(Agent(a, beneath)); }
 
+        // Its process tells the program it runs in, such as a terminal within Android Studio. The desktop app names itself.
+        var app = main.App != Apps.Desktop && host != "" ? host : main.App;
         // While its agents work, a session is at work, however long it has said nothing itself.
         var turn = main.Turn is Turn.Done or Turn.Failed && atWork.Count > 0 ? Turn.Running : main.Turn;
         var lastAt = atWork.Select(a => a.Log.LastAt).Append(main.LastAt).Max();
-        return new("Claude Code", main.Model, turn, lastAt)
+        return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
         {
             Subs = StepList.Few(steps, 0, team).ToList(),
             Done = steps.Count(s => s.Item1 == Mark.Done),
             Total = steps.Count,
             Folder = main.Folder,
+            App = app,
         };
+    }
+
+    // The sessions that are open now, by the small file each process of Claude Code keeps.
+    Dictionary<string, string> Hosts()
+    {
+        var hosts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Files.In(new(Path.Combine(home, "sessions")), "*.json"))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(file.Name), out var pid)) continue;
+            try
+            {
+                if (!_sessionOf.TryGetValue(file.FullName, out var known) || known.At != file.LastWriteTimeUtc)
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
+                    _sessionOf[file.FullName] = known = (file.LastWriteTimeUtc, doc.RootElement.Text("sessionId"));
+                }
+                if (known.Id != "" && Host.Of(pid) is { Length: > 0 } app) hosts[known.Id] = app;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        }
+        return hosts;
     }
 
     // Which call started an agent, and its task in a few words: in a small file beside its log.
@@ -189,6 +227,10 @@ public sealed class ClaudeSource(string home)
 
 static class Files
 {
+    public static string Home(params string[] parts) => Path.Combine([Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), .. parts]);
+    public static string NameOf(string folder) => Path.GetFileName(folder.TrimEnd('\\', '/'));
+    public static IEnumerable<FileInfo> All(DirectoryInfo at, string pattern) =>
+        at.EnumerateFiles(pattern, new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true });
     public static IEnumerable<DirectoryInfo> Dirs(DirectoryInfo at)
     {
         try { return at.Exists ? at.GetDirectories() : []; }

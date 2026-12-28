@@ -1,0 +1,224 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace LiveStatus;
+
+/// <summary>
+/// A small dark pill that floats above all windows: who is at work, and at what. A click opens it to the full list, dragging
+/// moves it. It never takes the keyboard from the window a person works in.
+/// </summary>
+public sealed class Island : Form
+{
+    const int High = 36, Narrow = 120, Widest = 380;
+    static readonly Look.Theme Theme = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
+    readonly Settings _settings;
+    Card[] _cards = [];
+    bool _isOpen, _isMoved;
+    public Island Opened() { _isOpen = true; return this; }
+    int _step;
+    Point _pressed, _from;
+    bool _isPressed;
+
+    public Island(Settings settings, ContextMenuStrip? menu)
+    {
+        _settings = settings;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+        Text = AccessibleName = "Live status island";
+        ContextMenuStrip = menu;
+        Cursor = Cursors.Hand;
+        DpiChanged += (_, _) => Draw();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Screens;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens;
+        base.Dispose(disposing);
+    }
+
+    void Screens(object? sender, EventArgs e) { if (Visible) Draw(); }
+
+    public void Tell(Card[] cards)
+    {
+        _cards = Painter.Shown(cards);
+        AccessibleDescription = Painter.InWords(_cards);
+        var isWanted = _settings.Island && (!_settings.IslandHides || _isOpen || _cards.Any(c => c.State >= State.Working));
+        if (isWanted && !Visible) { Draw(); Show(); Draw(); }
+        else if (!isWanted && Visible) { _isOpen = false; Hide(); }
+        else if (Visible) Draw();
+    }
+
+    public void Turn(int step) { _step = step; if (Visible) Draw(); }
+
+    // ---- What it says ----
+
+    /// <summary>One tool at work: its step. Several: their names. The most urgent one comes first.</summary>
+    public static IReadOnlyList<(State State, string Name, string About)> Says(Card[] cards)
+    {
+        var active = cards.Where(c => c.State >= State.Working).OrderByDescending(c => c.State).ToList();
+        if (active.Count == 0) return [(cards.Max(c => c.State), cards.Any(c => c.State == State.Idle) ? "All idle" : "Nothing active", "")];
+        if (active.Count > 1) return [.. active.Take(4).Select(c => (c.State, c.Name, ""))];
+        var one = active[0];
+        var at = one.Subs.FirstOrDefault(s => s.Mark == Mark.Now)?.Text;
+        return [(one.State, one.Name, one.State == State.Working && at is not null ? at : one.Word)];
+    }
+
+    // ---- How it looks: drawn whole into a picture with soft edges, which Windows then shows ----
+
+    public Bitmap Picture(int dpi)
+    {
+        int P(float x) => Painter.Px(x, dpi);
+        using var name = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
+        using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
+        var says = Says(_cards);
+        var parts = says.Select(s => (s, Name: Width(s.Name, name), About: s.About == "" ? 0 : P(8) + Width(s.About, small))).ToList();
+        var need = P(28) + parts.Sum(p => P(22) + p.Name + p.About) + P(14) * (parts.Count - 1);
+        var wide = _isOpen ? P(Painter.Wide) : Math.Clamp(need, P(Narrow), P(Widest));
+        var tall = _isOpen ? Painter.Tall(_cards, dpi) + P(8) : P(High);
+        var image = new Bitmap(wide, tall, PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(image))
+        {
+            g.Clear(Theme.Back);
+            if (_isOpen) Painter.Draw(g, _cards, Theme, wide, P(4), dpi, _step);
+            else
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var x = need < wide ? (wide - need) / 2 + P(14) : P(14);
+                foreach (var (s, w, _) in parts)
+                {
+                    Look.Sign(g, s.State, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
+                    x += P(22);
+                    TextRenderer.DrawText(g, s.Name, name, new Rectangle(x, 0, w, tall), Theme.Text, Painter.Left);
+                    x += w;
+                    if (s.About != "") TextRenderer.DrawText(g, s.About, small, new Rectangle(x + P(8), 0, wide - P(14) - x - P(8), tall), Theme.Soft, Painter.Left);
+                    x += P(14);
+                }
+            }
+        }
+        Round(image, _isOpen ? P(18) : tall / 2f);
+        return image;
+
+        static int Width(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 1;
+    }
+
+    // Text drawn by Windows leaves no word on how solid it is, so the whole picture gets it from the shape.
+    static void Round(Bitmap image, float radius)
+    {
+        using var mask = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(mask))
+        using (var path = new GraphicsPath())
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            var (w, h, d) = (image.Width, image.Height, Math.Min(radius * 2, image.Height));
+            path.AddArc(0, 0, d, d, 180, 90);
+            path.AddArc(w - d, 0, d, d, 270, 90);
+            path.AddArc(w - d, h - d, d, d, 0, 90);
+            path.AddArc(0, h - d, d, d, 90, 90);
+            path.CloseFigure();
+            g.FillPath(Brushes.White, path);
+        }
+        var all = new Rectangle(Point.Empty, image.Size);
+        var from = mask.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var to = image.LockBits(all, ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        var (m, c) = (new byte[from.Stride * image.Height], new byte[to.Stride * image.Height]);
+        Marshal.Copy(from.Scan0, m, 0, m.Length);
+        Marshal.Copy(to.Scan0, c, 0, c.Length);
+        for (var i = 3; i < c.Length; i += 4)
+        {
+            var a = m[i];
+            if (a < 255) for (var k = i - 3; k < i; k++) c[k] = (byte)(c[k] * a / 255);
+            c[i] = a;
+        }
+        Marshal.Copy(c, 0, to.Scan0, c.Length);
+        image.UnlockBits(to);
+        mask.UnlockBits(from);
+    }
+
+    void Draw()
+    {
+        if (_cards.Length == 0) return;
+        _ = Handle;
+        using var image = Picture(DeviceDpi);
+        var at = _isPressed && _isMoved ? Location : Place(image.Size);
+        if (Bounds != new Rectangle(at, image.Size)) Bounds = new(at, image.Size);
+        var screen = GetDC(IntPtr.Zero);
+        var memory = CreateCompatibleDC(screen);
+        var bits = image.GetHbitmap(Color.FromArgb(0));
+        var old = SelectObject(memory, bits);
+        try
+        {
+            var (size, zero) = (image.Size, Point.Empty);
+            var blend = new Blend { Alpha = 255, Format = 1 };
+            UpdateLayeredWindow(Handle, screen, ref at, ref size, memory, ref zero, 0, ref blend, 2);
+        }
+        finally { SelectObject(memory, old); DeleteObject(bits); DeleteDC(memory); ReleaseDC(IntPtr.Zero, screen); }
+    }
+
+    // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
+    Point Place(Size size)
+    {
+        var first = Screen.PrimaryScreen!.WorkingArea;
+        var middle = new Point(_settings.IslandX ?? first.Left + first.Width / 2, _settings.IslandY ?? first.Top + Painter.Px(8, DeviceDpi));
+        return Within(middle, size, Screen.FromPoint(middle).WorkingArea);
+    }
+
+    public static Point Within(Point middle, Size size, Rectangle screen) => new(
+        Math.Clamp(middle.X - size.Width / 2, screen.Left, Math.Max(screen.Left, screen.Right - size.Width)),
+        Math.Clamp(middle.Y, screen.Top, Math.Max(screen.Top, screen.Bottom - size.Height)));
+
+    // ---- Moved and opened ----
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left) (_isPressed, _isMoved, _pressed, _from) = (true, false, Cursor.Position, Location);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!_isPressed) return;
+        var (dx, dy) = (Cursor.Position.X - _pressed.X, Cursor.Position.Y - _pressed.Y);
+        if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
+        _isMoved = true;
+        Location = new(_from.X + dx, _from.Y + dy);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button != MouseButtons.Left || !_isPressed) return;
+        _isPressed = false;
+        if (_isMoved)
+        {
+            (_settings.IslandX, _settings.IslandY) = (Location.X + Width / 2, Location.Y);
+            Saving.Try(_settings.Save);
+        }
+        else _isOpen = !_isOpen;
+        Draw();
+    }
+
+    // Layered, above all, not in Alt+Tab, never active.
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x8 | 0x80 | 0x8000000; return p; } }
+    protected override bool ShowWithoutActivation => true;
+    protected override void WndProc(ref Message m)
+    {
+        // A click on it leaves the keyboard where it is.
+        if (m.Msg == 0x21) { m.Result = 3; return; }
+        base.WndProc(ref m);
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct Blend { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Point at, ref Size size, IntPtr from, ref Point fromAt, int key, ref Blend blend, int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr what);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr what);
+}

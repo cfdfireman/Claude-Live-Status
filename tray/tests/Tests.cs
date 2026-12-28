@@ -1,6 +1,8 @@
 // dotnet run --project tray/tests               runs the tests, on made-up files in a temporary folder
 // dotnet run --project tray/tests -- live       says what is found on this computer, once
 // dotnet run --project tray/tests -- picture x  draws the popup and the icons, with example data, into folder x
+// dotnet run --project tray/tests -- watch codex 60  tells each change of one tool for 60 seconds
+// dotnet run --project tray/tests -- desktop x  shows the real island for some seconds, clicks it and measures it
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -12,16 +14,32 @@ if (args is ["live", ..])
 {
     Console.OutputEncoding = Encoding.UTF8;
     var now = DateTimeOffset.UtcNow;
-    foreach (var c in Watcher.Default().Look(now))
+    foreach (var c in new Watcher(Tools.All(), new()).Look(now))
     {
         Console.WriteLine($"{c.Name,-7} {c.State,-8} {c.Main} | {c.Source} | {c.Word} | {Cards.Ago(c.LastAt, now)}");
         foreach (var s in c.Subs) Console.WriteLine($"{new string(' ', 10 + 2 * s.Depth)}{s.Sign} {s.Text}");
     }
     return 0;
 }
+if (args is ["watch", var id, var secs])
+{
+    Console.OutputEncoding = Encoding.UTF8;
+    var tool = Tools.All().First(p => p.Id == id);
+    var (clock, before) = (System.Diagnostics.Stopwatch.StartNew(), "");
+    while (clock.Elapsed.TotalSeconds < double.Parse(secs))
+    {
+        var now = DateTimeOffset.UtcNow;
+        var c = tool.Find(now).Card(tool.Name, now);
+        var line = $"{c.State} | {c.Main} | {c.Source} | {c.Word} | {string.Join(", ", c.Subs.Select(s => s.Text))}";
+        if (line != before) Console.WriteLine($"{DateTime.Now:HH:mm:ss} {before = line}");
+        Thread.Sleep(500);
+    }
+    return 0;
+}
 // For the test below: reads a Hermes folder in a process of its own.
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
+if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
 
 var NOW = DateTimeOffset.Parse("2026-12-28T12:00:00Z");
 var temp = Directory.CreateTempSubdirectory("live-status-tray-").FullName;
@@ -270,6 +288,257 @@ Test("Hermes: never asks for words or titles", () =>
     Same("file:///C:/my%20%23%20home%3F/state.db?mode=ro&immutable=1", HermesSource.UriOf(@"C:\my # home?\state.db", false));
 });
 
+// --- tools added later: by samples made after their source code ---------------
+
+object Ev(double ago, string type, object payload) => new { timestamp = Ago(ago), type, payload };
+object CodexMeta(string id, string originator, object source) => Ev(9, "session_meta", new { id, cwd = @"C:\work\shop", originator, source });
+Test("Codex: turns, plan, question, error, and the program it runs in", () =>
+{
+    object start = Ev(5, "event_msg", new { type = "task_started" });
+    object[] on = [CodexMeta("A", "codex_vscode", "vscode"), start, Ev(5, "turn_context", new { model = "gpt-x", cwd = @"C:\work\shop" })];
+    var r = Read(new CodexReader(), on);
+    Same((Turn.Running, "gpt-x", "shop", Apps.Code), (r.Turn, r.Model, r.Folder, r.App));
+    object Fc(string name, string id, object arguments) => Ev(4, "response_item", new { type = "function_call", name, call_id = id, arguments = J(arguments) });
+    object Out(string id) => Ev(3, "response_item", new { type = "function_call_output", call_id = id });
+    r = Read(new CodexReader(), [.. on, Fc("update_plan", "p", new { plan = new[] { new { step = "Fix", status = "in_progress" } } }), Fc("shell", "s", new { })]);
+    Same((Turn.Running, "Now Fix"), (r.Turn, string.Join("|", r.List.Steps.Select(s => $"{s.Mark} {s.Text}"))));
+    Same(Turn.Asking, Read(new CodexReader(), [.. on, Fc("request_user_input", "q", new { })]).Turn);
+    Same(Turn.Running, Read(new CodexReader(), [.. on, Fc("request_user_input", "q", new { }), Out("q")]).Turn);
+    Same(Turn.Done, Read(new CodexReader(), [.. on, Ev(1, "event_msg", new { type = "task_complete" })]).Turn);
+    Same(Turn.Failed, Read(new CodexReader(), [.. on, Ev(1, "event_msg", new { type = "task_complete", error = new { message = "x" } })]).Turn);
+    Same(Turn.Done, Read(new CodexReader(), [.. on, Ev(1, "event_msg", new { type = "turn_aborted" })]).Turn);
+    Same((Apps.Terminal, "Terminal"), CodexReader.Where("codex-tui"));
+    Same((Apps.Desktop, "Desktop app"), CodexReader.Where("Codex Desktop"));
+    Same(("", "other"), CodexReader.Where("other"));
+});
+Test("Codex: an old session taken up again is found, its agents stand beneath it", () =>
+{
+    var home = Path.Combine(temp, "codex");
+    Same("Not found on this computer", new CodexSource(home).Look(NOW).Main);
+    Write("codex/sessions/2026/01/02/rollout-a.jsonl", CodexMeta("A", "codex-tui", "cli"), Ev(5, "event_msg", new { type = "task_started" }));
+    Write("codex/sessions/2026/12/28/rollout-b.jsonl", CodexMeta("B", "codex-tui", new { subagent = new { thread_spawn = new { parent_thread_id = "A", agent_nickname = "Ada" } } }), Ev(2, "event_msg", new { type = "task_started" }));
+    var card = new CodexSource(home).Look(NOW);
+    Same((State.Working, "Terminal", "↳ Ada"), (card.State, card.Source, Lines(card)));
+});
+Test("Copilot: permissions and questions wait, rounds go on, agents and errors count", () =>
+{
+    object D(string type, object data, double ago = 2) => new { type, timestamp = Ago(ago), data };
+    object[] on = [D("session.start", new { selectedModel = "m1", context = new { cwd = @"C:\demo" } }), D("user.message", new { content = "x" }), D("assistant.turn_start", new { turnId = "0", model = "m2" })];
+    Turn Of(params object[] more) => Read(new CopilotReader(), [.. on, .. more]).Turn;
+    Same(Turn.Running, Of());
+    object asks = D("permission.requested", new { requestId = "p" });
+    Same(Turn.Asking, Of(asks));
+    Same(Turn.Running, Of(asks, D("permission.completed", new { requestId = "p" })));
+    Same(Turn.Asking, Of(D("tool.execution_start", new { toolCallId = "t", toolName = "ask_user" })));
+    Same(Turn.Running, Of(D("tool.execution_start", new { toolCallId = "t", toolName = "ask_user" }), D("tool.execution_complete", new { toolCallId = "t" })));
+    Same(Turn.Done, Of(D("assistant.turn_end", new { turnId = "0" })));
+    Same(Turn.Running, Of(D("subagent.started", new { toolCallId = "s", agentDisplayName = "Ada" }), D("assistant.turn_end", new { turnId = "0" })));
+    Same(Turn.Failed, Of(asks, D("session.error", new { errorType = "x" })));
+    Same(Turn.Done, Of(asks, D("abort", new { })));
+    Write("copilot/session-state/s1/events.jsonl", [.. on, D("assistant.turn_end", new { turnId = "0" }, 0.02)]);
+    File.WriteAllText(Path.Combine(temp, "copilot/session-state/s1/workspace.yaml"), "id: s1\nclient_name: github/cli\nlast_client_name: github/autopilot\n");
+    var source = new CopilotSource(Path.Combine(temp, "copilot"), []);
+    var card = source.Look(NOW);
+    Same((State.Working, "Desktop app", "m2"), (card.State, card.Source, card.Main));
+    Same(State.Idle, source.Look(NOW.AddSeconds(6)).State);
+    Write("copilot/session-state/s1/events.jsonl", on);
+    File.WriteAllText(Path.Combine(temp, "copilot/session-state/s1/inuse.999999999.lock"), "");
+    Same(State.Idle, source.Look(NOW).State, "its process is gone");
+});
+Test("VS Code chat: changes are followed by their path, and an old open state is no news", () =>
+{
+    long at = NOW.AddMinutes(-1).ToUnixTimeMilliseconds();
+    object K(int kind, object[] k, object v) => new { kind, k, v };
+    object first = new { kind = 0, v = new { requests = new[] { new { modelId = "old", timestamp = at, modelState = new { value = 1 } } } } };
+    object next = K(2, ["requests"], new[] { new { modelId = "copilot/demo", timestamp = at, modelState = new { value = 0 } } });
+    object todo = K(2, ["requests", 1, "response"], new[] { new { kind = "toolInvocationSerialized", toolSpecificData = new { kind = "todoList", todoList = new[] { new { title = "Fix", status = "in-progress" } } } } });
+    Turn Of(params object[] l) => Read(new CodeChatReader(), l).Turn;
+    Same(Turn.Done, Of(first));
+    Same(Turn.Running, Of(first, next));
+    Same(Turn.Asking, Of(first, next, K(1, ["requests", 1, "modelState"], new { value = 4 })));
+    Same(Turn.Done, Of(first, next, K(1, ["requests", 1, "modelState"], new { value = 1, completedAt = at })));
+    Same(Turn.Failed, Of(first, next, K(1, ["requests", 1, "modelState"], new { value = 1 }), K(1, ["requests", 1, "result"], new { errorDetails = new { message = "x" } })));
+    Same(Turn.Done, Of(first, next, new { kind = 2, k = new[] { "requests" }, i = 1 }));
+    Same(Turn.Running, Of(first, next, K(1, ["requests", 9, "modelState"], new { value = 4 })));
+    Write("user/workspaceStorage/h/chatSessions/c.jsonl", first, next, todo);
+    File.WriteAllText(Path.Combine(temp, "user/workspaceStorage/h/workspace.json"), "{\"folder\":\"file:///c%3A/my%20shop\"}");
+    var source = new CopilotSource(Path.Combine(temp, "none"), [Path.Combine(temp, "user")]);
+    var card = source.Look(NOW);
+    Same((State.Working, "demo", "●Fix"), (card.State, card.Main, Lines(card)));
+    Same("my shop", source.Find(NOW).Sessions[0].Folder);
+    Same(State.Idle, source.Look(NOW.AddMinutes(4)).State);
+});
+Test("Cursor: the end of the transcript tells, also when it is taken back", () =>
+{
+    object Say2(string role, object part) => new { role, message = new { content = new[] { part } } };
+    object user = Say2("user", new { type = "text", text = "x" });
+    object todo = Say2("assistant", new { type = "tool_use", name = "TodoWrite", input = new { todos = new[] { new { content = "Fix", status = "in_progress" } } } });
+    object End(string status) => new { type = "turn_ended", status };
+    var source = new CursorSource(Path.Combine(temp, "cursor"));
+    State Of(params object[] l) { Write("cursor/projects/p/agent-transcripts/a/a.jsonl", l); return source.Look(NOW).State; }
+    Same(State.Working, Of(user, todo));
+    Same("●Fix", Lines(source.Look(NOW)));
+    Same(State.Idle, Of(user, todo, End("success")));
+    Same(State.Working, Of(user, todo, user));
+    Same(State.Error, Of(user, End("error")));
+    Same(State.Waiting, Of(user, Say2("assistant", new { type = "tool_use", name = "AskQuestion" })));
+});
+double Ms(double ago) => NOW.AddMinutes(-ago).ToUnixTimeMilliseconds();
+Test("OpenCode: the newer database tells when it is busy, its steps, questions and agents", () =>
+{
+    var path = Path.Combine(Directory.CreateDirectory(Path.Combine(temp, "oc")).FullName, "opencode.db");
+    using (var db = new Db(path))
+        db.Do($$$$"""
+            CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, title TEXT, agent TEXT, model TEXT, time_updated INT, time_busy INT, time_idle INT, idle_outcome TEXT, time_archived INT);
+            CREATE TABLE session_part (session_id TEXT, type TEXT, time_updated INT, data TEXT);
+            INSERT INTO session_v2 VALUES ('a',NULL,'C:/work/shop','secret','build','{"id":"m1"}',{{{{Ms(60)}}}},{{{{Ms(30)}}}},{{{{Ms(50)}}}},NULL,NULL),('b','a','C:/x','t','explore','{"id":"m2"}',{{{{Ms(60)}}}},{{{{Ms(3)}}}},NULL,NULL,NULL);
+            INSERT INTO session_part VALUES ('a','tool',{{{{Ms(1)}}}},'{"name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"Fix","status":"in_progress"}]}}}');
+            """);
+    Card Of() => new OpenCodeSource(path, "OpenCode").Look(NOW);
+    var card = Of();
+    Same((State.Working, "m1", "●Fix|.↳ explore"), (card.State, card.Main, Lines(card)));
+    using (var db = new Db(path)) db.Do($$$$"""INSERT INTO session_part VALUES ('a','tool',{{{{Ms(1)}}}},'{"name":"question","state":{"status":"running"}}');""");
+    Same(State.Waiting, Of().State);
+    using (var db = new Db(path)) db.Do($"UPDATE session_v2 SET time_idle = {Ms(0)}, idle_outcome = 'failed'");
+    Same(State.Error, Of().State);
+});
+Test("OpenCode and Kilo: the older database goes by the last message", () =>
+{
+    var path = Path.Combine(Directory.CreateDirectory(Path.Combine(temp, "kilo")).FullName, "kilo.db");
+    using (var db = new Db(path))
+        db.Do($$$$"""
+            CREATE TABLE session (id TEXT, parent_id TEXT, directory TEXT, time_updated INT);
+            CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, time_updated INT, data TEXT);
+            CREATE TABLE todo (session_id TEXT, content TEXT, status TEXT, position INT);
+            INSERT INTO session VALUES ('a',NULL,'C:/work/shop',{{{{Ms(2)}}}});
+            INSERT INTO message VALUES ('1','a',1,{{{{Ms(2)}}}},'{"role":"user"}'),('2','a',2,{{{{Ms(2)}}}},'{"role":"assistant","modelID":"m1","time":{"created":1}}');
+            INSERT INTO todo VALUES ('a','Two','pending',1),('a','One','completed',0);
+            """);
+    Card Of() => new OpenCodeSource(path, "Kilo Code").Look(NOW);
+    Same((State.Working, "✓One|○Two"), (Of().State, Lines(Of())));
+    using (var db = new Db(path)) db.Do("""UPDATE message SET data = '{"role":"assistant","modelID":"m1","time":{"created":1,"completed":2}}' WHERE id = '2'""");
+    Same(State.Idle, Of().State);
+    using (var db = new Db(path)) db.Do("""UPDATE message SET data = '{"role":"assistant","modelID":"m1","time":{"created":1},"error":{"name":"x"}}' WHERE id = '2'""");
+    Same(State.Error, Of().State);
+});
+Test("Cline and Roo: the status file, a process that is gone, and the kind of the last message", () =>
+{
+    var source = new ClineSource(Path.Combine(temp, "cline"), [(Path.Combine(temp, "roo"), "Roo in VS Code")]);
+    Same(false, source.IsThere());
+    State Of(string status, int pid) { Write("cline/s/s.json", new { status, pid, model = "m", cwd = @"C:\demo" }); return source.Look(NOW).State; }
+    Same(State.Working, Of("running", Environment.ProcessId));
+    Same(State.Error, Of("running", 999999999));
+    Same(State.Idle, Of("completed", 1));
+    Directory.Delete(Path.Combine(temp, "cline"), true);
+    State Roo(double ago, params object[] m)
+    {
+        var path = Write("roo/t/ui_messages.json");
+        File.WriteAllText(path, J(m));
+        File.SetLastWriteTimeUtc(path, NOW.UtcDateTime.AddSeconds(-ago));
+        return source.Look(NOW).State;
+    }
+    object say = new { ts = 1, type = "say", say = "text", text = "[{\"ts\":5,\"type\":\"ask\"}]" };
+    Same(State.Working, Roo(9, say));
+    Same(State.Waiting, Roo(9, say, new { ts = 2, type = "ask", ask = "tool", text = "{\"ts\":7}" }));
+    Same(State.Working, Roo(1, say, new { ts = 2, type = "ask", ask = "tool" }), "just asked");
+    Same(State.Idle, Roo(9, say, new { ts = 2, type = "ask", ask = "completion_result" }));
+});
+Test("what is switched off is not shown, or not even read", () =>
+{
+    var reads = 0;
+    Provider[] tools = [new("a", "A", () => true, _ => { reads++; return new(true, [new("VS Code", "m", Turn.Running, NOW) { App = Apps.Code }, new("Terminal", "m", Turn.Done, NOW) { App = Apps.Terminal }]); }), new("b", "B", () => true, _ => throw new Exception())];
+    Same("Working None", string.Join(" ", new Watcher(tools, new()).Look(NOW).Select(c => c.State)));
+    Same("Idle", string.Join(" ", new Watcher(tools, new() { OffTools = ["b"], OffApps = [Apps.Code] }).Look(NOW).Select(c => c.State)));
+    Same("Only in apps that are switched off", new Watcher(tools, new() { OffTools = ["b"], OffApps = [Apps.Code, Apps.Terminal] }).Look(NOW)[0].Main);
+    reads = 0;
+    Same(0, new Watcher(tools, new() { OffTools = ["a", "b"] }).Look(NOW).Length);
+    Same(0, reads);
+    // Settings of the version before, and broken ones.
+    Same((true, 0), (Settings.Read("{\"Notify\":true}").Notify, Settings.Read("{\"OffTools\":null}").OffTools.Length));
+    Same(false, Settings.Read("nonsense").Island);
+});
+Test("the island says the most urgent first and stays on the screen", () =>
+{
+    Card C(string name, State state, string word = "") => new(name, state, word, "", "", NOW);
+    string Says(params Card[] cards) => string.Join("|", Island.Says(cards).Select(s => $"{s.Name},{s.About}"));
+    Same("All idle,", Says(C("A", State.Idle)));
+    Same("Nothing active,", Says(C("A", State.None)));
+    Same("A,needs you", Says(C("A", State.Waiting, "needs you") with { Subs = [new(Mark.Now, "Fix")] }));
+    Same("A,Fix", Says(C("A", State.Working, "working") with { Subs = [new(Mark.Now, "Fix")] }));
+    Same("B,|A,", Says(C("A", State.Working), C("B", State.Waiting), C("C", State.Idle)));
+    Same(new Point(1720, 700), Island.Within(new(5000, 5000), new(200, 300), new(0, 0, 1920, 1000)));
+    Same(new Point(0, 0), Island.Within(new(-50, -50), new(200, 300), new(0, 0, 1920, 1000)));
+});
+
+Test("a call without an answer for a while may need the person, and that is no certain news", () =>
+{
+    object Call2(double ago, string name) => Ev(ago, "response_item", new { type = "function_call", name, call_id = "c", arguments = "{}" });
+    Card Codex(string policy, params object[] more)
+    {
+        Write("maybe/sessions/2026/12/28/rollout-a.jsonl", [CodexMeta("A", "codex-tui", "cli"), Ev(5, "event_msg", new { type = "task_started" }), Ev(5, "turn_context", new { model = "m", approval_policy = policy }), .. more]);
+        return new CodexSource(Path.Combine(temp, "maybe")).Look(NOW);
+    }
+    Same((State.Maybe, "may need you"), (Codex("on-request", Call2(1, "shell")).State, Codex("on-request", Call2(1, "shell")).Word));
+    Same(State.Working, Codex("on-request", Call2(0.1, "shell")).State, "only just");
+    Same(State.Working, Codex("never", Call2(1, "shell")).State, "never asks");
+    Same(State.Working, Codex("on-request", Call2(1, "wait_agent")).State, "its own agents");
+    Same(State.Working, Codex("on-request", Call2(1, "shell"), Ev(0.5, "response_item", new { type = "function_call_output", call_id = "c" })).State, "answered");
+    var news = new News();
+    Card C(State s) => new("A", s, "", "", "", NOW);
+    news.In([C(State.Working)], NOW);
+    Same(0, news.In([C(State.Maybe)], NOW.AddSeconds(30)).Count);
+    Same("A is done", string.Join("|", news.In([C(State.Idle)], NOW.AddSeconds(40))));
+});
+Test("Cursor's hooks: only its own entries come and go, and notes hold no words", () =>
+{
+    var home = Directory.CreateDirectory(Path.Combine(temp, "hooked")).FullName;
+    var file = Path.Combine(home, "hooks.json");
+    CursorHooks.Set(home, false, "x");
+    Same(false, File.Exists(file));
+    File.WriteAllText(file, "{\"version\":1,\"mine\":7,\"hooks\":{\"stop\":[{\"command\":\"./a.sh\"}],\"afterFileEdit\":[{\"command\":\"b\"}]}}");
+    CursorHooks.Set(home, true, @"C:\My Apps\LiveStatusTray.exe");
+    CursorHooks.Set(home, true, @"C:\Apps\LiveStatusTray.exe");
+    Same(true, CursorHooks.AreOn(home));
+    using (var d = JsonDocument.Parse(File.ReadAllText(file)))
+    {
+        var hooks = d.RootElement.GetProperty("hooks");
+        Same("./a.sh|C:/Apps/LiveStatusTray.exe --cursor-hook", string.Join("|", hooks.GetProperty("stop").EnumerateArray().Select(x => x.GetProperty("command").GetString())));
+        Same(1, hooks.GetProperty("beforeSubmitPrompt").GetArrayLength());
+    }
+    CursorHooks.Set(home, false, "x");
+    Same("{\"version\":1,\"mine\":7,\"hooks\":{\"stop\":[{\"command\":\"./a.sh\"}],\"afterFileEdit\":[{\"command\":\"b\"}]}}", System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.ToJsonString());
+    File.WriteAllText(file, "{ // mine\n}");
+    try { CursorHooks.Set(home, true, "x"); Same("refused", "changed"); } catch (IOException) { }
+    Same("{ // mine\n}", File.ReadAllText(file));
+
+    File.Delete(file);
+    CursorHooks.Set(home, true, @"C:\Apps\LiveStatusTray.exe");
+    var notes = Path.Combine(temp, "notes");
+    string Hook(object o, DateTimeOffset at) { using var to = new MemoryStream(); CursorHooks.Run(new MemoryStream(Encoding.UTF8.GetBytes(o is string s ? s : J(o))), to, notes, at); return Encoding.UTF8.GetString(to.ToArray()); }
+    object user = new { role = "user", message = new { content = new[] { new { type = "text", text = "x" } } } };
+    Write("hooked/projects/p/agent-transcripts/a/a.jsonl", user);
+    var source = new CursorSource(home, notes);
+    Same("{\"continue\":true}", Hook(new { hook_event_name = "beforeSubmitPrompt", conversation_id = "a", model = "gpt-x", prompt = "secret", user_email = "secret", workspace_roots = new[] { "/c:/work/shop" } }, NOW));
+    Same((State.Working, "gpt-x"), (source.Look(NOW).State, source.Look(NOW).Main));
+    Same(false, Directory.GetFiles(notes).Any(f => File.ReadAllText(f).Contains("secret")));
+    Same("{}", Hook(new { hook_event_name = "stop", conversation_id = "a", model = "gpt-x", status = "completed" }, NOW.AddSeconds(5)));
+    Same(State.Idle, source.Look(NOW.AddSeconds(5)).State);
+    Hook(new { hook_event_name = "stop", conversation_id = "b", status = "error" }, NOW);
+    Same(State.Error, source.Look(NOW.AddSeconds(5)).State, "without a transcript");
+    Hook(new { hook_event_name = "stop", conversation_id = "../../evil" }, NOW);
+    Same("a.json b.json", string.Join(" ", Directory.GetFiles(notes).Select(Path.GetFileName).Order()));
+    Same("{}", Hook("nonsense", NOW));
+    foreach (var f in Directory.GetFiles(notes)) File.Delete(f);
+    File.Delete(Path.Combine(home, "projects/p/agent-transcripts/a/a.jsonl"));
+    Same("{\"continue\":true}", Hook(new { hookEventName = "UserPromptSubmit", sessionId = "t", cwd = @"C:\work\shop", prompt = "secret" }, NOW));
+    Same((State.Working, "Terminal"), (source.Look(NOW).State, source.Look(NOW).Source), "the agent for the terminal");
+    Hook(new { hookEventName = "Stop", sessionId = "t", cwd = @"C:\work\shop" }, NOW.AddSeconds(5));
+    Same(State.Idle, source.Look(NOW.AddSeconds(5)).State);
+    Hook(new { hook_event_name = "stop", conversation_id = "a", model = "gpt-x", status = "completed" }, NOW);
+    CursorHooks.Set(home, false, "x");
+    Same("No session yet", source.Look(NOW).Main, "off: notes no longer count");
+});
+
 // --- the rest -----------------------------------------------------------------
 
 Test("a log is read on, a half-written line waits, a new file starts over", () =>
@@ -343,7 +612,7 @@ sealed class Db : IDisposable
     public void Dispose() => sqlite3_close_v2(_db);
 }
 
-static class Picture
+static partial class Picture
 {
     public static void Draw(string into)
     {
@@ -366,7 +635,30 @@ static class Picture
             using var image = new Bitmap(popup.Width, popup.Height);
             popup.DrawToBitmap(image, new(Point.Empty, popup.Size));
             image.Save(Path.Combine(into, "popup.png"), ImageFormat.Png);
-            State[] states = [State.None, State.Idle, State.Working, State.Waiting, State.Error];
+            Card[] one = [Cards.Of("Claude", true, [new("VS Code", "claude-opus-5-6", Turn.Running, now) { Done = 1, Total = 4, Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the fix"), new(Mark.Open, "Release")] }], now)];
+            Card[] idle = [Cards.Of("Claude", true, [new("VS Code", "claude-opus-5-6", Turn.Done, now)], now)];
+            Card[] many = [.. one, Cards.Of("Codex", true, [new("Terminal", "gpt-5", Turn.Asking, now)], now), Cards.Of("Copilot", true, [new("VS Code", "gpt-5", Turn.Running, now)], now)];
+            foreach (var (file, cards, dpi, isOpen) in new[] { ("island-one", one, 96, false), ("island-many", many, 96, false), ("island-idle", idle, 96, false), ("island-large", one, 144, false), ("island-open", many, 96, true) })
+            {
+                using var island = new Island(new(), null);
+                if (isOpen) island.Opened();
+                island.Tell(cards);
+                using var pill = island.Picture(dpi);
+                using var onto = new Bitmap(pill.Width + 40, pill.Height + 40);
+                using (var g = Graphics.FromImage(onto)) { g.Clear(Color.FromArgb(120, 160, 200)); g.DrawImage(pill, 20, 20, pill.Width, pill.Height); }
+                onto.Save(Path.Combine(into, file + ".png"), ImageFormat.Png);
+            }
+            using (var window = new SettingsWindow(new() { Island = true, OffTools = ["hermes"] }, Tools.All(), () => { }))
+            {
+                window.StartPosition = FormStartPosition.Manual;
+                window.Location = new(-4000, -4000);
+                window.Show();
+                Application.DoEvents();
+                using var shot = new Bitmap(window.Width, window.Height);
+                window.DrawToBitmap(shot, new(Point.Empty, window.Size));
+                shot.Save(Path.Combine(into, "settings.png"), ImageFormat.Png);
+            }
+            State[] states = [State.None, State.Idle, State.Working, State.Maybe, State.Waiting, State.Error];
             using var icons = new Bitmap(states.Length * 80, 160);
             using (var g = Graphics.FromImage(icons))
                 for (var i = 0; i < states.Length; i++)

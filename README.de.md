@@ -29,7 +29,7 @@ Danach eine neue Sitzung starten.
 ## Neu in 1.13
 
 - **Unteraufgaben:** Die Schritte jedes Agenten und die Agenten, die er gestartet hat, stehen unter ihm.
-- **[Live Status Tray](tray/README.md):** eine eigene kleine Windows-App, die dasselbe in der Taskleiste zeigt.
+- **[Live Status Tray](tray/README.md):** eine eigene kleine Windows-App, die dasselbe in der Taskleiste oder auf einer schwebenden Insel zeigt, auch fÃ¼r Codex, Copilot, Cursor, OpenCode und andere.
 
 Seit 1.12:
 
