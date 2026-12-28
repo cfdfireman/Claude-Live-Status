@@ -5,7 +5,7 @@ namespace LiveStatus;
 /// <summary>Draws the rows of the tools, for the popup and the opened island alike.</summary>
 public static class Painter
 {
-    public const int Wide = 320, Edge = 16;
+    public const int Wide = 380, Edge = 16;
     const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
@@ -17,6 +17,8 @@ public static class Painter
     }
 
     public static int Px(float x, int dpi) => (int)Math.Round(x * dpi / 96f);
+    /// <summary>The lines that fit beneath the tools on a screen this tall.</summary>
+    public static int Room(Card[] cards, int screen, int dpi) => Math.Clamp((int)((screen * 96f / dpi - 40 - (Row + SubEnd) * Shown(cards).Length) / SubRow), 10, 36);
     public static int Tall(Card[] cards, int dpi) => cards.Sum(c => HeightOf(c, dpi));
     static int HeightOf(Card c, int dpi) => Px(Row, dpi) + (c.Subs.Count > 0 ? Px(SubRow, dpi) * c.Subs.Count + Px(SubEnd, dpi) : 0);
 
@@ -60,6 +62,12 @@ public static class Painter
                     g.DrawLines(tick, [new PointF(dot.X + dot.Width * .25f, dot.Y + dot.Height * .52f), new(dot.X + dot.Width * .43f, dot.Y + dot.Height * .7f), new(dot.X + dot.Width * .76f, dot.Y + dot.Height * .32f)]);
                 }
                 x += P(16);
+            }
+            if (s.Time != "")
+            {
+                var w = TextRenderer.MeasureText(g, s.Time, small, Size.Empty, TextFormatFlags.NoPadding).Width;
+                TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - w, y, w, P(SubRow)), theme.Soft, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
+                to -= w + P(8);
             }
             TextRenderer.DrawText(g, s.Text, small, new Rectangle(x, y, to - x, P(SubRow)), s.Mark == Mark.Now ? theme.Text : theme.Soft, Left);
         }

@@ -156,6 +156,7 @@ sealed class Tray : ApplicationContext
     void Tell(Card[] cards)
     {
         _cards = cards;
+        Cards.MostSubs = Painter.Room(cards, Screen.PrimaryScreen?.WorkingArea.Height ?? 800, _popup.DeviceDpi);
         _popup.Tell(cards);
         _island.Tell(cards);
         var text = Tip(cards);

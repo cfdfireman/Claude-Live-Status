@@ -77,6 +77,17 @@ public sealed class Demo : IDisposable
         Todo(80, shop + ".jsonl", 4, "Read the code", "Build the parts", "Ask about the colors", "Update the docs");
         End(82, shop + ".jsonl");
 
+        // Two that go on in the background; for those to count, the session has to have a process.
+        Add(0, $"claude/sessions/{Environment.ProcessId}.json", _ => new { sessionId = "s1" });
+        Behind(3, 74, "b1", "Run the shop for a look at it");
+        Behind(7, 40, "b2", "Run all the tests");
+        void Behind(double from, double to, string id, string about)
+        {
+            Use(from, shop + ".jsonl", "bash-" + id, "Bash", new { description = about });
+            Add(from, shop + ".jsonl", t => new { type = "user", timestamp = t, toolUseResult = new { backgroundTaskId = id }, message = new { role = "user", content = new[] { new { type = "tool_result", tool_use_id = "bash-" + id } } } });
+            Add(to, shop + ".jsonl", timestamp => new { type = "queue-operation", operation = "enqueue", timestamp, content = $"<task-notification>\n<task-id>{id}</task-id>\n<status>completed</status>\n</task-notification>" });
+        }
+
         Prompt(12, site + ".jsonl", "website");
         Todo(13, site + ".jsonl", "Find the broken link", "Fix it");
         Todo(30, site + ".jsonl", 1, "Find the broken link", "Fix it");

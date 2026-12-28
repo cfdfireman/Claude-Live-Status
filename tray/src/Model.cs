@@ -13,6 +13,8 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public IReadOnlyList<Sub> Subs { get; init; } = [];
     public int Done { get; init; }
     public int Total { get; init; }
+    /// <summary>Commands that go on in the background, also while it rests.</summary>
+    public int Background { get; init; }
     public string Folder { get; init; } = "";
     /// <summary>Which session it is, so that several keep their order.</summary>
     public string Id { get; init; } = "";
@@ -37,7 +39,8 @@ public static class Cards
     public static readonly TimeSpan Slow = TimeSpan.FromSeconds(20);
     static readonly TimeSpan Unsettled = TimeSpan.FromMinutes(30);
 
-    const int MostSubs = 18;
+    /// <summary>As many lines as there is room for on the screen.</summary>
+    public static int MostSubs { get; set; } = 18;
 
     public static State StateOf(Told told, DateTimeOffset now)
     {
@@ -72,11 +75,13 @@ public static class Cards
         };
         var source = active.Count > 1 ? $"{active.Count} sessions" : shown.Source;
         if (state >= State.Working && active.Count == 1 && shown.Total > 0) word += $" · {shown.Done} of {shown.Total}";
-        // With several at work each has its folder's name above its steps. One that has just ended shows what it did.
-        List<List<Sub>> subs = active.Count == 0 && state == State.Idle && now - shown.LastAt < Quiet
+        var listed = all.Where(x => x.state >= State.Working || x.told.Background > 0).ToList();
+        if (state < State.Working && all.Sum(x => x.told.Background) is > 0 and var beside) word += $" · {beside} in background";
+        // With several at work each has its name above its steps. One that has just ended shows what it did.
+        List<List<Sub>> subs = listed.Count == 0 && state == State.Idle && now - shown.LastAt < Quiet
             ? [shown.Subs.Select(s => s.Mark == Mark.Now ? s with { Mark = Mark.Open } : s).ToList()]
-            : active.Count < 2 ? active.Select(x => x.told.Subs.ToList()).ToList()
-            : active.OrderByDescending(x => x.state is State.Waiting or State.Maybe ? x.state : State.Working)
+            : listed.Count < 2 ? listed.Select(x => x.told.Subs.ToList()).ToList()
+            : listed.OrderByDescending(x => x.state is State.Waiting or State.Maybe or State.Idle ? x.state : State.Working)
                 .ThenBy(x => x.told.Folder, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.told.Id, StringComparer.Ordinal)
                 .Where(x => x.told.Subs.Count > 0)
                 .Select(x => x.told.Subs.Prepend(new(Mark.Note, $"{x.told.Folder}{(x.told.Total > 0 ? $" · {x.told.Done} of {x.told.Total}" : "")}")).ToList()).ToList();
@@ -117,6 +122,10 @@ public static class Cards
             return $"{Capital(claude.Groups[1].Value)} {claude.Groups[2].Value}{(claude.Groups[3].Success ? "." + claude.Groups[3].Value : "")}";
         return bare.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase) ? string.Join(' ', bare.Split('-').Select(Capital)) : bare;
     }
+
+    /// <summary>How long something took.</summary>
+    public static string Span(TimeSpan? t) => t is not { } s ? "" : s.TotalMinutes < 1 ? $"{Math.Max(0, (int)s.TotalSeconds)}s"
+        : s.TotalHours < 1 ? $"{s.Minutes}m {s.Seconds}s" : $"{(int)s.TotalHours}h {s.Minutes}m";
 
     public static string Ago(DateTimeOffset? at, DateTimeOffset now)
     {

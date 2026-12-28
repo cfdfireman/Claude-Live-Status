@@ -14,8 +14,9 @@ work: Claude Code, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Cline, Roo C
 
 With several at once the most urgent one shows: needs you, may need you, error, then working. Click the icon for each tool's state,
 model and last activity. For Claude Code its steps show as well, with its agents and their own steps beneath. Where Claude or an
-agent keeps no list of steps, you see what it is doing right now, such as "Edit Cart.cs". What a turn did stays in sight for ten
-minutes after it ended.
+agent keeps no list of steps, you see what it is doing right now, such as "Edit Cart.cs". Beneath stand the commands
+it runs in the background and all agents that have finished in this session, each with the time it took, much as in Claude's own
+agent map. What a turn did stays in sight for ten minutes after it ended, background commands for as long as they run.
 
 Right-click it for:
 
@@ -90,7 +91,7 @@ dotnet run --project tray/tests
 ## What it reads
 
 Only files on this computer, only for reading, and nothing of it is sent anywhere; the only thing it asks the net for is a newer version of
-itself. What was said is not kept. Kept are the model, the time and whether the turn is over, the names of steps, agents and project
+itself. What was said is not kept. Kept are the model, the time and whether the turn is over, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
 

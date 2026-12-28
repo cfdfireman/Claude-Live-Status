@@ -7,6 +7,8 @@ public enum Mark { Open, Now, Done, Note }
 /// <summary>A line beneath a tool: one of its steps, or an agent at work.</summary>
 public sealed record Sub(Mark Mark, string Text, int Depth = 0)
 {
+    /// <summary>What stands at the right: how long it took, or has taken so far.</summary>
+    public string Time { get; init; } = "";
     public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", _ => "" };
 }
 
