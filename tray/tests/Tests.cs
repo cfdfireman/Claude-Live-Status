@@ -1522,6 +1522,10 @@ Test("data flow: which ways are in use, and the newest in words", () =>
     Same("Internet → Emberjar: zod docs|1 min ago", Words(L(Flow.Net, true, "zod docs", 60), L(Flow.Net, false, "zod docs", 60)), "the answer rather than the question");
     Same("this PC → Internet: Claude, web page|now", Words(L(Flow.Web, false, "Claude, web page", 2)));
     Same("this PC → Emberjar: live status|now", Words(L(Flow.Pc, false, "live status", 2)));
+    var talk = L(Flow.Web, false, "Claude, AI model", 0);
+    Same("Internet → Emberjar: react docs|now", Words(talk, L(Flow.Net, true, "react docs", 3), L(Flow.Pc, false, "live status", 0)), "the talk with the model does not hide the hub's work");
+    Same(true, Words(talk, L(Flow.Pc, true, "react docs", 12)).StartsWith("Emberjar → this PC: react docs|"));
+    Same("this PC → Internet: Claude, AI model|now", Words(talk, L(Flow.Net, true, "react docs", 20)), "but only for some seconds");
     var f = new Flow([L(Flow.Net, true, "x", 4), L(Flow.Pc, true, "x", 6)], true);
     Same((true, false, false), (f.IsOn(Flow.Net, true, NOW), f.IsOn(Flow.Net, false, NOW), f.IsOn(Flow.Pc, true, NOW)));
 

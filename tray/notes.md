@@ -6,6 +6,10 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.11.1:
+
+- **Data on its way:** the words beneath the picture now name docs and web pages first. Until now the constant talk of a tool with its AI model hid what your Emberjar hub was doing.
+
 New in 0.11.0:
 
 - **Time left, always:** each tool at work now shows about how long it may still need. With a list of steps it goes by how long your steps took, from the first finished step on. Without one it is a rough guess from how long your earlier turns took, and it says so.
