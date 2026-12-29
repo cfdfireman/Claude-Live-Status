@@ -281,6 +281,96 @@ Test("Claude: an agent shows its trade, what it does, how long it may need and h
         Same(true, filled is > 75 and < 90, $"{filled} wide");
     }
 });
+Test("docs for each prompt: its entry comes and goes, and all else in a tool's file stays", () =>
+{
+    var home = Path.Combine(temp, "docshook"); Directory.CreateDirectory(home);
+    DocsHook.Place In(string name, string on, bool isThere = true) => new(name, Path.Combine(home, name + ".json"), on, 10, () => isThere);
+    DocsHook.Place[] places = [In("a", "UserPromptSubmit"), In("b", "BeforeAgent"), In("c", "UserPromptSubmit", false)];
+    const string program = @"C:\Apps\LiveStatusTray.exe";
+    File.WriteAllText(places[0].Path, """{"env":{"K":"é"},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"mine"}]}],"Stop":[]}}""");
+    Same(0, DocsHook.On(places).Length);
+    DocsHook.Set(places, true, program);
+    Same("a b", string.Join(" ", DocsHook.On(places)));
+    Same(false, File.Exists(places[2].Path));
+    string Text(int i) => string.Concat(File.ReadAllText(places[i].Path).Where(c => !char.IsWhiteSpace(c)));
+    Same("""{"env":{"K":"é"},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"mine"}]},{"hooks":[{"type":"command","command":"C:/Apps/LiveStatusTray.exe--emberjar-docs","timeout":10}]}],"Stop":[]}}""", Text(0));
+    var before = File.GetLastWriteTimeUtc(places[0].Path);
+    DocsHook.Set(places, true, program);
+    Same(before, File.GetLastWriteTimeUtc(places[0].Path), "nothing to change");
+    // Another program takes over, and a path with a space stands in quotes. One in a group with others leaves these alone.
+    DocsHook.Follow(places, @"C:\My Apps\emberjar-node.exe");
+    Same(true, Text(1).Contains("\\\"C:/MyApps/emberjar-node.exe\\\"--emberjar-docs") && !Text(1).Contains("LiveStatusTray"), Text(1));
+    foreach (var (form, want) in new[] { (DocsHook.Form.PowerShell, "\"command\":\"&\\\"C:/MyApps/x.exe\\\"--emberjar-docs\""), (DocsHook.Form.Direct, "\"command\":\"C:/MyApps/x.exe\",\"args\":[\"--emberjar-docs\"]") })
+    {
+        DocsHook.Set([places[1] with { Form = form }], true, @"C:\My Apps\x.exe");
+        Same((true, 1), (Text(1).Contains(want), DocsHook.On([places[1]]).Length), Text(1));
+    }
+    File.WriteAllText(places[1].Path, """{"hooks":{"BeforeAgent":[{"hooks":[{"command":"x emberjar-node --emberjar-docs"},{"command":"mine"}]},7]}}""");
+    DocsHook.Set(places, false, program);
+    Same("""{"hooks":{"BeforeAgent":[{"hooks":[{"command":"mine"}]},7]}}""", Text(1));
+    Same("""{"env":{"K":"é"},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"mine"}]}],"Stop":[]}}""", Text(0));
+    Same(true, File.ReadAllText(places[0].Path + ".before-live-status").StartsWith("{\"env\""));
+    // Alone in the file it leaves nothing behind.
+    File.Delete(places[1].Path); DocsHook.Set([places[1]], true, program); DocsHook.Set([places[1]], false, program);
+    Same("{}", Text(1));
+    // What it does not understand is not touched, and the others are changed all the same.
+    foreach (var bad in new[] { "// no", "[]", """{"hooks":7}""", """{"hooks":{"UserPromptSubmit":7}}""", """{"hooks":{},"hooks":{}}""" })
+    {
+        File.WriteAllText(places[0].Path, bad);
+        var said = "";
+        try { DocsHook.Set(places, true, program); } catch (IOException e) { said = e.Message; }
+        Same((true, bad, "b"), (said.StartsWith("a: ") && said.Contains("nothing was changed"), File.ReadAllText(places[0].Path), string.Join(" ", DocsHook.On(places))), bad);
+        DocsHook.Follow(places, program);
+        DocsHook.Set([places[1]], false, program);
+    }
+    Same("Claude Code,Codex,Gemini CLI", string.Join(",", DocsHook.Places().Select(p => p.Name)));
+    _ = DocsHook.Places().Select(p => p.IsThere()).ToList();
+});
+Test("docs for each prompt: what a project uses is read from its own files", () =>
+{
+    var root = Path.Combine(temp, "deps"); var inner = Path.Combine(root, "web", "src");
+    Directory.CreateDirectory(inner); Directory.CreateDirectory(Path.Combine(root, ".git"));
+    File.WriteAllText(Path.Combine(root, "web", "package.json"), """{"dependencies":{"react":"^19.1.0","own":"workspace:*","fork":"me/fork","@a/b":"latest"},"devDependencies":{"zod":"~4"},"peerDependencies":[],}""");
+    File.WriteAllText(Path.Combine(root, "package.json"), """{"dependencies":{"react":"18.0.0"}}""");
+    File.WriteAllText(Path.Combine(root, "requirements-dev.txt"), "# all\n-r x.txt\nhttpx[http2]>=0.27.1 # web\nmine @ file:///x\nhttps://x/y.whl\nPyYAML ; python_version < \"3.9\"\n");
+    File.WriteAllText(Path.Combine(root, "pyproject.toml"), "[project]\nname = \"x\"\ndependencies = [\n  \"fastapi>=0.115\",\n  \"rich\"\n]\n[project.optional-dependencies]\ndev = [\"pytest==8.1\"]\n[tool.poetry.dependencies]\npython = \"^3\"\nDjango = \"^5.1\"\nlocal = { path = \"../x\" }\n[tool.other]\ny = \"z\"\n");
+    Same("react 19.1.0 npm|@a/b  npm|zod 4 npm|httpx 0.27.1 pypi|PyYAML  pypi|fastapi 0.115 pypi|rich  pypi|pytest 8.1 pypi|Django 5.1 pypi", string.Join("|", DocsHook.DepsOf(inner).Select(d => $"{d.Name} {d.Version} {d.Kind}")));
+    foreach (var no in new[] { "", "web", @"\\server\share", Path.Combine(temp, "gone", "far") }) Same(0, DocsHook.DepsOf(no).Count(d => d.Name == "react"));
+    File.WriteAllText(Path.Combine(root, "web", "package.json"), "{ not json");
+    Same("18.0.0", DocsHook.DepsOf(inner).First(d => d.Name == "react").Version);
+});
+Test("docs for each prompt: the hub is asked, and whatever goes wrong the prompt goes on", () =>
+{
+    var root = Path.Combine(temp, "asks"); Directory.CreateDirectory(Path.Combine(root, ".git"));
+    File.WriteAllText(Path.Combine(root, "package.json"), """{"dependencies":{"next":"15.1.0","secret-thing":"1","chart.js":"4"}}""");
+    var paired = new Settings { HubUrl = "http://hub:1", HubToken = "ej_k" };
+    string Run(object input, Func<HttpRequestMessage, HttpResponseMessage>? answer = null, Settings? settings = null, string? raw = null)
+    {
+        using var to = new MemoryStream();
+        DocsHook.Run(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(raw ?? JsonSerializer.Serialize(input))), to, settings ?? paired, new Stub(answer ?? (_ => throw new InvalidOperationException("not to be asked")))).GetAwaiter().GetResult();
+        return System.Text.Encoding.UTF8.GetString(to.ToArray());
+    }
+    object Prompt(string prompt, string on = "UserPromptSubmit") => new { hook_event_name = on, prompt, cwd = root };
+    HttpResponseMessage Json(string text) => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(text) };
+    var (asked, key) = ("", "");
+    HttpResponseMessage Hub1(HttpRequestMessage q) { (asked, key) = (q.RequestUri + " " + q.Content!.ReadAsStringAsync().Result, q.Headers.Authorization!.ToString()); return Json("""{"text":"use “x”"}"""); }
+    var said = Run(Prompt("draw with chartjs in Next.js"), Hub1);
+    using (var doc = JsonDocument.Parse(said)) Same(("UserPromptSubmit", "use “x”"), (doc.RootElement.Get("hookSpecificOutput")!.Value.Text("hookEventName"), doc.RootElement.Get("hookSpecificOutput")!.Value.Text("additionalContext")));
+    Same(("""http://hub:1/api/lookup {"prompt":"draw with chartjs in Next.js","deps":[{"name":"next","kind":"npm","version":"15.1.0"},{"name":"chart.js","kind":"npm","version":"4"}]}""", "Bearer ej_k"), (asked, key));
+    Same(true, Run(Prompt("next", "BeforeAgent"), Hub1).Contains("BeforeAgent"));
+    Run(Prompt(new string('x', 9000)), Hub1); Same(true, asked.Length < 8200);
+    // Not asked at all.
+    foreach (var no in new[] { "", "  ", "/clear", "<task-notification>x" }) Same("{}", Run(Prompt(no)));
+    Same("{}", Run(Prompt("next", "Stop")));
+    Same("{}", Run(Prompt("next"), settings: new()));
+    Same("{}", Run("", raw: "no json")); Same("{}", Run("", raw: "[]"));
+    // Asked in vain.
+    Same("{}", Run(Prompt("next"), _ => Json("""{"text":""}""")));
+    Same("{}", Run(Prompt("next"), _ => Json("<html>")));
+    Same("{}", Run(Prompt("next"), _ => new(System.Net.HttpStatusCode.Unauthorized)));
+    Same("{}", Run(Prompt("next"), _ => throw new HttpRequestException("gone")));
+    Same("{}", Run(Prompt("next"), _ => throw new TaskCanceledException()));
+});
 Test("the trades, progress lines and guesses of agents are those of the panel", () =>
 {
     Same("suche plan technik test grafik code allround", string.Join(" ", new[] { ("Explore", "x"), ("Plan", "x"), ("statusline-setup", "x"), ("a", "Review the change"), ("a", "Draw a logo"), ("a", "Fix it"), ("a", "Hm") }.Select(x => Trades.Of(x.Item1, x.Item2, []))));
@@ -1201,6 +1291,23 @@ Test("the settings window on a small screen: it scrolls down to its last button"
     Same(false, Shows()); window.ScrollControlIntoView(close); Same(true, Shows(), "Close can be reached");
     window.Close();
 }));
+Test("the settings window switches docs for each prompt, where there is a hub for them", () => Picture.OnScreen(() =>
+{
+    var file = Path.Combine(temp, "window-hooks.json");
+    DocsHook.Place[] places = [new("a", file, "UserPromptSubmit", 10, () => true)];
+    SettingsWindow Open(Settings s) { var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "tray 1"), places) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return w; }
+    using (var window = Open(new())) Same((false, false), (window.Docs.Enabled, window.Docs.Checked), "no hub");
+    using (var window = Open(new() { HubUrl = "http://hub:1", HubToken = "t" }))
+    {
+        Same((true, false), (window.Docs.Enabled, window.Docs.Checked));
+        window.Docs.Checked = true; Same(1, DocsHook.On(places).Length);
+    }
+    using (var window = Open(new()))
+    {
+        Same((true, true), (window.Docs.Enabled, window.Docs.Checked), "it can be switched off without a hub");
+        window.Docs.Checked = false; Same(0, DocsHook.On(places).Length);
+    }
+}));
 Test("the settings window finds the hub", () => Picture.OnScreen(() =>
 {
     var lan = new Lan();
@@ -1327,6 +1434,12 @@ Test("on Linux the program is found by /proc", () =>
 Directory.Delete(temp, true);
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+/// <summary>In place of a server: what it answers to each question.</summary>
+sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken stop) => Task.FromResult(answer(q));
+}
 
 /// <summary>In place of the net: keeps what was asked and answers as told.</summary>
 sealed class FakeWeb : HttpMessageHandler

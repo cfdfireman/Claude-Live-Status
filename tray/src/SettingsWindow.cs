@@ -8,7 +8,10 @@ public sealed class SettingsWindow : Form
     /// <summary>Light, dark or as Windows is.</summary>
     public ComboBox Colors { get; }
 
-    public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed, Hub hub)
+    /// <summary>Docs for each prompt, by the hub.</summary>
+    public CheckBox Docs { get; }
+
+    public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed, Hub hub, IReadOnlyList<DocsHook.Place>? places = null)
     {
         (_settings, _changed) = (settings, changed);
         Text = "Live status settings";
@@ -47,7 +50,11 @@ public sealed class SettingsWindow : Form
         Grid(all, [cursor]);
 
         Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, and the\nnames of sessions, projects and steps.");
+        places ??= DocsHook.Places();
+        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => DocsHook.Set(places, on, Environment.ProcessPath!));
         AddHub(all, hub);
+        Grid(all, [Docs]);
+        all.Controls.Add(new Label { Text = "Name a library your project uses, and docs that fit go along with the prompt. For Claude Code,\nCodex (type /hooks there once to allow it) and Gemini CLI. The prompt goes to your hub for this\nsearch only and is not kept. Switch it off before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
 
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on),
@@ -138,6 +145,8 @@ public sealed class SettingsWindow : Form
             word.Text = isPaired ? hub.Word : "";
             open.Text = isPaired ? "Open the hub in your browser" : "What it is and how to set it up";
             find.Visible = !isPaired;
+            // Without a hub there is nothing to look in, but it can always be switched off.
+            Docs.Enabled = isPaired || Docs.Checked;
             look.Enabled = isPaired;
         }
         act.Click += async (_, _) =>

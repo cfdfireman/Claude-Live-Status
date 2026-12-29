@@ -10,6 +10,11 @@ static class Program
             CursorHooks.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), CursorHooks.DefaultNotes(), DateTimeOffset.UtcNow);
             return;
         }
+        if (args is [DocsHook.Argument])
+        {
+            DocsHook.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), Settings.Load()).GetAwaiter().GetResult();
+            return;
+        }
         // The hub's installer pairs this computer before it starts the app: 0 is paired.
         if (args is [Hub.Argument, var hub, var code])
         {
@@ -20,6 +25,7 @@ static class Program
         }
         var only = new Mutex(true, @"Local\LiveStatusTray" + (Settings.IsOwn ? "" : "-trial"), out var isFirst);
         if (!isFirst) return;
+        if (Settings.IsOwn) DocsHook.Follow(DocsHook.Places(), Environment.ProcessPath!);
         ApplicationConfiguration.Initialize();
         Look.Use(Settings.Load().Theme);
         var tray = new Tray(args is [Updater.Argument]);

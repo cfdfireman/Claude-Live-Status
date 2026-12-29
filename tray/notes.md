@@ -6,11 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-New in 0.7.0:
+New in 0.8.0:
 
-- **All your computers in one place:** connects to [Emberjar](https://github.com/cfdfireman/emberjar), a companion you run on a server of your own, such as a Proxmox LXC container. Nothing is sent until you connect it in the settings.
-- **Finds the hub on your network** when you press "Find it on my network", and finds it again by itself if its address changes (needs Emberjar 0.1.1 or later).
-- **Light, dark or the same as Windows**, for the window, the menu, the settings and the island.
-- **The settings scroll** on small or much enlarged screens.
+- **Agents as in the plugin's panel:** trade, model, what each is doing, its task and a bar.
+- **About how long is left** and how many steps are pending, for agents and lists of steps. A guess, marked with "≈".
+- **Resizable:** drag the edges of the open list. A double-click on an edge gives it its usual size back.
+- **Pin it to the taskbar:** drag the island onto it, or choose it in the icon's menu or the settings.
+- **Docs for each prompt**, off at first: with an Emberjar hub, docs of the library you name go along with your prompt by themselves. For Claude Code, Codex and Gemini CLI. Needs the Emberjar version after 0.1.1.
 
 The app is not code-signed, so Windows may warn when `LiveStatusTray.exe` is downloaded and opened by hand.

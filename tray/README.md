@@ -17,9 +17,13 @@ model and last activity. For Claude Code its steps show as well, with its agents
 agent keeps no list of steps, you see what it is doing right now, such as "Edit Cart.cs". Beneath stand the commands
 it runs in the background.
 
+An agent shows as in the plugin's panel: its trade and model, what it is doing, its task, the time so far and a bar. About how long is
+left, and how many steps are pending, stands beside it as soon as there is something to go by: the steps it has done, the progress
+it tells itself, or how long agents of its kind took before. It is a guess, marked with "≈".
+
 Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state. What is
 done is out of the way: "15 finished agents" or "3 steps done" is one line, and a click on it opens the list with the time each took.
-A list longer than the screen scrolls with the mouse wheel. The island closes by the arrow at its top or by a click on a tool's row.
+A list longer than the screen scrolls with the mouse wheel. Drag its edges to make it larger or smaller; a double-click on an edge gives it its usual size back. The island closes by the arrow at its top or by a click on a tool's row.
 
 Each tool has a little figure that acts out its state: at the laptop, asking, glad, in trouble or asleep. Claude's is the one of the
 panel. They can be switched off in the settings, and stand still where Windows is set to show no animations. How often a second they, the
@@ -28,7 +32,8 @@ icon and the island move is set there too, from 1 to 5 (2 at first): less often 
 Right-click it for:
 
 - **Floating island:** a small pill above all other windows with the tool at work and its step. Click it for the full list, drag
-  it anywhere. It never takes the keyboard from the window you work in.
+  it anywhere, or onto the taskbar to pin it there (also in the menu and in the settings). It never takes the keyboard from the
+  window you work in.
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
   Cursor), whether the island hides while nothing is working, light or dark colors or the same as Windows, and automatic updates.
   Files of a tool that is off are not read.
@@ -103,8 +108,16 @@ the AI tools of all your computers on one page, and shared docs for them. To add
 "Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
 From then on "Open Emberjar hub" in the icon's menu brings you to it.
 
-Sent are the states, models, programs and the names of projects, sessions, steps and agents, never what was said and no paths.
+Sent are the states, models, programs and the names of projects, sessions, steps and agents, never what was said and no paths, unless you switch on docs for each prompt (below).
 "Disconnect" ends it.
+
+**Docs for each prompt**, off at first: name a library your project uses in a prompt, and the passages of its docs that fit go along
+with it, without the AI having to ask. "Look up docs for each prompt" in the settings adds one entry to the hooks of Claude Code
+(`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`; type `/hooks` there once to allow it) and Gemini CLI (`~/.gemini/settings.json`), where they
+are set up. All else in these files stays, and the file as it was is kept beside it. With it on, **each prompt is sent to your hub**, up
+to 8,000 characters, with the names of the packages in it that `package.json`, `requirements.txt` or `pyproject.toml` list. The hub uses it
+for that one search and keeps nothing of it. If the hub can't be reached, the prompt goes on without docs after two seconds. Cursor and
+Copilot have no way to add something to a prompt. Switch it off before you remove the app.
 
 If your router gives the hub another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
 looks only among the 254 addresses around the old one, only while this computer is in that same network, and the hub has to prove that
@@ -114,7 +127,7 @@ address, is not looked for.
 ## What it reads
 
 Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a hub of your own (above); else the only thing it asks the
-net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". What was said is not kept. Kept are the model, the time and whether the turn is over, the names of steps, agents, sessions and project
+net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". What was said is not kept; of an agent's words only the line is read in which it tells its progress. Kept are the model, the time and whether the turn is over, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
 
