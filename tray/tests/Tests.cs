@@ -281,6 +281,170 @@ Test("Claude: an agent shows its trade, what it does, how long it may need and h
         Same(true, filled is > 75 and < 90, $"{filled} wide");
     }
 });
+// --- what the panel shows besides the steps ------------------------------------
+
+Test("limits: a row for each, whether they last, and how old they are", () =>
+{
+    string Rows(DateTimeOffset? at, params Limit[] all) => string.Join("|", Limits.Rows(all, at, NOW).Select(s => $"{s.Text},{s.Gauge},{s.Time},{s.About}"));
+    Limit Five(double used, double left) => new("5 hours", used, NOW.AddHours(left), TimeSpan.FromHours(5));
+    Limit Week(double used, double left) => new("Week", used, NOW.AddHours(left), TimeSpan.FromDays(7));
+    Same("", Rows(NOW));
+    var two = Rows(NOW, Five(71, 43 / 60.0), Week(99.7, 50));
+    Same(true, two.StartsWith("5 hours,71,71 %,resets in 43 min|Week,99,99 %,resets in 2 d 2 h|Week: full in ≈ "), two);
+    // 80 % in two and a half hours: the last fifth lasts 37 minutes more.
+    Same("5 hours: full in ≈ 38 min at this pace", Limits.Forecast([Five(80, 2.5)], NOW));
+    Same("Lasts until the reset at this pace", Limits.Forecast([Five(38, 2.5), Week(0, 80)], NOW));
+    Same("5 hours: lasts until the reset at this pace", Limits.Forecast([Five(38, 2.5), new("Other", 9, null)], NOW));
+    // Only just begun, used up, or over: nothing to say.
+    foreach (var l in new[] { Five(3, 4.9), Five(100, 2), Five(50, -1), new Limit("x", 5, null) }) Same("", Limits.Forecast([l], NOW));
+    Same("5 hours,0,0 %,reset", Rows(NOW, Five(88, -1)));
+    Same("x,100,100 %,", Rows(NOW, new Limit("x", 100, null)));
+    Same("5 hours,38,38 %,resets in 2 h 30 min|Limits as of 2 h ago,,,", Rows(NOW.AddHours(-2), Five(38, 2.5)));
+});
+Test("limits: Claude's are read from the store of the plugin, Codex's from its log", () =>
+{
+    var home = Path.Combine(temp, "store");
+    Same(0, Limits.OfClaude(home).Limits.Count);
+    Write("store/plugins/store/live-status_other.json", new { durations = new { } });
+    Write("store/plugins/store/live-status_x.json", new { limits = new { at = NOW.ToUnixTimeMilliseconds(), list = new object[] {
+        new { kind = "five_hour", percentUsed = 71.4, resetsAt = NOW.AddHours(1).ToString("O") }, new { kind = "seven_day_opus", percentUsed = 3 }, new { kind = "seven_day", percentUsed = 9 }, new { kind = "extra_use", percentUsed = 1 }, new { kind = "torn" } } } });
+    File.WriteAllText(Path.Combine(home, "plugins/store/live-status_torn.json"), "{");
+    var (all, at) = Limits.OfClaude(home);
+    Same("5 hours 71.4|Week, Opus 3|Week 9|extra use 1", string.Join("|", all.Select(l => FormattableString.Invariant($"{l.Name} {l.Used}"))));
+    Same((NOW, NOW.AddHours(1), TimeSpan.FromHours(5), TimeSpan.FromDays(7), (TimeSpan?)null), (at, all[0].Resets, all[0].Window, all[1].Window, all[3].Window));
+    // They stand above the sessions, also where there is none.
+    Directory.CreateDirectory(Path.Combine(home, "projects"));
+    Same("5 hours", new ClaudeSource(home).Look(NOW).All[0].Text);
+
+    object Count(object? limits) => Ev(2, "event_msg", new { type = "token_count", info = new { total_token_usage = new { input_tokens = 15000, cached_input_tokens = 12000, output_tokens = 400 } }, rate_limits = limits });
+    var r = Read(new CodexReader(), Count(new { primary = new { used_percent = 12.5, window_minutes = 300, resets_at = NOW.AddHours(2).ToUnixTimeSeconds() }, secondary = new { used_percent = 40, window_minutes = 10080, resets_in_seconds = 3600 } }), Count(null));
+    Same(new Tokens(3000, 400, 12000), r.Used);
+    Same($"5 hours {NOW.AddHours(2):t}|Week {NOW.AddMinutes(58):t}", string.Join("|", r.Limits.Select(l => $"{l.Name} {l.Resets:t}")));
+    Same("Limit|30 days", string.Join("|", Read(new CodexReader(), Count(new { primary = new { used_percent = 1 }, secondary = new { used_percent = 1, window_minutes = 43200 } })).Limits.Select(l => l.Name)));
+    Same("Second limit", Read(new CodexReader(), Count(new { primary = (object?)null, secondary = new { used_percent = 1 } })).Limits.Single().Name);
+    Same(0, Read(new CodexReader(), Count(new { primary = 7, secondary = new { } })).Limits.Count);
+    Write("codexl/sessions/2026/12/28/rollout-a.jsonl", CodexMeta("A", "codex-tui", "cli"), Count(new { primary = new { used_percent = 90, window_minutes = 300 } }), Ev(1, "event_msg", new { type = "task_complete" }));
+    var card = new CodexSource(Path.Combine(temp, "codexl")).Look(NOW);
+    Same(("5 hours", 90, "Terminal · 3k in, 400 out"), (card.All[0].Text, card.All[0].Gauge, card.Source));
+    // The hub gets the row as words, and it is read out.
+    using var doc = JsonDocument.Parse(Hub.Body([card], "t"));
+    Same("5 hours: 90 %", doc.RootElement.Items("tools").Single().Items("lines").First().Text("text"));
+    Same(true, Painter.InWords([card]).Contains("5 hours 90 %"));
+});
+Test("tokens: each answer counts once, and a log cut short has no sum", () =>
+{
+    Same("999 in, 1k out", new Tokens(999, 1000).Text);
+    Same("1M in, 12.3M out", new Tokens(999_600, 12_345_678).Text);
+    object Said(string id, int output, bool side = false) => new { type = "assistant", isSidechain = side, timestamp = Ago(2), message = new { id, role = "assistant", model = "claude-opus-5-6", content = Say("x"), usage = new { input_tokens = 100, cache_creation_input_tokens = 900, cache_read_input_tokens = 5000, output_tokens = output } } };
+    Write("used/projects/a/s.jsonl", Row("user", 3, "x"), Said("m1", 1), Said("m1", 200), Said("m2", 300));
+    Write("used/projects/a/s/subagents/agent-g.jsonl", Row("user", 3, "x", side: true), Said("m3", 500, true));
+    File.WriteAllText(Path.Combine(temp, "used/projects/a/s/subagents/agent-g.meta.json"), J(new { toolUseId = "g", description = "Look" }));
+    Same("3k in, 1k out", new ClaudeSource(Path.Combine(temp, "used")).Look(NOW).Source.Split(" · ").Last());
+
+    object Plan(int into) => new { type = "PLANNER_RESPONSE", status = "DONE", created_at = Ago(1), input_tokens = into, output_tokens = 10, cache_read_tokens = 7 };
+    Same(new Tokens(30, 20, 14), Read(new AntigravityReader(), Plan(10), Plan(20)).Used);
+    Same(null, Read(new AntigravityReader(), new { type = "USER_INPUT" }).Used);
+    object Cli(string id, int output) => new { id, type = "gemini", timestamp = Ago(1), tokens = new { input = 100, cached = 60, tool = 5, output, thoughts = 3 } };
+    var cli = Read(new GeminiCliReader(), Cli("a", 1), Cli("a", 10), Cli("b", 20));
+    Same(new Tokens(90, 36, 120), cli.Used);
+    cli.Cut();
+    Same(null, cli.Used);
+    // The end of a log that is too long to read: only its end is known.
+    var path = Write("cut.jsonl", [.. Enumerable.Range(0, 60_000).Select(i => Plan(1))]);
+    var tail = new LogTail(path, () => new AntigravityReader(), 1024 * 1024);
+    tail.Look();
+    Same(((Tokens?)null, true), (((AntigravityReader)tail.Reader).Used, tail.Reader.LastAt is not null));
+
+    string[] Asked(string into, string outOf) => ["m", $"{NOW.ToUnixTimeSeconds()}", "", "", "user", into, outOf, "5"];
+    Same(new Tokens(7, 9, 5), HermesSource.ToldIn(Asked("7", "9"), true, "s")!.Tokens);
+    Same(null, HermesSource.ToldIn(Asked("", ""), true, "s")!.Tokens);
+    Same(true, HermesSource.QuestionOf(["input_tokens"]).Contains("s.input_tokens, NULL, NULL"));
+});
+Test("suggestions: what agents propose is listed, whole, and a click copies it", () =>
+{
+    Same("Add a test|Tidy up", string.Join("|", Trades.Tips("SUGGESTION: Add a test\n**Verbesserungsvorschlag 1:** Tidy  up\nNo SUGGESTION: here\nSUGGESTION:  ")));
+    Same(400, Trades.Tips("- SUGGESTION: " + new string('a', 900)).Single().Length);
+    void Agent(string id, params object[] rows)
+    {
+        Write($"tips/projects/a/s/subagents/agent-{id}.jsonl", rows);
+        File.WriteAllText(Path.Combine(temp, $"tips/projects/a/s/subagents/agent-{id}.meta.json"), J(new { toolUseId = id, description = "Look " + id, agentType = "Explore" }));
+    }
+    var whole = "Write a test for the cart that covers an empty list, and one for a list with a single thing in it.";
+    Write("tips/projects/a/s.jsonl", Row("user", 9, "SUGGESTION: not from an agent"), Row("assistant", 3, Say("SUGGESTION: nor this"), "end_turn"));
+    Agent("g1", Row("user", 8, "x", side: true), Row("assistant", 5, Say("Done.\nSUGGESTION: " + whole), "end_turn", side: true));
+    Agent("g2", Row("user", 7, "x", side: true), Row("assistant", 4, new[] { new { type = "tool_use", id = "h", name = "SubagentHandback", input = new { message = $"SUGGESTION: {whole}\nSUGGESTION: Second" } } }, side: true));
+    var card = new ClaudeSource(Path.Combine(temp, "tips")).Look(NOW);
+    var rows = card.All.SkipWhile(s => !s.Text.StartsWith("Suggestions")).ToList();
+    Same(("Suggestions · 2", "Researcher · Look g1", whole), (rows[0].Text, rows[1].Text, string.Join(" ", rows.Where(s => s.Copy == whole && s.Mark == Mark.Note).Select(s => s.Text))));
+    Same(true, rows[1..].All(s => s.In == rows[0].Key && s.Copy != "" && s.Text.Length <= 60));
+    // They stay on this computer.
+    Same(false, Hub.Body([card], "t").Contains("Write a test") || Hub.Body([card], "t").Contains("Suggestions"));
+    var (copied, before) = ("", Painter.Copy);
+    try
+    {
+        Painter.Copy = s => { copied = s; return true; };
+        Painter.Toggle(rows[0].Key);
+        var shown = Painter.Shown([card]);
+        var hit = Enumerable.Range(0, 900).Select(y => Painter.At(shown, y, 96).Key).First(k => k.StartsWith("copy:"));
+        Painter.Toggle(hit);
+        Same(whole, copied);
+        using var image = new Bitmap(400, 600);
+        using (var g = Graphics.FromImage(image)) Painter.Draw(g, shown, Look.Dark, 400, 0, 96);
+        Painter.Toggle(rows[0].Key);
+        Same(false, Painter.Shown([card]).Any(c => c.Subs.Any(s => s.Copy != "")), "closed");
+    }
+    finally { Painter.Copy = before; }
+    // Still there while nothing goes on, but not for days.
+    Same(true, new ClaudeSource(Path.Combine(temp, "tips")).Look(NOW.AddHours(2)).All.Any(s => s.Text.StartsWith("Suggestions")));
+});
+Test("the road map of a project: how far, how long, and what waits for approval", () =>
+{
+    var text = J(new { phases = new object[] {
+        new { name = "Plan", state = "done", hours = new[] { 1, 2 } },
+        new { name = "Build", state = "running", hours = new[] { 4, 8 }, steps = new object[] { new { name = "Server", done = true }, new { name = "Page", done = false } } },
+        new { name = "Look", state = "review", hours = new[] { 1, 1 } },
+        new { name = "Ship", state = "open", hours = new[] { 1, 2 } } } });
+    var rows = Way.Rows(text);
+    // 1, a half and nothing twice, of four.
+    Same("NowLook waits for your approval|NoteRoad map · 38 %|DonePlan|NowBuild|DoneServer|OpenPage|NowLook · to approve|OpenShip", string.Join("|", rows.Select(s => $"{s.Mark}{s.Text}")));
+    Same(("Look is approved. Go on with: Ship.", "≈ 3–6 h left", "4–8 h", "", ""), (rows[0].Copy, rows[1].Time, rows[3].Time, rows[2].Time, rows[6].Time));
+    Same("Road map · 100 %|A", string.Join("|", Way.Rows("""{"phasen":[{"name":"A","stand":"fertig","schritte":[{"name":"x","fertig":true}]}]}""").Select(s => s.Text)));
+    Same("A is approved.", Way.Rows("""{"phasen":[{"name":"A","stand":"abnahme"}]}""")[0].Copy);
+    Same("1.5–2 h", Way.Rows("""{"phases":[{"name":"A","hours":[1.4,2.1]}]}""")[1].Time);
+    Same(80, Way.Rows(J(new { phases = new[] { new { name = new string('a', 200) } } }))[1].Text.Length);
+    foreach (var none in new[] { "", "{", "[]", "{}", """{"phases":[]}""", """{"phases":7}""" }) Same(0, Way.Rows(none).Count, none);
+
+    var folder = Path.Combine(temp, "proj");
+    foreach (var no in new[] { "", "docs", @"\\server\share", folder }) Same(0, Way.Of(no).Count, no);
+    Directory.CreateDirectory(Path.Combine(folder, "docs"));
+    var file = Path.Combine(folder, "docs", "roadmap.json");
+    File.WriteAllText(file, text);
+    Same(8, Way.Of(folder).Count);
+    Same(true, ReferenceEquals(Way.Of(folder), Way.Of(folder)), "read once");
+    // Shown with the session, and while it rests; what waits is seen without opening anything.
+    Write("way/projects/a/s.jsonl", new { type = "user", cwd = folder, timestamp = Ago(9), message = new { role = "user", content = "x" } }, Row("assistant", 5, Say("ok"), "end_turn"));
+    var card = new ClaudeSource(Path.Combine(temp, "way")).Look(NOW);
+    Same("Look waits for your approval|Road map · 38 %", string.Join("|", Painter.Shown([card])[0].Subs.Where(s => s.Mark != Mark.Head).Select(s => s.Text)));
+    File.WriteAllText(file, new string(' ', 300_000));
+    Same(0, Way.Of(folder).Count, "too large");
+});
+Test("a tone when done or needed, and never a crash", () =>
+{
+    Same((true, true, false), (Tone.IsAsking("Claude needs you"), Tone.IsAsking("Codex stopped with an error"), Tone.IsAsking("Claude is done")));
+    var (played, before) = (new List<long>(), Tone.Player);
+    try
+    {
+        Tone.Player = s => played.Add(s.Length);
+        Tone.Play(false);
+        Tone.Play(true);
+        Same(true, played.Count == 2 && played[0] > 1000 && played[1] > 1000 && played[0] != played[1]);
+        Tone.Player = _ => throw new InvalidOperationException();
+        Tone.Play(true);
+    }
+    finally { Tone.Player = before; }
+    Same(false, new Settings().Sound);
+});
+
 Test("docs for each prompt: its entry comes and goes, and all else in a tool's file stays", () =>
 {
     var home = Path.Combine(temp, "docshook"); Directory.CreateDirectory(home);
@@ -1557,6 +1721,19 @@ static partial class Picture
             using (var full = new Bitmap(popup.Width, popup.Height)) { popup.DrawToBitmap(full, new(Point.Empty, popup.Size)); full.Save(Path.Combine(into, "tester-opened.png"), ImageFormat.Png); }
             using (var isl = new Island(new(), null)) { isl.Opened(); isl.Tell(last); using var p = isl.Picture(96); p.Save(Path.Combine(into, "tester-island.png"), ImageFormat.Png); }
             Painter.Toggle("Claude|h|agents");
+            // Limits, the road map and suggestions, closed and open.
+            var way = Way.Rows("""{"phases":[{"name":"Foundation","state":"done"},{"name":"Shop pages","state":"running","hours":[4,8],"steps":[{"name":"Cart","done":true},{"name":"Checkout"}]},{"name":"New logo","state":"review"},{"name":"Launch","hours":[2,3]}]}""");
+            Card[] more = [new Found(true, [new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Web shop", Project = "shop", Id = "w", Tokens = new(182_000, 41_000), Way = way, Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the checkout")],
+                Tips = [("Tester · Check the cart", "Write a test for the cart that covers an empty list, and one for a list with a single thing in it.")] }]) { LimitsAt = now, Limits = [new("5 hours", 71, now.AddHours(1.7), TimeSpan.FromHours(5)), new("Week", 38, now.AddHours(70), TimeSpan.FromDays(7)), new("Week, Opus", 91, now.AddHours(70), TimeSpan.FromDays(7))] }.Card("Claude", now) with { Tool = "claude" }];
+            foreach (var (name, light) in new[] { ("more", false), ("more-open", true) })
+            {
+                if (light) { Painter.Toggle("Claude|w|way"); Painter.Toggle("Claude|w|tips"); }
+                using var isl = new Island(new() { Theme = light ? "light" : "dark" }, null);
+                isl.Opened(); isl.Tell(more);
+                using var p = isl.Picture(96);
+                p.Save(Path.Combine(into, name + ".png"), ImageFormat.Png);
+            }
+            Painter.Toggle("Claude|w|way"); Painter.Toggle("Claude|w|tips");
             var sample = new Watcher([], new()) { Demo = new(now) };
             popup.Tell(sample.Look(now.AddSeconds(25)));
             popup.Fit();

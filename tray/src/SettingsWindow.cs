@@ -58,6 +58,7 @@ public sealed class SettingsWindow : Form
 
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on),
+            Box("Play a tone when done or needed", settings.Sound, on => { if (settings.Sound = on) Tone.Play(false); }),
             Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on),
             Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on),
             Box("Show the little figures", settings.Figures, on => Figures.AreOn = settings.Figures = on)]);

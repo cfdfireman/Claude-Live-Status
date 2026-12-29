@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { Agent, Call, CardId, Item, OtherId, Phase, Status, Step, Suggestion, Usage } from '../types'
+import type { Agent, Call, CardId, Item, Limit, OtherId, Phase, Status, Step, Suggestion, Usage } from '../types'
 import {
   BAND_H, REDRAW, bandSvg, labelOf,
   DOT, HEAD_H, LIMIT_COLOR, PAD, forecastOf, hasRoom, isBookkeeping, isUsing, limitRows, limitsAlt, limitsHeight, limitsSvg, modelName, nameOf, time,
@@ -164,6 +164,11 @@ async function takeTask($: EngineInterface, agentId: string | undefined, tool: s
   for (const a of await read($, agents)) if (a.steps && change(a.steps) !== a.steps) await changeSteps($, a.id, change, at)
 }
 
+// The tray app cannot ask for the limits: they are kept in the store, where it reads them.
+async function keepLimits($: EngineInterface, limits: Limit[] | undefined, at: number): Promise<void> {
+  if (limits?.length) await $.store.set('limits', { at, list: limits.map(({ kind, percentUsed, resetsAt }) => ({ kind, percentUsed, ...(resetsAt && { resetsAt }) })) })
+}
+
 async function measure($: EngineInterface): Promise<void> {
   const u = await $.session.usage()
   const model = await $.session.model()
@@ -171,6 +176,7 @@ async function measure($: EngineInterface): Promise<void> {
   const at = await $.clock.now()
   await update($, now, () => at)
   await update($, usage, () => next)
+  await keepLimits($, next.limits, at)
 }
 
 // Opens the panel by itself once a session, and once more after each reload. A session can start before its window is
@@ -346,7 +352,10 @@ export const register: Register = (on, options) => {
 
   // A limit moved a whole point.
   on('session.measure', async ($, e, next) => {
-    if (e.changed.includes('rateLimits')) await update($, usage, prev => ({ ...prev, limits: e.rateLimits }))
+    if (e.changed.includes('rateLimits')) {
+      await update($, usage, prev => ({ ...prev, limits: e.rateLimits }))
+      await keepLimits($, e.rateLimits, await $.clock.now())
+    }
     return next(e)
   })
 

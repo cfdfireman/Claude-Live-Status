@@ -1,6 +1,6 @@
 {
   "name": "live-status",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "A live side panel for Claude Code: usage limits, agents at work, steps, Gemini and Hermes Agent, and a road map, in English and German. With Clawd above the prompt. For Windows and Mac.",
   "author": { "name": "cfdfireman" },
   "license": "MIT",

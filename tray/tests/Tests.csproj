@@ -12,5 +12,6 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <Compile Include="../src/**/*.cs" Exclude="../src/Program.cs" />
+    <EmbeddedResource Include="../../sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

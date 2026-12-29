@@ -6,12 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-New in 0.8.0:
+New in 0.9.0, so that this app shows all that the plugin's panel shows:
 
-- **Agents as in the plugin's panel:** trade, model, what each is doing, its task and a bar.
-- **About how long is left** and how many steps are pending, for agents and lists of steps. A guess, marked with "≈".
-- **Resizable:** drag the edges of the open list. A double-click on an edge gives it its usual size back.
-- **Pin it to the taskbar:** drag the island onto it, or choose it in the icon's menu or the settings.
-- **Docs for each prompt**, off at first: with an Emberjar hub, docs of the library you name go along with your prompt by themselves. For Claude Code, Codex and Gemini CLI. Needs the Emberjar version after 0.1.1.
+- **Usage limits** of Claude and Codex, with bars and whether they last. Claude's need the plugin 1.15.0 or later.
+- **Tokens** used by each session, for Claude, Codex, Gemini and Hermes.
+- **Suggestions** of Claude's agents: a click copies one.
+- **Road map** of a project, and what in it waits for your approval.
+- **A tone** when a tool is done or needs you. Off at first, in the settings.
 
 The app is not code-signed, so Windows may warn when `LiveStatusTray.exe` is downloaded and opened by hand.

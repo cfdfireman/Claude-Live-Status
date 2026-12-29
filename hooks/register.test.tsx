@@ -193,6 +193,21 @@ test('a limit whose reset has passed is empty again, and a moved one is taken ov
   expect(await shown($, 'terminal')).toContain('42')
 })
 
+test('the limits are kept in the store, where the tray app reads them', async ($, on) => {
+  const kept: Record<string, any> = {}
+  engine(on, undefined, [{ kind: 'five_hour', percentUsed: 88, resetsAt: '2027-01-01T00:00:00Z' }], undefined, kept)
+  on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(kept.limits.list).toEqual([{ kind: 'five_hour', percentUsed: 88, resetsAt: '2027-01-01T00:00:00Z' }])
+  expect(typeof kept.limits.at).toBe('number')
+  const measure = (rateLimits: any) => ($ as any).session.measure({ context: { window: 1000000 }, rateLimits, changed: ['rateLimits'] })
+  await measure([{ kind: 'seven_day', percentUsed: 42, more: 'x' }])
+  expect(kept.limits.list).toEqual([{ kind: 'seven_day', percentUsed: 42 }])
+  // None known: what was kept stays.
+  await measure([])
+  expect(kept.limits.list.length).toBe(1)
+})
+
 // An agent's life, raised one event at a time as the engine does.
 const withAgents = (on: any, clock: { at: number }) => {
   const store: Record<string, unknown> = { 'session:alt': {} }

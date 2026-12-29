@@ -217,6 +217,7 @@ sealed class Tray : ApplicationContext
         var text = Tip(cards);
         if (_icon.Text != text) _icon.Text = text;
         var news = _news.In(cards, DateTimeOffset.UtcNow);
+        if (_settings.Sound && news.Count > 0) Tone.Play(news.Any(Tone.IsAsking));
         if (_settings.Notify && news.Count > 0) _icon.ShowBalloonTip(5000, "Live status", string.Join("\n", news), ToolTipIcon.None);
         _turning.Enabled = cards.Any(c => c.State == State.Working);
         var state = cards.Length == 0 ? State.None : cards.Max(c => c.State);

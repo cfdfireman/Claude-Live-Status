@@ -6,12 +6,25 @@ namespace LiveStatus;
 public static class Painter
 {
     public const int Wide = 400, Edge = 16;
-    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Pad = 8, Gap = 8;
+    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Pad = 8, Gap = 8;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
     /// <summary>The lists a person has opened, in the popup or on the island.</summary>
     public static HashSet<string> Opened { get; } = [];
-    public static void Toggle(string key) { if (!Opened.Remove(key)) Opened.Add(key); }
+    public static void Toggle(string key)
+    {
+        if (key.StartsWith(Copying, StringComparison.Ordinal)) { if (Copy(key[Copying.Length..])) _copied = key[Copying.Length..]; }
+        else if (!Opened.Remove(key)) Opened.Add(key);
+    }
+
+    const string Copying = "copy:";
+    static string _copied = "";
+    /// <summary>Puts words on the clipboard, and tells whether that worked: another program may hold on to it.</summary>
+    public static Func<string, bool> Copy { get; set; } = words =>
+    {
+        try { Clipboard.SetText(words); return true; }
+        catch (System.Runtime.InteropServices.ExternalException) { return false; }
+    };
 
     /// <summary>Tools that are not set up here only take room, unless there is nothing else to say.</summary>
     public static Card[] Shown(Card[] cards)
@@ -29,7 +42,7 @@ public static class Painter
         foreach (var c in cards)
         {
             var (lines, _, tall) = Lay(c, dpi);
-            if (y < tall) return (y >= 0 && y < Px(Row, dpi) - Px(4, dpi), lines.FirstOrDefault(l => y >= l.Y && y < l.Y + l.High).Sub?.Key ?? "");
+            if (y < tall) return (y >= 0 && y < Px(Row, dpi) - Px(4, dpi), lines.FirstOrDefault(l => y >= l.Y && y < l.Y + l.High).Sub is { } hit ? hit.Copy != "" ? Copying + hit.Copy : hit.Key : "");
             y -= tall;
         }
         return (false, "");
@@ -46,7 +59,7 @@ public static class Painter
         foreach (var s in c.Subs)
         {
             if (s.Mark == Mark.Head) { Close(); open = (y, s.State); y += Px(Pad - 2, dpi); }
-            var high = Px(s.Mark == Mark.Head ? Head : s.Crew is not null ? Agent : SubRow, dpi);
+            var high = Px(s.Mark == Mark.Head ? Head : s.Crew is not null ? Agent : s.Gauge is not null ? Meter : SubRow, dpi);
             lines.Add((s, y, high, open is not null));
             y += high;
         }
@@ -123,6 +136,7 @@ public static class Painter
             var x = P((isIn ? Edge + 24 : Edge + 28) + Step * s.Depth);
             var to = wide - P(isIn ? Edge + 4 : Edge);
             if (s.Crew is { } crew) { Agents(s, crew, x, to, y); return; }
+            if (s.Gauge is { } used) { Gauge(s, used, P(Edge), to, y); return; }
             // An agent has its arrow for a sign.
             var isAgent = s.Text.StartsWith('↳');
             if (s.Key != "")
@@ -147,7 +161,18 @@ public static class Painter
                 }
                 x += P(16);
             }
-            Pair(x, to, small, s.Text, s.Mark == Mark.Now ? theme.Text : theme.Soft, small, s.Time, theme.Soft, y, P(SubRow));
+            Pair(x, to, small, s.Text, s.Mark == Mark.Now ? theme.Text : theme.Soft, small, s.Copy == "" || s.Mark == Mark.Note ? s.Time : s.Copy == _copied ? "copied" : "copy", theme.Soft, y, P(SubRow));
+        }
+
+        // A limit of the plan: green, yellow from 65 %, and red from 85 %.
+        void Gauge(Sub s, int used, int x, int to, int y)
+        {
+            var color = Look.Of(used >= 85 ? State.Error : used >= 65 ? State.Waiting : State.Idle);
+            Pair(x, to, small, s.About == "" ? s.Text : $"{s.Text} · {s.About}", theme.Text, small, s.Time, theme.Text, y, P(19));
+            using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
+            using var fill = new SolidBrush(color);
+            g.FillRectangle(rail, x, y + P(21), to - x, P(4));
+            if (used > 0) g.FillRectangle(fill, x, y + P(21), Math.Max(P(4), (to - x) * Math.Min(100, used) / 100), P(4));
         }
 
         // An agent as the panel shows it: who it is, what it does, what is left, what it is all for and how far it is.
@@ -184,5 +209,5 @@ public static class Painter
     }
 
     public static string InWords(Card[] cards) =>
-        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}{(s.Due == "" ? "" : ", " + s.Due)}" : s.Crew is { } a ? $" ({a.Name}): {a.Doing}, {a.Left}" : "")}"))}"));
+        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}{(s.Due == "" ? "" : ", " + s.Due)}" : s.Crew is { } a ? $" ({a.Name}): {a.Doing}, {a.Left}" : s.Gauge is not null ? $" {s.Time}{(s.About == "" ? "" : ", " + s.About)}" : "")}"))}"));
 }

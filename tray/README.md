@@ -21,6 +21,15 @@ An agent shows as in the plugin's panel: its trade and model, what it is doing, 
 left, and how many steps are pending, stands beside it as soon as there is something to go by: the steps it has done, the progress
 it tells itself, or how long agents of its kind took before. It is a guess, marked with "≈".
 
+**What the plugin's panel shows, this list shows too:**
+
+- **Usage limits** of Claude and Codex, with a bar each, when they start anew, and whether they last at the present pace. Codex writes its
+  limits down itself. Claude Code gives them only to a plugin, so for Claude's you need the plugin of this repository, 1.15.0 or later.
+- **Tokens** a session has used so far, without what came from the cache: Claude, Codex, Gemini and Hermes.
+- **Suggestions** that Claude's agents made on the way. One line opens the list, and a click on one copies it, to paste into your prompt.
+- **Road map:** where the project's folder has a `docs/roadmap.json`, how far it is, about how long it still takes, and at once what waits
+  for your approval. A click on that copies the words of approval.
+
 Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state. What is
 done is out of the way: "15 finished agents" or "3 steps done" is one line, and a click on it opens the list with the time each took.
 A list longer than the screen scrolls with the mouse wheel. Drag its edges to make it larger or smaller; a double-click on an edge gives it its usual size back. The island closes by the arrow at its top or by a click on a tool's row.
@@ -37,7 +46,8 @@ Right-click it for:
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
   Cursor), whether the island hides while nothing is working, light or dark colors or the same as Windows, and automatic updates.
   Files of a tool that is off are not read.
-- **Notifications** and **Start with Windows**, both off at first.
+- **Notifications** and **Start with Windows**, both off at first. The settings also have a tone for "done" and another for "needs you",
+  off at first. If the plugin plays its own, you would hear both.
 - **Test with sample agents:** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
   four agents, Codex, Copilot and Gemini, through every state in the table above. Click it again to stop. It writes sample session
   files to a temporary folder, which the app reads as it reads real ones, and removes them afterwards. No AI is used.
@@ -127,11 +137,13 @@ address, is not looked for.
 ## What it reads
 
 Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a hub of your own (above); else the only thing it asks the
-net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". What was said is not kept; of an agent's words only the line is read in which it tells its progress. Kept are the model, the time and whether the turn is over, the names of steps, agents, sessions and project
+net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". What was said is not kept; of an agent's words only the lines are read in which it tells its progress or makes a suggestion.
+Kept are the model, the time and whether the turn is over, the count of tokens, the usage limits, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
+Suggestions never go to a hub. Of a project's own files only its road map is read, from its folder.
 
-- **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`)
+- **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), and the limits the plugin keeps in `~/.claude/plugins/store`
 - **Codex:** `~/.codex/sessions` (or `CODEX_HOME`)
 - **Gemini CLI and Antigravity:** `~/.gemini` (or `GEMINI_CLI_HOME`)
 - **GitHub Copilot:** `~/.copilot/session-state` (or `COPILOT_HOME`) and VS Code's `chatSessions`

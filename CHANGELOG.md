@@ -2,6 +2,10 @@
 
 [Deutsch](#deutsch)
 
+## 1.15.0 (2026-12-29)
+
+- **New:** the usage limits are kept in the plugin's own store, so that Live Status Tray 0.9.0 can show them too. Only the percentages and reset times.
+
 ## 1.14.0 (2026-12-29)
 
 - **Changed:** the project picture is off by default, and then no folder is searched for one. `/live-status picture on` brings it back.
@@ -67,6 +71,10 @@ The plugin now has full Mac support.
 ---
 
 ## Deutsch
+
+### 1.15.0 (29.12.2026)
+
+- **Neu:** Die Nutzungslimits werden im eigenen Speicher des Plugins abgelegt, damit Live Status Tray 0.9.0 sie auch zeigen kann. Nur Prozentwerte und Zeitpunkte des Neustarts.
 
 ### 1.14.0 (29.12.2026)
 
