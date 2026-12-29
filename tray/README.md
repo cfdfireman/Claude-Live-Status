@@ -30,7 +30,8 @@ it tells itself, or how long agents of its kind took before. It is a guess, mark
 - **Road map:** where the project's folder has a `docs/roadmap.json`, how far it is, about how long it still takes, and at once what waits
   for your approval. A click on that copies the words of approval.
 
-Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state. What is
+Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state.
+A thin strip beneath has a piece for each step and agent, green once done, orange at work, red if it failed and grey still to come, with the percentage above it. What is
 done is out of the way: "15 finished agents" or "3 steps done" is one line, and a click on it opens the list with the time each took.
 A list longer than the screen scrolls with the mouse wheel. Drag its edges to make it larger or smaller; a double-click on an edge gives it its usual size back. The island closes by the arrow at its top or by a click on a tool's row.
 

@@ -6,7 +6,7 @@ namespace LiveStatus;
 public static class Painter
 {
     public const int Wide = 400, Edge = 16;
-    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Pad = 8, Gap = 8;
+    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Strip = 8, Fine = 5, Pad = 8, Gap = 8;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
     /// <summary>The lists a person has opened, in the popup or on the island.</summary>
@@ -59,7 +59,7 @@ public static class Painter
         foreach (var s in c.Subs)
         {
             if (s.Mark == Mark.Head) { Close(); open = (y, s.State); y += Px(Pad - 2, dpi); }
-            var high = Px(s.Mark == Mark.Head ? Head : s.Crew is not null ? Agent : s.Gauge is not null ? Meter : SubRow, dpi);
+            var high = Px(s.Mark == Mark.Head ? Head : s.Crew is not null ? Agent : s.Gauge is not null ? Meter : SubRow, dpi) + Px(s.Bar != "" ? Strip : s.Share is not null ? Fine : 0, dpi);
             lines.Add((s, y, high, open is not null));
             y += high;
         }
@@ -123,6 +123,7 @@ public static class Painter
                 {
                     Pair(P(Edge + 8), wide - P(Edge + 4), title, s.Text, theme.Text, small, s.Time, Look.Of(s.State), top + y, P(20));
                     Pair(P(Edge + 8), wide - P(Edge + 4), small, s.About, theme.Soft, small, s.Due, theme.Soft, top + y + P(19), P(16));
+                    if (s.Bar != "") Pieces(s.Bar, P(Edge + 8), wide - P(Edge + 4), top + y + P(40));
                 }
                 else Beneath(s, top + y, isIn);
             }
@@ -162,6 +163,23 @@ public static class Painter
                 x += P(16);
             }
             Pair(x, to, small, s.Text, s.Mark == Mark.Now ? theme.Text : theme.Soft, small, s.Copy == "" || s.Mark == Mark.Note ? s.Time : s.Copy == _copied ? "copied" : "copy", theme.Soft, y, P(SubRow));
+            if (s.Share is not { } share) return;
+            using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
+            using var done = new SolidBrush(Look.Of(State.Working));
+            g.FillRectangle(rail, x, y + P(SubRow), to - x, P(2));
+            if (share > 0) g.FillRectangle(done, x, y + P(SubRow), (float)((to - x) * share), P(2));
+        }
+
+        // The task at a glance, as the panel has it: a piece for each step and agent.
+        void Pieces(string bar, int x, int to, int y)
+        {
+            var gap = bar.Length > 20 ? P(1) : P(3);
+            var each = (to - x - gap * (bar.Length - 1f)) / bar.Length;
+            for (var i = 0; i < bar.Length; i++)
+            {
+                using var fill = new SolidBrush(bar[i] switch { 'd' => Look.Of(State.Idle), 'x' => Look.Of(State.Error), 'n' => Look.Of(State.Working), _ => Color.FromArgb(50, theme.Soft) });
+                g.FillRectangle(fill, x + i * (each + gap), y, Math.Max(1, each), P(3));
+            }
         }
 
         // A limit of the plan: green, yellow from 65 %, and red from 85 %.

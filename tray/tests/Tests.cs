@@ -283,6 +283,41 @@ Test("Claude: an agent shows its trade, what it does, how long it may need and h
 });
 // --- what the panel shows besides the steps ------------------------------------
 
+Test("a task at a glance: a piece for each step and agent, and the percentage, as in the panel", () =>
+{
+    string Head(Card c) => c.All.First(s => s.Mark == Mark.Head) is var h ? $"{h.Bar} {h.Time}" : "";
+    Told At(Turn turn, string bar = "") => new("Terminal", "m", turn, NOW) { Folder = "a", Id = "bar", Done = 3, Total = 5, Pending = 1, Bar = bar,
+        Subs = [.. StepList.Few([(Mark.Done, "1"), (Mark.Done, "2"), (Mark.Done, "3"), (Mark.Now, "4"), (Mark.Open, "5")], 0, [new(Mark.Now, "↳ x")])] };
+    Card Of(Told told) => Cards.Of("Claude", true, [told], NOW);
+    Same("dddno working · 3 of 5 · 60 %", Head(Of(At(Turn.Running))));
+    Same("dddoo idle · 60 %", Head(Of(At(Turn.Done))), "at rest");
+    Same("dxn working · 3 of 5 · 33 %", Head(Of(At(Turn.Running, "dxn"))));
+    Same("4 0.6", string.Join("|", Of(At(Turn.Running)).All.Where(s => s.Share is not null).Select(s => FormattableString.Invariant($"{s.Text} {s.Share}"))));
+    Same(0, Of(At(Turn.Done)).All.Count(s => s.Share is not null));
+    Same(" working", Head(Of(At(Turn.Running) with { Done = 0, Total = 0, Pending = 0 })), "no steps");
+    // It is drawn: three of five pieces green, one in the color of work.
+    foreach (var theme in new[] { Look.Dark, Look.Light })
+    {
+        using var image = new Bitmap(400, 260);
+        using (var g = Graphics.FromImage(image)) { g.Clear(theme.Back); Painter.Draw(g, Painter.Shown([Of(At(Turn.Running))]), theme, 400, 0, 96); }
+        int Most(State state) => Enumerable.Range(60, 60).Max(y => Enumerable.Range(20, 376).Count(x => image.GetPixel(x, y).ToArgb() == Look.Of(state).ToArgb()));
+        var (green, work) = (Most(State.Idle), Most(State.Working));
+        Same(true, green is > 195 and < 225 && work is > 60 and < 76, $"{green} {work}");
+    }
+    // Claude: agents count since the person's last wish, one that failed too.
+    void Agent(string id, params object[] rows)
+    {
+        Write($"bar/projects/a/s/subagents/agent-{id}.jsonl", rows);
+        File.WriteAllText(Path.Combine(temp, $"bar/projects/a/s/subagents/agent-{id}.meta.json"), J(new { toolUseId = id, description = id }));
+    }
+    var todos = new { todos = new[] { new { content = "A", status = "completed" }, new { content = "B", status = "in_progress" }, new { content = "C", status = "pending" } } };
+    Write("bar/projects/a/s.jsonl", new { type = "user", cwd = @"C:\work\shop", timestamp = Ago(9), message = new { role = "user", content = "x" } }, UseAt(8, "t", "TodoWrite", todos));
+    Agent("old", Row("user", 30, "x", side: true), Row("assistant", 29, Say("ok"), "end_turn", side: true));
+    Agent("done", Row("user", 7, "x", side: true), Row("assistant", 6, Say("ok"), "end_turn", side: true));
+    Agent("bad", Row("user", 7, "x", side: true), Row("assistant", 5, Say("API Error"), "stop_sequence", side: true, error: true));
+    Agent("on", Row("user", 2, "x", side: true));
+    Same("ddxnno working · 1 of 3 · 33 %", Head(new ClaudeSource(Path.Combine(temp, "bar")).Look(NOW)));
+});
 Test("limits: a row for each, whether they last, and how old they are", () =>
 {
     string Rows(DateTimeOffset? at, params Limit[] all) => string.Join("|", Limits.Rows(all, at, NOW).Select(s => $"{s.Text},{s.Gauge},{s.Time},{s.About}"));
@@ -606,7 +641,7 @@ Test("each session has its head and keeps its place, and a line that opens shows
         { Folder = folder, Project = "house", Id = folder, Total = 9, Done = 1, Subs = [.. StepList.Few([(Mark.Done, "old"), (Mark.Now, "now " + folder), .. Enumerable.Range(0, 7).Select(i => (Mark.Open, $"n{i}"))], 0, [])] };
     var card = Cards.Of("Claude", true, [Of("b", 1), Of("a", 2)], NOW);
     Same("a|✓1 step done|●now a|○n0|○n1|○5 more open|b|✓1 step done|●now b|○n0|○n1|○5 more open", Lines(card));
-    Same(("house · Terminal", "working · 1 of 9", State.Working), (card.Subs[0].About, card.Subs[0].Time, card.Subs[0].State));
+    Same(("house · Terminal", "working · 1 of 9 · 11 %", State.Working), (card.Subs[0].About, card.Subs[0].Time, card.Subs[0].State));
     Same(Lines(card), Lines(Cards.Of("Claude", true, [Of("a", 1), Of("b", 2)], NOW)));
     Same("Terminal", Cards.Of("Claude", true, [Of("house", 1)], NOW).Subs[0].About, "the project is not said twice");
     // Opened by a click on its line, and only there.
@@ -1754,7 +1789,7 @@ static partial class Picture
             Painter.Toggle("Claude|h|agents");
             // Limits, the road map and suggestions, closed and open.
             var way = Way.Rows("""{"phases":[{"name":"Foundation","state":"done"},{"name":"Shop pages","state":"running","hours":[4,8],"steps":[{"name":"Cart","done":true},{"name":"Checkout"}]},{"name":"New logo","state":"review"},{"name":"Launch","hours":[2,3]}]}""");
-            Card[] more = [new Found(true, [new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Web shop", Project = "shop", Id = "w", Tokens = new(182_000, 41_000), Way = way, Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the checkout")],
+            Card[] more = [new Found(true, [new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Web shop", Project = "shop", Id = "w", Tokens = new(182_000, 41_000), Way = way, Done = 1, Total = 4, Pending = 2, Bar = "dddnno", Subs = [new(Mark.Done, "Read the code"), new(Mark.Now, "Write the checkout"), new(Mark.Open, "Run all tests")],
                 Tips = [("Tester · Check the cart", "Write a test for the cart that covers an empty list, and one for a list with a single thing in it.")] }]) { LimitsAt = now, Limits = [new("5 hours", 71, now.AddHours(1.7), TimeSpan.FromHours(5)), new("Week", 38, now.AddHours(70), TimeSpan.FromDays(7)), new("Week, Opus", 91, now.AddHours(70), TimeSpan.FromDays(7))] }.Card("Claude", now) with { Tool = "claude" }];
             foreach (var (name, light) in new[] { ("more", false), ("more-open", true) })
             {

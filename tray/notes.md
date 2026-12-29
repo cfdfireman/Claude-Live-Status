@@ -9,6 +9,7 @@ irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/in
 New in 0.9.0, so that this app shows all that the plugin's panel shows:
 
 - **Usage limits** of Claude and Codex, with bars and whether they last. Claude's need the plugin 1.15.0 or later.
+- **Progress bars** as in the panel: a thin strip with a piece for each step and agent, the percentage, and a fine bar under the step in hand.
 - **Tokens** used by each session, for Claude, Codex, Gemini and Hermes.
 - **Suggestions** of Claude's agents: a click copies one.
 - **Road map** of a project, and what in it waits for your approval.
