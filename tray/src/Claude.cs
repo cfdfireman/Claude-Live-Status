@@ -104,7 +104,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
 
     void Answered(JsonElement line, JsonElement message, DateTimeOffset? at)
     {
-        if (line.IsTrue("isApiErrorMessage")) { End(Turn.Failed); return; }
+        if (line.IsTrue("isApiErrorMessage")) { End(Turn.Failed, at); return; }
         if (message.Text("model") is { Length: > 0 } model && model[0] != '<') (Model, Ai) = (model, WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), at, 0));
         if (message.Get("usage") is { } usage && message.Text("id") is { Length: > 0 } answer)
         {
@@ -136,7 +136,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             }
         }
         // While it is still being written there is no reason yet.
-        if (message.Text("stop_reason") is not ("" or "tool_use" or "pause_turn") || _isHandedIn) End(Turn.Done);
+        if (message.Text("stop_reason") is not ("" or "tool_use" or "pause_turn") || _isHandedIn) End(Turn.Done, at);
         else _turn = Turn.Running;
     }
 
@@ -161,7 +161,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             else if (said.Length == 0) said = part.Text("text");
         }
         Over(said);
-        if (said.StartsWith("[Request interrupted by user", StringComparison.Ordinal)) { End(Turn.Done); return true; }
+        if (said.StartsWith("[Request interrupted by user", StringComparison.Ordinal)) { End(Turn.Done, at); return true; }
         if (Local.Any(x => said.StartsWith(x, StringComparison.Ordinal))) return false;
         if (said.Length > 0)
         {
@@ -183,9 +183,9 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         result?.Get("bytes") is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var bytes) && bytes >= 0 ? bytes
         : System.Text.Encoding.UTF8.GetByteCount(part.Text("content")) + part.Items("content").Sum(p => (long)System.Text.Encoding.UTF8.GetByteCount(p.Text("text")));
 
-    void End(Turn how)
+    void End(Turn how, DateTimeOffset? at)
     {
-        if (_turn == Turn.Running && how == Turn.Done && LastAt - Began is { } took && took >= TimeSpan.FromSeconds(5)) { Took.Add(took); if (Took.Count > 200) Took.RemoveAt(0); }
+        if (_turn == Turn.Running && how == Turn.Done && at - Began is { } took && took >= TimeSpan.FromSeconds(5)) { Took.Add(took); if (Took.Count > 200) Took.RemoveAt(0); }
         _open.Clear(); _turn = how; Doing = "";
     }
 
