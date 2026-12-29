@@ -134,6 +134,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
             // Marks that only grow when something new was asked or came.
             web = c.Web is { } w ? new { asked = w.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = w.GotAt?.ToUnixTimeMilliseconds() ?? 0, bytes = w.Bytes, what = w.What } : null,
+            ai = c.Ai is { } m ? new { asked = m.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = m.GotAt?.ToUnixTimeMilliseconds() ?? 0 } : null,
             lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);

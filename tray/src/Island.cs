@@ -114,7 +114,7 @@ public sealed class Island : Form
         if (active.Count > 1) return [.. active.Take(4).Select(c => (c.State, c.Name, ""))];
         var one = active[0];
         var at = one.Subs.FirstOrDefault(s => s.Mark == Mark.Now)?.Text;
-        return [(one.State, one.Name, one.State == State.Working && at is not null ? at : one.Word)];
+        return [(one.State, one.Name, one.State != State.Working || at is null ? one.Word : one.Left == "" ? at : $"{at} · {one.Left}")];
     }
 
     // ---- How it looks: drawn whole into a picture with soft edges, which Windows then shows ----

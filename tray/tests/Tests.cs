@@ -22,7 +22,7 @@ if (args is ["live", ..])
     foreach (var c in new Watcher(Tools.All(), new()).Look(now))
     {
         Console.WriteLine($"{c.Name,-7} {c.State,-8} {c.Main} | {c.Source} | {c.Word} | {Cards.Ago(c.LastAt, now)}");
-        foreach (var s in c.Subs) Console.WriteLine($"{new string(' ', 10 + 2 * s.Depth)}{s.Sign} {s.Text}");
+        foreach (var s in c.Subs) Console.WriteLine($"{new string(' ', 10 + 2 * s.Depth)}{s.Sign} {s.Text}  [{s.Time}] [{s.Due}] {s.Crew?.Left}");
     }
     return 0;
 }
@@ -1111,8 +1111,8 @@ Test("steps: how long they took tells when the others may be done", () =>
     Pace Of(params object[] rows) => Read(new ClaudeReader(false), rows).List.PaceAt(NOW);
     object[] on = [Row("user", 61, "x"), Plan(60, "in_progress", "pending", "pending", "pending"), Next(50), Next(20)];
     Same((TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(20)), (Of(on).Each!.Value, Of(on).Spent!.Value));
-    // Neither one step nor those ticked off together tell anything.
-    Same(null, Of(on[..3]).Each); Same(null, Of(on[0], on[1], Next(50), Next(49.99), Next(49.98)).Each);
+    // One step already tells; those ticked off together tell nothing.
+    Same(TimeSpan.FromMinutes(10), Of(on[..3]).Each!.Value); Same(null, Of(on[..2]).Each); Same(TimeSpan.FromMinutes(10), Of(on[0], on[1], Next(50), Next(49.99), Next(49.98)).Each!.Value);
     // The same list given whole again goes on where it was.
     Same(Of(on), Of([.. on[..2], Plan(50, "completed", "in_progress", "pending", "pending"), Plan(20, "completed", "completed", "in_progress", "pending")]));
     // The person was away for 25 minutes, or a question stood open: no step's time runs.
@@ -1129,6 +1129,50 @@ Test("steps: how long they took tells when the others may be done", () =>
     Same(("~" + At(4), "~" + At(25), "~" + At(120)), (pace.Text(NOW.AddMinutes(3.2)), pace.Text(NOW.AddMinutes(21)), pace.Text(NOW.AddMinutes(106))));
     Same($"~{NOW.AddDays(1).ToLocalTime():ddd} {At(0)}", pace.Text(NOW.AddDays(1)));
 });
+Test("without steps the time left is a rough guess from earlier turns, and each tool at work has one", () =>
+{
+    TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+    // Of ten turns, those that went on longer than this one: half of them were over by then.
+    var past = Enumerable.Range(1, 10).Select(i => S(i * 60)).ToList();
+    Same((S(360), S(180), S(100)), (Turns.Left(past, S(0)), Turns.Left(past, S(300)), Turns.Left(past, S(500))));
+    // Hardly any was as long, or this is the first one of all.
+    Same((S(300), S(20), S(240)), (Turns.Left(past, S(600)), Turns.Left([S(1), S(1), S(1), S(1), S(1), S(1), S(1), S(1)], S(10)), Turns.Left([], S(0))));
+    var turns = new Turns();
+    Told Of(Turn turn, string left = "", DateTimeOffset? began = null) => new("Terminal", "m", turn, NOW) { Folder = "shop", Left = left, Began = began };
+    Told At(Told t, double after, params TimeSpan[] known) => turns.Guess([t], known, NOW.AddSeconds(after)).Single();
+    Same(("≈ 4 min left", true), (At(Of(Turn.Running), 0).Left, At(Of(Turn.Running), 1).IsRough));
+    // What steps tell counts for more, and nobody guesses while it waits for the person.
+    Same(("≈ 9 min left", false, ""), (At(Of(Turn.Running, "≈ 9 min left"), 2).Left, At(Of(Turn.Running, "x"), 2).IsRough, At(Of(Turn.Asking), 3).Left));
+    // Each turn seen to its end teaches something; a failed or a very short one does not.
+    At(Of(Turn.Done), 60);
+    for (var i = 1; i < 8; i++) { At(Of(Turn.Running), i * 100); At(Of(i == 7 ? Turn.Failed : Turn.Done), i * 100 + 60); }
+    Same("≈ 60 s left", At(Of(Turn.Running), 1000).Left, "seven of its own and the usual ones"); At(Of(Turn.Done), 1060); At(Of(Turn.Running), 1100); At(Of(Turn.Done), 1101);
+    Same("≈ 60 s left", At(Of(Turn.Running), 1200).Left);
+    Same("≈ 30 s left", At(Of(Turn.Running, began: NOW.AddSeconds(1170)), 1200).Left, "its log knows when it began");
+    for (var i = 0; i < 210; i++) { At(Of(Turn.Running), 2000 + i * 100); At(Of(Turn.Done), 2030 + i * 100); }
+    Same("≈ 30 s left", At(Of(Turn.Running), 90000).Left, "only the last ones count");
+    // Claude's own log tells it, for the list, the island and the hub.
+    Write("rough/projects/shop/s.jsonl", [.. Enumerable.Range(0, 9).SelectMany(i => new[] { Row("user", 200 - i * 10, "x"), Row("assistant", 195 - i * 10, Say("ok"), "end_turn") }),
+        new { type = "user", cwd = @"C:\work\shop", timestamp = Ago(1), message = new { role = "user", content = "y" } }, UseAt(0.5, "r", "Read", new { file_path = "a" })]);
+    var source = new ClaudeSource(Path.Combine(temp, "rough"));
+    var card = new Watcher([new("claude", "Claude", () => true, source.Find)], new()).Look(NOW).Single();
+    Same(("≈ 4 min left, rough guess", "≈ 4 min left"), (card.Subs[0].Due, card.Left));
+    Same("Read a · ≈ 4 min left", Island.Says([card]).Single().About);
+    Same("working · ≈ 4 min left", Cards.Of("X", true, [new("", "", Turn.Running, NOW) { Left = "≈ 4 min left" }], NOW).Word, "where a session has no head of its own");
+});
+Test("what goes to a tool's AI model and what comes from it, each by its own time", () =>
+{
+    string Of(WebUse? w) => w is null ? "none" : $"{w.What} {(NOW - w.AskedAt)?.TotalMinutes} {(NOW - w.GotAt)?.TotalMinutes} {w.Bytes}";
+    Same("AI model 5  0", Of(Read(new ClaudeReader(false), Row("user", 5, "x")).Ai));
+    Same("AI model 5 4 0", Of(Read(new ClaudeReader(false), Row("user", 5, "x"), UseAt(4, "r", "Read", new { file_path = "a" })).Ai));
+    Same("AI model 3 4 0", Of(Read(new ClaudeReader(false), Row("user", 5, "x"), UseAt(4, "r", "Read", new { file_path = "a" }), Row("user", 3, Result("r"))).Ai), "what a tool brought goes there too");
+    var claude = new Card("Claude", State.Working, "working", "m", "", NOW) { Tool = "claude", Ai = new(NOW.AddSeconds(-1), NOW, 0, WebUse.Model) };
+    var row = Flow.Row(false, [], [claude], NOW)!;
+    Same(("Internet → this PC: Claude, AI model, now", 2), (row.Word, row.Flow!.Lanes.Count));
+    using var doc = JsonDocument.Parse(Hub.Body([claude, claude with { Ai = null }], "t"));
+    var tools = doc.RootElement.Items("tools").ToList();
+    Same((NOW.ToUnixTimeMilliseconds(), JsonValueKind.Null), (tools[0].Get("ai")!.Value.GetProperty("got").GetInt64(), tools[1].GetProperty("ai").ValueKind));
+});
 Test("the list tells what is pending and when it may be done, and so does the hub", () =>
 {
     var steps = new[] { "completed", "completed", "in_progress", "pending", "pending", "pending", "pending" }.Select((m, i) => new { content = "s" + i, status = m }).ToArray();
@@ -1139,7 +1183,7 @@ Test("the list tells what is pending and when it may be done, and so does the hu
     var card = Look();
     // Each took ten minutes and this one has had ten: a quarter more for it, then ten for each of the four.
     Same($"4 pending · done {At(45)}", card.Subs[0].Due);
-    Same($"10m 0s|{At(15)}|{At(25)}||", string.Join("|", card.Subs.Skip(2).Select(s => s.Time)) + "|");
+    Same($"10m 0s · ≈ 3 min left|{At(15)}|{At(25)}||", string.Join("|", card.Subs.Skip(2).Select(s => s.Time)) + "|");
     Same($"{At(35)} {At(45)}", string.Join(" ", card.All.Where(s => s.In != "" && s.Mark == Mark.Open).Select(s => s.Time)));
     using (var doc = JsonDocument.Parse(Hub.Body([card], "t"))) Same($"Claude Code · {card.Subs[0].Due}", doc.RootElement.Items("tools").Single().Items("lines").First().Text("about"));
     Same(true, Painter.InWords([card]).Contains(card.Subs[0].Due));
