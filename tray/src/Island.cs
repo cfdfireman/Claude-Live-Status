@@ -134,7 +134,7 @@ public sealed class Island : Form
                 using var arrow = new Pen(Theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 // It points to where the list goes when it closes.
-                var (foot, tip) = _settings.IslandDocked ? (P(7), P(12)) : (P(12), P(7));
+                var (foot, tip) = _settings.IslandDocked && !IsHung ? (P(7), P(12)) : (P(12), P(7));
                 g.DrawLines(arrow, [new Point(wide / 2 - P(7), foot), new(wide / 2, tip), new(wide / 2 + P(7), foot)]);
             }
             else

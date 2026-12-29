@@ -6,7 +6,7 @@ namespace LiveStatus;
 public static class Painter
 {
     public const int Wide = 400, Edge = 16;
-    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Pad = 8, Gap = 8;
+    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Pad = 8, Gap = 8;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
     /// <summary>The lists a person has opened, in the popup or on the island.</summary>
@@ -46,7 +46,7 @@ public static class Painter
         foreach (var s in c.Subs)
         {
             if (s.Mark == Mark.Head) { Close(); open = (y, s.State); y += Px(Pad - 2, dpi); }
-            var high = Px(s.Mark == Mark.Head ? Head : SubRow, dpi);
+            var high = Px(s.Mark == Mark.Head ? Head : s.Crew is not null ? Agent : SubRow, dpi);
             lines.Add((s, y, high, open is not null));
             y += high;
         }
@@ -122,6 +122,7 @@ public static class Painter
         {
             var x = P((isIn ? Edge + 24 : Edge + 28) + Step * s.Depth);
             var to = wide - P(isIn ? Edge + 4 : Edge);
+            if (s.Crew is { } crew) { Agents(s, crew, x, to, y); return; }
             // An agent has its arrow for a sign.
             var isAgent = s.Text.StartsWith('↳');
             if (s.Key != "")
@@ -149,6 +150,30 @@ public static class Painter
             Pair(x, to, small, s.Text, s.Mark == Mark.Now ? theme.Text : theme.Soft, small, s.Time, theme.Soft, y, P(SubRow));
         }
 
+        // An agent as the panel shows it: who it is, what it does, what is left, what it is all for and how far it is.
+        void Agents(Sub s, Crew c, int x, int to, int y)
+        {
+            var color = Look.OfTrade(c.Trade, theme.Text.R > 128);
+            var called = $"↳ {c.Name}";
+            var clock = Wide(s.Time, small);
+            var end = to - clock - P(8);
+            var name = Math.Min(Wide(called, title), end - x);
+            TextRenderer.DrawText(g, called, title, new Rectangle(x, y + P(3), name, P(18)), color, Left);
+            if (c.Model != "" && x + name + P(8) < end) TextRenderer.DrawText(g, c.Model, small, new Rectangle(x + name + P(8), y + P(3), end - x - name - P(8), P(18)), theme.Soft, Left);
+            TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - clock, y + P(3), clock, P(18)), theme.Soft, Left);
+            TextRenderer.DrawText(g, c.Doing, small, new Rectangle(x, y + P(21), to - x, P(17)), theme.Text, Left);
+            // How long it needs counts for more than its task, which gives way.
+            var left = Math.Min(Wide(c.Left, small), to - x);
+            TextRenderer.DrawText(g, c.Left, small, new Rectangle(x, y + P(38), left, P(17)), theme.Soft, Left);
+            if (to - x - left - P(14) is var room && room > P(50)) TextRenderer.DrawText(g, c.Task, small, new Rectangle(to - room, y + P(38), room, P(17)), theme.Soft, Left | TextFormatFlags.Right);
+            using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
+            using var fill = new SolidBrush(color);
+            var (at, high) = (y + P(57), P(4));
+            g.FillRectangle(rail, x, at, to - x, high);
+            g.FillRectangle(fill, x, at, c.Share is { } share ? Math.Max(P(4), (int)((to - x) * Math.Min(1, share))) : P(14), high);
+        }
+        int Wide(string s, Font font) => s == "" ? 0 : TextRenderer.MeasureText(g, s, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+
         // What stands at the right is shown whole; what stands at the left gives way.
         void Pair(int from, int to, Font lf, string l, Color lc, Font rf, string r, Color rc, int y, int h)
         {
@@ -159,5 +184,5 @@ public static class Painter
     }
 
     public static string InWords(Card[] cards) =>
-        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}{(s.Due == "" ? "" : ", " + s.Due)}" : "")}"))}"));
+        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}{(s.Due == "" ? "" : ", " + s.Due)}" : s.Crew is { } a ? $" ({a.Name}): {a.Doing}, {a.Left}" : "")}"))}"));
 }

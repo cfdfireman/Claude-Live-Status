@@ -36,6 +36,18 @@ public static class Look
         _ => Color.FromArgb(139, 137, 131),
     };
 
+    /// <summary>The color of an agent's trade, that of the panel (ROLE in hooks/agents.ts).</summary>
+    public static Color OfTrade(string trade, bool isDark)
+    {
+        var (light, dark) = trade switch
+        {
+            "suche" => (0x12806f, 0x58c9b6), "code" => (0x2472c8, 0x74b3f2), "test" => (0x1f8a5b, 0x5fcb98), "plan" => (0xa36500, 0xf2bc4b),
+            "design" => (0xa8437f, 0xec92c5), "grafik" => (0x66770f, 0xc3d45a), "ton" => (0x94551a, 0xe0a56a), "text" => (0x6a5fd8, 0xaba4ff),
+            "daten" => (0x1b7fa6, 0x66c3e6), "spiel" => (0x8a3fc4, 0xcf9cf5), "technik" => (0x5d6470, 0xaab2bf), _ => (0xc4572f, 0xf0906b),
+        };
+        return Color.FromArgb(255, Color.FromArgb(isDark ? dark : light));
+    }
+
     /// <summary>
     /// The icon, told apart by shape as well as by color: a turning arc works, "!" needs you, a hollow one may, a cross failed, a full disc is
     /// idle, a ring has nothing to show.

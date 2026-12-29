@@ -224,9 +224,10 @@ Test("Claude: without a list of steps it says what it is doing, and what its age
     Write("doing/projects/a/s.jsonl", main);
     Agent("g1", Row("user", 7, "x", side: true), UseAt(6, "b", "Bash", new { command = "secret", description = "Run the tests" }, side: true));
     Agent("g2", Row("user", 7, "x", side: true), Row("assistant", 5, Say("ok"), "end_turn", side: true));
-    Same("●Read Cart.cs|↳ Task g1|.●Run the tests|✓1 finished agent", Lines(Look()));
+    Same("●Read Cart.cs|↳ Task g1|✓1 finished agent", Lines(Look()));
+    Same("Run the tests", Look().Subs[1].Crew!.Doing);
     Agent("g1", Row("user", 7, "x", side: true), UseAt(6, "b", "Bash", new { command = "secret" }, side: true));
-    Same(true, Lines(Look()).Contains("|.●Run a command|"));
+    Same("Run a command", Look().Subs[1].Crew!.Doing);
     // Over, but still to be read for a while.
     Agent("g1", Row("user", 7, "x", side: true), Row("assistant", 4, Say("ok"), "end_turn", side: true));
     Write("doing/projects/a/s.jsonl", [.. main, Row("assistant", 3, Say("ok"), "end_turn")]);
@@ -235,6 +236,66 @@ Test("Claude: without a list of steps it says what it is doing, and what its age
     Write("doing/projects/a/s.jsonl", [.. main, Row("assistant", 3, Say("ok"), "end_turn"), Row("user", 1, "y")]);
     Same("✓2 finished agents", Lines(Look()));
     Same("3m 0s", Look().All[1].Time);
+});
+Test("Claude: an agent shows its trade, what it does, how long it may need and how far it is", () =>
+{
+    void Agent(string id, string type, string about, params object[] rows)
+    {
+        Write($"crew/projects/a/s/subagents/agent-{id}.jsonl", rows);
+        File.WriteAllText(Path.Combine(temp, $"crew/projects/a/s/subagents/agent-{id}.meta.json"), J(new { toolUseId = id, description = about, agentType = type }));
+    }
+    object Status(double ago, string said) => Row("assistant", ago, Say(said), "tool_use", side: true, model: "claude-haiku-5-5");
+    Write("crew/projects/a/s.jsonl", Row("user", 20, "x"), UseAt(12, "g1", "Agent", new { }), UseAt(12, "g2", "Agent", new { }), UseAt(12, "g3", "Agent", new { }));
+    Agent("g1", "web-fetch", "Read hook docs", Row("user", 10, "x", side: true), Status(9, "On it.\nSTATUS: 5 % | fetching"), Status(6, "**STATUS: 40 % | reading `Codex`**"), Status(5, "STATUS: 40 % | reading Gemini"));
+    Agent("g2", "Explore", "Look around", Row("user", 9, "x", side: true));
+    Agent("g3", "general-purpose", "Do it", Row("user", 8, "Fix the bug in this function\n(Added by the user's own live-status panel: test test test)", side: true),
+        UseAt(4, "t", "TodoWrite", new { todos = new[] { new { content = "Write", status = "completed" }, new { content = "Try", status = "in_progress" }, new { content = "Tidy", status = "pending" } } }, side: true));
+    var source = new ClaudeSource(Path.Combine(temp, "crew"));
+    var card = source.Look(NOW);
+    var crew = card.Subs.Where(s => s.Crew is not null).Select(s => s.Crew!).ToList();
+    // 40 % after 4 minutes make 10 in all, which are over.
+    Same(new Crew("suche", "Researcher", "reading Gemini") { Model = "Haiku 5.5", Task = "Read hook docs", Left = "takes longer than estimated", Share = 0.95 }, crew[0]);
+    Same(("Researcher 2", "Just getting started", "time left unknown", (double?)null, ""), (crew[1].Name, crew[1].Doing, crew[1].Left, crew[1].Share, crew[1].Model));
+    Same(("Programmer", "Try", "time left unknown · 1 pending", true), (crew[2].Name, crew[2].Doing, crew[2].Left, crew[2].Share is > 0.3 and < 0.4));
+    Same("10m 0s|9m 0s|8m 0s", string.Join("|", card.Subs.Where(s => s.Crew is not null).Select(s => s.Time)));
+    // Once one of a type is done, the next is guessed by it. One that is woken again begins anew.
+    Agent("g1", "web-fetch", "Read hook docs", Row("user", 14, "x", side: true), Row("assistant", 10, Say("ok"), "end_turn", side: true));
+    Agent("g2", "web-fetch", "Read more", Row("user", 19, "x", side: true), Status(18, "STATUS: 90 % | nearly"), Row("assistant", 18, Say("ok"), "end_turn", side: true), Row("user", 1, "and now?", side: true));
+    source = new(Path.Combine(temp, "crew"));
+    card = source.Look(NOW);
+    Same(("1m 0s", "Researcher", "≈ 3 min left", 0.25, "Just getting started"), (card.Subs[0].Time, card.Subs[0].Crew!.Name.Replace(" 2", ""), card.Subs[0].Crew!.Left, card.Subs[0].Crew!.Share, card.Subs[0].Crew!.Doing));
+    // The hub gets what it does as a line of its own, and it is read out.
+    using (var doc = JsonDocument.Parse(Hub.Body([card], "t")))
+        Same("Just getting started|≈ 3 min left", string.Join("|", doc.RootElement.Items("tools").Single().Items("lines").Where(l => l.Text("text") == "Just getting started").Select(l => $"{l.Text("text")}|{l.Text("time")}").Take(1)));
+    Same(true, Painter.InWords([card]).Contains("Just getting started, ≈ 3 min left"));
+    // Its row is higher than a line.
+    Card Bare(Sub s) => new("Claude", State.Working, "", "", "", NOW) { Subs = [s] };
+    Same(46, Painter.Tall([Bare(card.Subs[0])], 96) - Painter.Tall([Bare(card.Subs[0] with { Crew = null })], 96));
+    foreach (var theme in new[] { Look.Dark, Look.Light })
+    {
+        using var image = new Bitmap(400, 200);
+        using (var g = Graphics.FromImage(image)) { g.Clear(theme.Back); Painter.Draw(g, [Bare(card.Subs[0])], theme, 400, 0, 96); }
+        var color = Look.OfTrade("suche", theme == Look.Dark).ToArgb();
+        // The bar is filled for a quarter.
+        var filled = Enumerable.Range(0, 200).Max(y => Enumerable.Range(0, 400).Count(x => image.GetPixel(x, y).ToArgb() == color));
+        Same(true, filled is > 75 and < 90, $"{filled} wide");
+    }
+});
+Test("the trades, progress lines and guesses of agents are those of the panel", () =>
+{
+    Same("suche plan technik test grafik code allround", string.Join(" ", new[] { ("Explore", "x"), ("Plan", "x"), ("statusline-setup", "x"), ("a", "Review the change"), ("a", "Draw a logo"), ("a", "Fix it"), ("a", "Hm") }.Select(x => Trades.Of(x.Item1, x.Item2, []))));
+    Same("text", Trades.Of("a", "Hm", Trades.Count("Translate the readme")));
+    Same(13 - 1, Trades.Names.Select(Trades.NameOf).Distinct().Count());
+    Same(Trades.Names.Count(), Trades.Names.Select(t => Look.OfTrade(t, true)).Distinct().Count());
+    Same(null, Trades.Progress("The STATUS is fine"));
+    Same((99, "done"), Trades.Progress("- STATUS: 100 % – done"));
+    TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+    Same((S(60), 0.5), Trades.Rest(S(60), 50, S(60), null));
+    Same((S(90), 0.5), Trades.Rest(S(60), 50, S(60), S(180)));
+    Same((null, (double?)0.1), Trades.Rest(S(60), 10, S(6), null));
+    Same((S(5), 0.5), Trades.Rest(S(60), null, null, null, S(5), 0.5));
+    Same("time left unknown,takes longer than estimated,almost done,≈ 40 s left,≈ 2 min left,≈ 3 h left", string.Join(",", new TimeSpan?[] { null, S(-1), S(9), S(42), S(125), S(10000) }.Select(Trades.LeftText)));
+    Same((null, S(2)), (Trades.Median([]), Trades.Median([S(9), S(1), S(2)])));
 });
 Test("Claude: commands in the background show until they end, while the session is open", () =>
 {
