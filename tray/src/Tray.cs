@@ -33,7 +33,7 @@ sealed class Tray : ApplicationContext
         Figures.AreOn = _settings.Figures;
         _popup = new(_settings);
         _watcher = new(_providers, _settings);
-        _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!) { Did = Connected } : null,
+        _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!, null, Advice.Places(), ToolSetup.Others()) { Did = Connected, Told = Advised } : null,
             History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null };
         var menu = Menu();
         _island = new(_settings, menu);
@@ -235,6 +235,14 @@ sealed class Tray : ApplicationContext
     {
         var words = ToolSetup.Words(all);
         try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your hub's page set up AI tools", words.Length > 250 ? words[..250] + "…" : words, ToolTipIcon.None)); }
+        catch (InvalidOperationException) { }
+    }
+
+    // From the hub's thread too.
+    void Advised(IReadOnlyList<ToolSetup.Done> all, bool isFirst)
+    {
+        var names = string.Join(", ", all.Select(d => d.Name).Distinct());
+        try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your AI tools now look in Emberjar first", $"{names}: a few lines were added to {(all.Count == 1 ? "its" : "their")} instructions.{(isFirst ? " You can switch this off in the settings." : "")}", ToolTipIcon.None)); }
         catch (InvalidOperationException) { }
     }
 

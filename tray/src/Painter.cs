@@ -218,7 +218,8 @@ public static class Painter
             void Way(string link, bool isDown, PointF[] way)
             {
                 var isOn = f.IsOn(link, isDown, now);
-                var color = isOn ? Look.OfFlow(isDown, theme.Text.R > 128) : theme.Line;
+                // That it tells how it is goes on all the time, and is no work.
+                var color = isOn && f.IsRoutine(link, isDown, now) ? theme.Soft : isOn ? Look.OfFlow(isDown, theme.Text.R > 128) : theme.Line;
                 using var pen = new Pen(color, isOn ? 1.8f * dpi / 96f : P(1.2f));
                 using var fill = new SolidBrush(color);
                 g.DrawLines(pen, way);

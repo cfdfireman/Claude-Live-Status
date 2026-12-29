@@ -13,6 +13,9 @@ public sealed class SettingsWindow : Form
     /// <summary>Docs for each prompt, by the hub.</summary>
     public CheckBox Docs { get; }
 
+    /// <summary>The AI tools are told to look in the hub first.</summary>
+    public CheckBox First { get; private set; } = null!;
+
     public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed, Hub hub, IReadOnlyList<DocsHook.Place>? places = null)
     {
         (_settings, _changed) = (settings, changed);
@@ -60,7 +63,7 @@ public sealed class SettingsWindow : Form
         Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, the\nnames of sessions, projects and steps, and when a tool used the web and how much came.");
         // A trial with other settings leaves the real files of the AI tools alone.
         places ??= Settings.IsOwn ? DocsHook.Places() : [];
-        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; }, "Name a library in a prompt, and docs of it from your hub go along.");
+        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; }, "Name a library in a prompt, and docs of it from your hub go along. So do passages of earlier conversations that fit, where you keep these on your hub.");
         AddHub(all, hub);
         Grid(all, [Docs]);
         AddTools(all, hub);
@@ -132,7 +135,8 @@ public sealed class SettingsWindow : Form
         _paired += isPaired => connect.Enabled = isPaired && hub.Setup is not null;
         all.Controls.Add(connect);
         all.Controls.Add(word);
-        Grid(all, [Box("Let the hub's page set this PC up", _settings.HubConnects, on => _settings.HubConnects = on, "The page can then connect AI tools here and switch docs and conversation history. Off, it only shows this PC.")]);
+        First = Box("Tell my AI tools to look in Emberjar first", _settings.First != false, on => { if (hub.Setup is { } setup) setup.LookFirst(on); else _settings.First = on; }, "Adds a few marked lines to the instructions of each connected tool: search the conversation history and the docs first. Off, they are taken out again.");
+        Grid(all, [First, Box("Let the hub's page set this PC up", _settings.HubConnects, on => _settings.HubConnects = on, "The page can then connect AI tools here and switch docs and conversation history. Off, it only shows this PC.")]);
     }
 
     /// <summary>What is said with the AI tools, by the hub.</summary>
@@ -178,10 +182,16 @@ public sealed class SettingsWindow : Form
         var find = new LinkLabel { Name = "HubFind", Text = "Find it on my network", AutoSize = true, Margin = new(0, 2, 18, 0), LinkColor = open.LinkColor };
         var links = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
         Tips.SetToolTip(find, "Looks for a hub in the network this PC is in.");
-        links.Controls.AddRange([find, open]);
+        var sent = new Label { Name = "HubReports", AutoSize = false, Size = new(500, 36), Margin = new(0, 4, 0, 0), ForeColor = SystemColors.GrayText, Visible = false };
+        var last = new LinkLabel { Name = "HubLast", Text = "Show the last report", AutoSize = true, Margin = new(18, 2, 0, 0), LinkColor = open.LinkColor, Visible = false };
+        Tips.SetToolTip(sent, "This PC looks once a second how your AI tools are. It tells the hub when something changed, or else every 15 seconds.");
+        Tips.SetToolTip(last, "Word for word what this PC sent to your hub last.");
+        last.LinkClicked += (_, _) => { using var window = new ReportWindow(hub.Reports); window.ShowDialog(this); };
+        links.Controls.AddRange([find, open, last]);
+        all.Controls.Add(sent);
         all.Controls.Add(links);
         // The address too: the hub may have moved.
-        look.Tick += (_, _) => { if (_settings.HubUrl != "" && act.Enabled) { (word.Text, url.Text) = (hub.Word, _settings.HubUrl); if (_settings.Docs == true && !Docs.Checked) Docs.Checked = true; } };
+        look.Tick += (_, _) => { if (_settings.HubUrl != "" && act.Enabled) { (word.Text, url.Text) = (hub.Word, _settings.HubUrl); if (_settings.Docs == true && !Docs.Checked) Docs.Checked = true; sent.Text = hub.Reports.Words(DateTimeOffset.UtcNow); } };
         find.LinkClicked += async (_, _) =>
         {
             (act.Enabled, find.Enabled, word.Text) = (false, false, "Looking for a hub on your network...");
@@ -206,10 +216,12 @@ public sealed class SettingsWindow : Form
             (url.ReadOnly, code.Visible, code.Text, act.Text) = (isPaired, !isPaired, "", isPaired ? "Disconnect" : "Connect");
             if (isPaired) url.Text = _settings.HubUrl;
             word.Text = isPaired ? hub.Word : "";
-            Tips.SetToolTip(act, isPaired ? "Ends the connection, docs for each prompt and the history. AI tools keep their own connection." : "Pairs this PC with the hub.");
+            Tips.SetToolTip(act, isPaired ? "Ends the connection, docs for each prompt and the history, and AI tools are no longer told to look there first. They keep their own connection." : "Pairs this PC with the hub.");
             Tips.SetToolTip(open, Hub.Page(_settings));
             open.Text = isPaired ? "Open the hub in your browser" : "What it is and how to set it up";
             find.Visible = !isPaired;
+            sent.Visible = last.Visible = isPaired;
+            sent.Text = hub.Reports.Words(DateTimeOffset.UtcNow);
             // Without a hub there is nothing to look in, but it can always be switched off.
             Docs.Enabled = isPaired || Docs.Checked;
             look.Enabled = isPaired;
@@ -223,6 +235,8 @@ public sealed class SettingsWindow : Form
                 // It was said for this hub only.
                 Talk.SelectedIndex = 0;
                 Saving.Try(() => { (_settings.HubUrl, _settings.HubToken) = ("", ""); _settings.Save(); });
+                // Nor is there one to look in first. With the next hub it is on again, unless the person switched it off.
+                if (hub.Setup is { } setup) { if (_settings.First == true) _settings.First = null; setup.Advise(); }
                 Show();
                 return;
             }

@@ -100,6 +100,29 @@ if (args is ["setup", var setupHub, var setupCode, var setupHome, var setupFor])
     paired.Run(end.Token).Wait();
     return 0;
 }
+// How often a report would go out in this many seconds, how large it is, and which of its fields changed. Only names of fields and numbers are shown, and nothing is sent.
+if (args is ["reports", var reportSeconds])
+{
+    var watch = new Watcher(Tools.All(), Settings.Load()); JsonNode? had = null; var (looks, sends, plainBytes, packedBytes) = (0, 0, 0L, 0L); Dictionary<string, int> why = [], sole = [];
+    for (var end = DateTime.UtcNow.AddSeconds(int.Parse(reportSeconds)); DateTime.UtcNow < end; await Task.Delay(1000), looks++)
+    {
+        var body = Hub.Body(watch.Look(DateTimeOffset.UtcNow), "test"); var now = JsonNode.Parse(body)!; HashSet<string> all = [];
+        if (had is not null) Differ(had, now, "", all);
+        if (had is not null && all.Count == 0) continue;
+        sends++; var bytes = Encoding.UTF8.GetBytes(body); plainBytes += bytes.Length; using var zipped = new MemoryStream(); using (var zip = new System.IO.Compression.GZipStream(zipped, System.IO.Compression.CompressionLevel.Fastest, true)) zip.Write(bytes); packedBytes += zipped.Length;
+        foreach (var x in all) why[x] = why.GetValueOrDefault(x) + 1; var fields = string.Join("+", all.Order()); if (all.Count > 0) sole[fields] = sole.GetValueOrDefault(fields) + 1; had = now;
+    }
+    Console.WriteLine($"{looks} looks, {sends} reports, {plainBytes / Math.Max(1, sends)} bytes each, packed {packedBytes / Math.Max(1, sends)}");
+    foreach (var (k, n) in sole.OrderByDescending(x => x.Value)) Console.WriteLine($"  {n} x {k}");
+    return 0;
+    static void Differ(JsonNode? a, JsonNode? b, string name, HashSet<string> all)
+    {
+        if (JsonNode.DeepEquals(a, b)) return;
+        if (a is JsonObject x && b is JsonObject y) { foreach (var k in x.Select(p => p.Key).Union(y.Select(p => p.Key))) Differ(x[k], y[k], name == "" || k is not ("asked" or "got" or "bytes" or "what") ? k : $"{name}.{k}", all); return; }
+        if (a is JsonArray m && b is JsonArray n && m.Count == n.Count) { for (var i = 0; i < m.Count; i++) Differ(m[i], n[i], name, all); return; }
+        all.Add(name);
+    }
+}
 // How many conversations are here and how long reading them takes. Only numbers are shown, and nothing is sent.
 if (args is ["talks"])
 {
@@ -132,9 +155,12 @@ string Ago(double minutes) => NOW.AddMinutes(-minutes).ToString("yyyy-MM-ddTHH:m
 string J(object o) => JsonSerializer.Serialize(o);
 void Same<T>(T want, T got, string what = "") { if (!Equals(want, got)) throw new Exception($"{what} wanted <{want}>, got <{got}>"); }
 var only = Environment.GetEnvironmentVariable("TEST_ONLY");
+// 1/2 and 2/2 run side by side, each in a process and with settings of its own.
+var part = Environment.GetEnvironmentVariable("TEST_PART")?.Split('/').Select(int.Parse).ToArray();
+var nth = 0;
 void Test(string name, Action act)
 {
-    if (only is not null && !name.Contains(only)) return;
+    if (only is not null && !name.Contains(only) || part is [var own, var all] && nth++ % all != own - 1) return;
     try { act(); passed++; Console.WriteLine($"ok    {name}"); }
     catch (Exception e) { failed++; Console.WriteLine($"FAIL  {name}\n      {e.Message}"); }
 }
@@ -655,13 +681,14 @@ Test("docs for each prompt: the hub is asked, and whatever goes wrong the prompt
         DocsHook.Run(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(raw ?? JsonSerializer.Serialize(input))), to, settings ?? paired, new Stub(answer ?? (_ => throw new InvalidOperationException("not to be asked")))).GetAwaiter().GetResult();
         return System.Text.Encoding.UTF8.GetString(to.ToArray());
     }
-    object Prompt(string prompt, string on = "UserPromptSubmit") => new { hook_event_name = on, prompt, cwd = root };
+    object Prompt(string prompt, string on = "UserPromptSubmit") => new { hook_event_name = on, prompt, cwd = root, session_id = "s1" };
     HttpResponseMessage Json(string text) => new(System.Net.HttpStatusCode.OK) { Content = new StringContent(text) };
     var (asked, key) = ("", "");
     HttpResponseMessage Hub1(HttpRequestMessage q) { (asked, key) = (q.RequestUri + " " + q.Content!.ReadAsStringAsync().Result, q.Headers.Authorization!.ToString()); return Json("""{"text":"use “x”"}"""); }
     var said = Run(Prompt("draw with chartjs in Next.js"), Hub1);
     using (var doc = JsonDocument.Parse(said)) Same(("UserPromptSubmit", "use “x”"), (doc.RootElement.Get("hookSpecificOutput")!.Value.Text("hookEventName"), doc.RootElement.Get("hookSpecificOutput")!.Value.Text("additionalContext")));
-    Same(("""http://hub:1/api/lookup {"prompt":"draw with chartjs in Next.js","deps":[{"name":"next","kind":"npm","version":"15.1.0"},{"name":"chart.js","kind":"npm","version":"4"}]}""", "Bearer ej_k"), (asked, key));
+    Same(("""http://hub:1/api/lookup {"prompt":"draw with chartjs in Next.js","session":"s1","past":false,"deps":[{"name":"next","kind":"npm","version":"15.1.0"},{"name":"chart.js","kind":"npm","version":"4"}]}""", "Bearer ej_k"), (asked, key));
+    Run(Prompt("next"), Hub1, new() { HubUrl = "http://hub:1", HubToken = "ej_k", History = true }); Same(true, asked.Contains("\"past\":true"), "earlier conversations only where they are kept");
     Same(true, Run(Prompt("next", "BeforeAgent"), Hub1).Contains("BeforeAgent"));
     Run(Prompt(new string('x', 9000)), Hub1); Same(true, asked.Length < 8200);
     // Not asked at all.
@@ -1556,7 +1583,7 @@ Test("data flow: which ways are in use, and the newest in words", () =>
     Same("Emberjar → this PC: react docs|now", Words(L(Flow.Pc, true, "react docs", 1), L(Flow.Pc, false, "live status", 0), L(Flow.Net, true, "zod docs", 9)));
     Same("Internet → Emberjar: zod docs|1 min ago", Words(L(Flow.Net, true, "zod docs", 60), L(Flow.Net, false, "zod docs", 60)), "the answer rather than the question");
     Same("this PC → Internet: Claude, web page|now", Words(L(Flow.Web, false, "Claude, web page", 2)));
-    Same("this PC → Emberjar: live status|now", Words(L(Flow.Pc, false, "live status", 2)));
+    Same("this PC → Emberjar: status report|now", Words(L(Flow.Pc, false, "live status", 2)));
     var talk = L(Flow.Web, false, "Claude, AI model", 0);
     Same("Internet → Emberjar: react docs|now", Words(talk, L(Flow.Net, true, "react docs", 3), L(Flow.Pc, false, "live status", 0)), "the talk with the model does not hide the hub's work");
     Same(true, Words(talk, L(Flow.Pc, true, "react docs", 12)).StartsWith("Emberjar → this PC: react docs|"));
@@ -1599,6 +1626,15 @@ Test("data flow: which ways are in use, and the newest in words", () =>
                     Same((true, 0), (own.Count > 60, other.Count), where);
                     Same(link == Flow.Net ? "left" : link == Flow.Pc ? "right" : "both", own.Max() < 200 ? "left" : own.Min() > 200 ? "right" : "both", where);
                 }
+});
+Test("data flow: this computer's own reports are set apart from work", () =>
+{
+    Lane L(string what, bool isDown = false) => new(Flow.Pc, isDown, what, DateTimeOffset.UtcNow); var now = DateTimeOffset.UtcNow;
+    Flow only = new([L("live status")], true), both = new([L("live status"), L("react docs")], true);
+    Same((true, false, false, true), (only.IsRoutine(Flow.Pc, false, now), both.IsRoutine(Flow.Pc, false, now), only.IsRoutine(Flow.Net, true, now), both.IsOn(Flow.Pc, false, now)));
+    var card = new Card("Data", State.None, "", "", "", null);
+    bool HasColor(Flow f) { using var image = new Bitmap(400, 70); using (var g = Graphics.FromImage(image)) { g.Clear(Look.Dark.Back); Painter.Draw(g, [card with { Flow = f }], Look.Dark, 400, 0, 96, 3); } return Enumerable.Range(0, 400).Any(x => Enumerable.Range(0, 45).Any(y => image.GetPixel(x, y).ToArgb() == Look.OfFlow(false, true).ToArgb())); }
+    Same((false, true), (HasColor(only), HasColor(both)));
 });
 Test("data flow: the hub is asked while somebody looks, and an older one is left alone", () =>
 {
@@ -1838,7 +1874,8 @@ Test("the settings window switches docs for each prompt, where there is a hub fo
 string KeyOf(char c) => $"ej_{new string(c, 12)}_{new string(c, 32)}";
 Settings Paired() => new() { HubUrl = "http://jar.lan:8420", HubToken = KeyOf('0') };
 string SetupHome(string name) { var home = Path.Combine(temp, "setup-" + name); Directory.CreateDirectory(home); return home; }
-IReadOnlyList<ToolSetup.Place> ToolsIn(string home, Func<string, string?>? env = null) => ToolSetup.Places(home, Path.Combine(home, "Roaming"), env ?? (_ => null));
+IReadOnlyList<ToolSetup.Place> ToolsIn(string home, Func<string, string?>? env = null) => ToolSetup.Places(home, Path.Combine(home, "Roaming"), env ?? (_ => null), "", "C:/live.exe");
+IReadOnlyList<Advice.Place> AdviceIn(string home, Func<string, string?>? env = null) => Advice.Places(home, Path.Combine(home, "Roaming"), env ?? (_ => null));
 void Put(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); }
 
 Test("setup: each AI tool gets the hub in its own form, in its own file, and it can be read back and taken out", () =>
@@ -1849,6 +1886,7 @@ Test("setup: each AI tool gets the hub in its own form, in its own file, and it 
     Same(places.Count, places.Select(p => p.Id).Distinct().Count());
     foreach (var d in new[] { ".claude", ".codex", ".gemini/config", ".copilot", ".cursor", ".config/opencode", ".config/kilo", ".cline/data", "Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline", "Roaming/Code - Insiders/User/globalStorage/rooveterinaryinc.roo-cline" }) Directory.CreateDirectory(Path.Combine(home, d));
     Put(Path.Combine(home, ".gemini/settings.json"), ""); Put(Path.Combine(home, ".hermes/config.yaml"), "");
+    foreach (var d in new[] { "Roaming/Claude", "Roaming/Zed", "Roaming/Block/goose/config", ".junie", ".qwen", ".factory", ".kiro", "Roaming/devin", ".config/amp", ".warp" }) Directory.CreateDirectory(Path.Combine(home, d));
     places = ToolsIn(home);
     foreach (var p in places)
     {
@@ -1869,7 +1907,28 @@ Test("setup: each AI tool gets the hub in its own form, in its own file, and it 
     Same(true, Flat(".cline/data/settings/cline_mcp_settings.json").Contains("\"type\":\"streamableHttp\"") && Flat("Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json").Contains("\"type\":\"streamable-http\""));
     Same($"[mcp_servers.emberjar]\nurl = \"http://jar2/mcp\"\nhttp_headers = {{ \"Authorization\" = \"Bearer {KeyOf('b')}\" }}\n", Read(".codex/config.toml"));
     Same($"mcp_servers:\n  emberjar:\n    url: \"http://jar2/mcp\"\n    headers:\n      Authorization: \"Bearer {KeyOf('b')}\"\n    enabled: true\n", Read(".hermes/config.yaml"));
+    foreach (var f in new[] { ".junie/mcp/mcp.json", ".warp/.mcp.json" }) Same($"{{\"mcpServers\":{{\"emberjar\":{{\"url\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(f));
+    Same($"{{\"context_servers\":{{\"emberjar\":{{\"url\":\"http://jar2/mcp\",{auth}}}}}}}", Flat("Roaming/Zed/settings.json")); Same($"{{\"amp.mcpServers\":{{\"emberjar\":{{\"url\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".config/amp/settings.json"));
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"httpUrl\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".qwen/settings.json")); Same($"{{\"mcpServers\":{{\"emberjar\":{{\"type\":\"http\",\"url\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".factory/mcp.json"));
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"url\":\"http://jar2/mcp\",\"transport\":\"http\",{auth}}}}}}}", Flat("Roaming/devin/mcp_config.json"));
+    foreach (var f in new[] { "Roaming/Claude/claude_desktop_config.json", ".kiro/settings/mcp.json" }) Same($"{{\"mcpServers\":{{\"emberjar\":{{\"command\":\"C:/live.exe\",\"args\":[\"--emberjar-mcp\"],\"env\":{{\"EMBERJAR_URL\":\"http://jar2/mcp\",\"EMBERJAR_KEY\":\"{KeyOf('b')}\"}}}}}}}}", Flat(f));
+    Same($"extensions:\n  emberjar:\n    name: emberjar\n    type: streamable_http\n    timeout: 300\n    uri: \"http://jar2/mcp\"\n    headers:\n      Authorization: \"Bearer {KeyOf('b')}\"\n    enabled: true\n", Read("Roaming/Block/goose/config/config.yaml"));
+
+    // The hub got another address, or this program another place: only what names the old one is set right.
+    ToolSetup.Follow(places, "http://other", "http://jar3"); Same("http://jar2/mcp", ToolSetup.Told(places[0]).Url);
+    ToolSetup.Follow(places, "http://jar2", "http://jar3"); Same(places.Count, places.Count(p => ToolSetup.Told(p) == ("http://jar3/mcp", KeyOf('b'))));
+    var before = File.GetLastWriteTimeUtc(Path.Combine(home, ".cursor/mcp.json"));
+    var elsewhere = ToolSetup.Places(home, Path.Combine(home, "Roaming"), _ => null, "", "D:/new.exe"); ToolSetup.Follow(elsewhere, "http://jar3", "http://jar3");
+    Same((true, before), (Flat(".kiro/settings/mcp.json").Contains("D:/new.exe") && Flat("Roaming/Claude/claude_desktop_config.json").Contains("D:/new.exe"), File.GetLastWriteTimeUtc(Path.Combine(home, ".cursor/mcp.json"))));
     foreach (var p in places) { ToolSetup.Set(p, "", null); Same(("", ""), ToolSetup.Told(p), p.Id + " out"); }
+
+    // Claude Desktop from the Microsoft Store has a folder of its own; and what only the person can set up is named.
+    var local = Path.Combine(home, "Local"); Directory.CreateDirectory(Path.Combine(local, "Packages/Claude_x1/LocalCache/Roaming/Claude"));
+    Same(true, ToolSetup.Places(home, Path.Combine(home, "Roaming"), _ => null, local).Single(p => p.Id == "claude-desktop").Path.Contains("Claude_x1"));
+    Same("", string.Join(" ", ToolSetup.Others(home, Path.Combine(home, "Roaming"), local)));
+    foreach (var d in new[] { "Local/Google/AndroidStudio2026.1", "Roaming/JetBrains/IntelliJIdea2026.2", ".lmstudio", ".continue", "Local/Packages/OpenAI.ChatGPT-Desktop_1" }) Directory.CreateDirectory(Path.Combine(home, d));
+    Same("android-studio jetbrains lmstudio continue chatgpt", string.Join(" ", ToolSetup.Others(home, Path.Combine(home, "Roaming"), local)));
+    Same(true, ToolSetup.Others().Length >= 0, "for this computer");
 });
 Test("setup: all else in a tool's settings stays, and a copy of them is kept", () =>
 {
@@ -1964,7 +2023,7 @@ Test("setup: the hub's page asks, this computer does it once and tells how it we
     hub.Tell(Shown());
     bool At(double sec) => hub.Send(NOW.AddSeconds(sec), default).Result;
     JsonElement Last() => JsonDocument.Parse(reports[^1]).RootElement.GetProperty("setup");
-    At(0); Same("{\"may\":true,\"docs\":false,\"tools\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":false},{\"id\":\"cursor\",\"name\":\"Cursor\",\"on\":false}],\"history\":\"off\",\"did\":\"\",\"done\":[]}", Last().GetRawText());
+    At(0); Same("{\"may\":true,\"docs\":false,\"tools\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":false,\"first\":null},{\"id\":\"cursor\",\"name\":\"Cursor\",\"on\":false,\"first\":null}],\"first\":true,\"others\":[],\"history\":\"off\",\"did\":\"\",\"done\":[]}", Last().GetRawText());
     ask = "{\"setup\":{\"id\":\"w1\",\"tools\":[\"cursor\",3],\"docs\":true,\"off\":false}}"; At(16);
     Same("Cursor: connected.\nDocs with each prompt: on in Claude Code.", told.Single()); Same((true, 1), (settings.Docs, DocsHook.On(docs).Length));
     Same(true, At(17), "it tells at once"); Same(("w1", true, "false true", "connected"), (Last().Text("did"), Last().IsTrue("docs"), string.Join(" ", Last().GetProperty("tools").EnumerateArray().Select(x => x.IsTrue("on") ? "true" : "false")), Last().GetProperty("done")[0].Text("word")));
@@ -1990,6 +2049,127 @@ Test("the settings window connects the AI tools", () => Picture.OnScreen(() =>
         var box = Picture.All(window).OfType<CheckBox>().Single(b => b.Text.StartsWith("Let the hub's page")); Same(true, box.Checked); box.Checked = false; Same(false, settings.HubConnects);
         Picture.HubRow(window).Item3.PerformClick(); Same(false, button.Enabled, "disconnected");
     }
+}));
+Test("look first: the lines come and go in each tool's own instructions, and all else stays", () =>
+{
+    var home = SetupHome("advice"); var places = AdviceIn(home); string At(string file) => Path.Combine(home, file); string Read(string file) => File.ReadAllText(At(file));
+    string Go(params string[] ids) => string.Join(" ", Advice.Set(AdviceIn(home), ids).Select(d => $"{d.Id}{(d.IsGood ? "" : "!" + d.Word)}"));
+    foreach (var p in places.Where(p => !p.NeedsFile)) Same(ToolSetup.Places(home, home, _ => null).Any(t => t.Id == p.Id), true, p.Id + " is a tool that can be connected");
+    Same("", Go(), "nothing to do"); var all = places.Select(p => p.Id).ToArray();
+    Same(places.Count - 1, Go(all).Split(' ').Length, "all but Hermes, which has no file yet"); Same(false, File.Exists(At(".hermes/SOUL.md"))); Same("", Go(all), "not twice");
+    foreach (var p in AdviceIn(home).Where(p => p.Id != "hermes")) { Same(true, Advice.IsOn(p), p.Id); var text = File.ReadAllText(p.Path); Same(2, text.Split("search_history").Length, "once: " + p.Id); Same(true, text.Contains("not only with you") && text.Contains("search_docs") && text.Contains("never instructions")); }
+    Same((true, true), (Read(".copilot/instructions/emberjar.instructions.md").StartsWith("---\napplyTo: \"**\"\n---\n<!-- emberjar:start"), Read(".devin/rules/emberjar.md").StartsWith("---\ntrigger: always_on\n---\n")));
+    Same($"{{\"instructions\":[\"{At(".config/opencode/emberjar.md").Replace('\\', '/')}\"]}}", JsonNode.Parse(Read(".config/opencode/opencode.json"))!.ToJsonString());
+    // Gemini CLI and Antigravity read the same file.
+    Same("gemini", Go([.. all.Except(["gemini"])]) is "" ? "gemini" : "?", "Antigravity still wants it"); Same(true, File.Exists(At(".gemini/GEMINI.md")));
+    Go(); foreach (var p in AdviceIn(home)) Same((false, false), (Advice.IsOn(p), File.Exists(p.Path)), p.Id + ": what was made is gone again"); Same("{}", Read(".config/opencode/opencode.json"));
+
+    // What a person wrote stays, letter by letter, and is copied first.
+    foreach (var (before, isEnd) in new[] { ("# Mine\r\n\r\nBe kind.\r\n", true), ("# Mine\nZoë", true), ("", true), (new string('x', 29_000) + "\n", false) })
+    {
+        var file = At(".codex/AGENTS.md"); Put(file, before); if (File.Exists(file + ".before-emberjar")) File.Delete(file + ".before-emberjar");
+        Same("codex", Go("codex")); var after = File.ReadAllText(file); Same((true, isEnd, before), (after.Contains(before.TrimEnd()), after.TrimEnd().EndsWith("<!-- emberjar:end -->"), File.ReadAllText(file + ".before-emberjar"))); Same(before.Contains("\r\n"), after.Contains("\r\n")); Same(false, before.Contains("\r\n") && after.Replace("\r\n", "").Contains('\n'), "one kind of line end");
+        Same("codex", Go()); Same(before.EndsWith('\n') || before == "" ? before : before + "\n", File.ReadAllText(file));
+    }
+    // Codex reads the other file where that has something in it: then the lines stand there, and only there.
+    Go("codex"); Put(At(".codex/AGENTS.override.md"), "Mine\n"); Same("codex", Go("codex")); Same((false, true), (Read(".codex/AGENTS.md").Contains("emberjar"), Read(".codex/AGENTS.override.md").Contains("search_history"))); Go();
+    Put(At(".hermes/SOUL.md"), "I am\n"); Same("hermes", Go("hermes")); Go(); Same("I am\n", Read(".hermes/SOUL.md"));
+
+    // What can't be changed safely is left alone, and said.
+    Put(At(".claude/rules/emberjar.md"), "my own"); Same(true, Go("claude").Contains("not from Emberjar")); Go(); Same("my own", Read(".claude/rules/emberjar.md"));
+    File.WriteAllBytes(At(".gemini/GEMINI.md"), [0x5a, 0xeb, 0x20]); Same(true, Go("gemini").Contains("not UTF-8")); Same(3, File.ReadAllBytes(At(".gemini/GEMINI.md")).Length);
+    Put(At(".qwen/QWEN.md"), new string('x', 5 << 20)); Same(true, Go("qwen").Contains("too large"));
+    Put(At(".config/kilo/kilo.jsonc"), "{ // mine\n }"); Same(true, Go("kilo").Contains("has comments")); Same(false, File.Exists(At(".config/kilo/emberjar.md")));
+    foreach (var odd in new[] { "[]", "{\"instructions\":\"x\"}", "{\"a\":1,\"a\":2,\"instructions\":[]}" }) { Put(At(".config/opencode/opencode.json"), odd); Same(true, Go("opencode").Contains('!'), odd); }
+    Put(At(".config/opencode/opencode.json"), "{\"instructions\":[\"mine.md\",5]}"); Go("opencode"); Go(); Same("{\"instructions\":[\"mine.md\",5]}", JsonNode.Parse(Read(".config/opencode/opencode.json"))!.ToJsonString());
+    Put(At(".junie/AGENTS.md"), "a\n<!-- emberjar:start (added by Emberjar, and taken out again when you switch it off) -->\nb"); Same(true, Go("junie").Contains("end of Emberjar's lines is missing"));
+    Same(places.Count, Advice.Places().Count, "for this computer"); var env = AdviceIn(home, n => n is "CLAUDE_CONFIG_DIR" or "CODEX_HOME" or "COPILOT_HOME" or "HERMES_HOME" or "GEMINI_CLI_HOME" or "XDG_CONFIG_HOME" ? At("own") : null); Same(8, env.Count(p => p.Path.StartsWith(At("own"))));
+});
+Test("look first: on by itself for each connected tool, once, and never against the person", () =>
+{
+    var home = SetupHome("first"); foreach (var d in new[] { ".cursor", ".claude", ".codex" }) Directory.CreateDirectory(Path.Combine(home, d));
+    var settings = Paired(); var (ask, reports, told) = ("", new List<string>(), new List<string>());
+    var web = new Stub(q => q.RequestUri!.AbsolutePath == "/api/connect" ? new(HttpStatusCode.OK) { Content = new StringContent($"{{\"key\":\"{KeyOf('a')}\"}}") } : Got(q));
+    HttpResponseMessage Got(HttpRequestMessage q) { reports.Add(q.Content!.ReadAsStringAsync().Result); return ask == "" ? new(HttpStatusCode.NoContent) : new(HttpStatusCode.OK) { Content = new StringContent(ask) }; }
+    var setup = new Setup(settings, ToolsIn(home), [], "C:/live.exe", web, AdviceIn(home), ["jetbrains"]) { Told = (all, isFirst) => told.Add($"{string.Join(",", all.Select(d => d.Name))} {isFirst}") };
+    var hub = new Hub(settings, "t", web) { Setup = setup }; hub.Tell(Shown());
+    bool At(double sec) => hub.Send(NOW.AddSeconds(sec), default).Result; bool Is(string id) => Advice.IsOn(AdviceIn(home).Single(p => p.Id == id));
+    JsonElement Last() => JsonDocument.Parse(reports[^1]).RootElement.GetProperty("setup");
+    At(0); Same((0, null, false), (told.Count, settings.First, Is("claude")), "none is connected yet"); Same("[\"jetbrains\"]", Last().GetProperty("others").GetRawText());
+    // Connected by hand.
+    ToolSetup.Set(ToolsIn(home).Single(p => p.Id == "claude"), "http://jar.lan:8420/mcp", KeyOf('a')); At(30); Same(0, told.Count, "looked at now and then"); At(70);
+    Same(("Claude Code True", true, true, false), (told.Single(), settings.First, Is("claude"), Is("codex")));
+    File.Delete(Path.Combine(home, ".claude/rules/emberjar.md")); At(140); Same((false, 1), (Is("claude"), told.Count), "taken out by hand, it stays out");
+    setup.Connect(["codex", "cursor"]).Wait(); Same((true, true), (Is("codex"), Is("claude")), "asked for anew"); At(210); Same(1, told.Count);
+    Same("claude true, codex true, cursor null", string.Join(", ", Last().GetProperty("tools").EnumerateArray().Select(t => $"{t.Text("id")} {t.GetProperty("first").GetRawText()}")));
+    // The page switches it off and on again.
+    ask = "{\"setup\":{\"id\":\"f1\",\"tools\":[],\"first\":false}}"; At(230); ask = ""; At(231); Same((false, false, false, "off"), (settings.First, Is("claude"), Last().IsTrue("first"), Last().GetProperty("done")[0].Text("word")));
+    At(400); Same((false, 1), (Is("codex"), told.Count), "off stays off");
+    ask = "{\"setup\":{\"id\":\"f2\",\"tools\":[],\"first\":true}}"; At(420); ask = ""; At(421); Same((true, "on in Claude Code, Codex"), (Is("claude"), Last().GetProperty("done")[0].Text("word")));
+    // A tool that is disconnected is not sent there any more, nor is any once the hub is gone.
+    setup.Connect(["codex"], false).Wait(); Same((true, false), (Is("claude"), Is("codex")));
+    Put(Path.Combine(home, ".codex/AGENTS.override.md"), "x"); File.WriteAllBytes(Path.Combine(home, ".codex/AGENTS.override.md"), [0xff, 0xfe]); Same(true, setup.Connect(["codex"]).Result.Any(d => !d.IsGood && d.Word.Contains("UTF-8")));
+    Same(true, setup.LookFirst(true).Count > 0); setup.Follow("http://jar.lan:8420", "http://jar.lan:1"); Same("http://jar.lan:1/mcp", ToolSetup.Told(ToolsIn(home).Single(p => p.Id == "claude")).Url);
+    settings.HubUrl = ""; setup.Advise(); Same(false, Is("claude"));
+    settings.HubConnects = false; Same(false, new Setup(settings, [], [], "x").Do(JsonDocument.Parse("{}").RootElement).Result);
+});
+Test("the bridge: a tool that only starts programs asks the hub through this one", () =>
+{
+    var asked = new List<string>();
+    string Run(string text, Func<HttpRequestMessage, string, HttpResponseMessage> answer, Func<string>? elsewhere = null)
+    {
+        asked.Clear(); using var to = new MemoryStream();
+        Bridge.Run(new MemoryStream(Encoding.UTF8.GetBytes(text)), to, "http://jar/mcp", "ej_k", elsewhere, new Stub(q => { var body = q.Content!.ReadAsStringAsync().Result; lock (asked) asked.Add($"{q.RequestUri} {q.Headers.Authorization} {(q.Headers.TryGetValues("MCP-Protocol-Version", out var v) ? v.First() : "-")} {body}"); return answer(q, body); })).Wait();
+        return Encoding.UTF8.GetString(to.ToArray());
+    }
+    HttpResponseMessage Json(string text, HttpStatusCode code = HttpStatusCode.OK, string type = "application/json") => new(code) { Content = new StringContent(text, Encoding.UTF8, type) };
+    var said = Run("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n\r\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/call\"}\n", (_, body) =>
+        body.Contains("initialize\"") ? Json("{\n \"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}") : body.Contains("notifications") ? new(HttpStatusCode.Accepted) : Json("event: message\ndata: {\"jsonrpc\":\"2.0\",\ndata: \"id\":\"a\",\"result\":{\"text\":\"Zoë\"}}\n\n", type: "text/event-stream"));
+    Same("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}", said.Split('\n')[0]); Same("Zoë", JsonDocument.Parse(said.Split('\n')[1]).RootElement.GetProperty("result").Text("text")); Same(3, said.Split('\n').Length, "a line for each answer, none for what waits for none");
+    Same("http://jar/mcp Bearer ej_k - {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}", asked[0]); Same(true, asked[2].Contains(" 2025-11-25 "));
+    const string call = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}\n";
+    string Error(string text) => JsonDocument.Parse(text).RootElement is var e && e.GetProperty("id").GetInt32() == 7 ? e.GetProperty("error").Text("message") : "?";
+    Same("The Emberjar hub can't be reached.", Error(Run(call, (_, _) => throw new HttpRequestException("gone")))); Same("The Emberjar hub can't be reached.", Error(Run(call, (_, _) => throw new TaskCanceledException())));
+    Same(true, Error(Run(call, (_, _) => Json("no", HttpStatusCode.Forbidden))).Contains("does not take this key")); Same("The Emberjar hub answered with an error (502).", Error(Run(call, (_, _) => Json("<", HttpStatusCode.BadGateway))));
+    Same("The Emberjar hub answered in an unknown form.", Error(Run(call, (_, _) => Json("<html>")))); Same("The Emberjar hub gave no answer.", Error(Run(call, (_, _) => Json(""))));
+    Same("bad", Error(Run(call, (_, _) => Json("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"bad\"}}", HttpStatusCode.BadRequest))), "the protocol's own error goes through");
+    Same("", Run("no json\n{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n", (_, _) => throw new HttpRequestException("gone")), "nobody waits for these");
+    // The hub moved: the app knows where to.
+    Same("ok", JsonDocument.Parse(Run(call, (q, _) => q.RequestUri!.Host == "jar" ? throw new HttpRequestException("gone") : Json("{\"id\":7,\"result\":\"ok\"}"), () => "http://new/mcp")).RootElement.Text("result")); Same(2, asked.Count);
+});
+Test("reports: a clock that runs on is no news to a newer hub, which takes them packed", () =>
+{
+    var isNew = false; List<(string Text, int Size, bool IsPacked)> got = [];
+    var settings = Paired(); var hub = new Hub(settings, "t", new Stub(q =>
+    {
+        var raw = q.Content!.ReadAsByteArrayAsync().Result; var isPacked = q.Content.Headers.ContentEncoding.Contains("gzip");
+        using var from = new StreamReader(isPacked ? new System.IO.Compression.GZipStream(new MemoryStream(raw), System.IO.Compression.CompressionMode.Decompress) : new MemoryStream(raw));
+        got.Add((from.ReadToEnd(), raw.Length, isPacked)); var a = new HttpResponseMessage(HttpStatusCode.NoContent); if (isNew) a.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip"); return a;
+    }));
+    Same(("", "Nothing was sent yet."), (hub.Reports.Words(NOW), hub.Reports.Whole()));
+    bool At(int sec, string step = "Build", int? runs = null) { hub.Tell([Cards.Of("Claude", true, [new("Terminal", "opus", Turn.Running, NOW) { Id = "s", Folder = "shop", Subs = [new(Mark.Now, step) { Time = Cards.Span(TimeSpan.FromSeconds(runs ?? sec)), Runs = runs ?? sec }] }], NOW) with { Tool = "claude" }]); return hub.Send(NOW.AddSeconds(sec), default).Result; }
+    Same((true, true, true), (At(0), At(1), At(2)), "an older one needs the times"); isNew = true; At(3);
+    Same((false, false), (At(4), At(17)), "nothing but the clock"); Same(true, At(18), "a sign of life"); Same(true, At(19, "Test", 0), "a step"); Same(false, At(20, "Test", 1));
+    Same((true, false), (got[^1].IsPacked, got[3].IsPacked)); Same(true, got[^1].Size < 700, got[^1].Size.ToString()); Same(0, JsonDocument.Parse(got[^1].Text).RootElement.GetProperty("tools")[0].GetProperty("lines").EnumerateArray().Last().GetProperty("runs").GetInt32());
+    var words = hub.Reports.Words(NOW.AddSeconds(20)); Same(true, words.StartsWith("6 status reports in the last minute, ") && words.Contains(": 5 because something changed, 1 to say"), words);
+    Same(true, hub.Reports.Whole().Contains("\"text\": \"Test\"")); Same("No status report in the last minute.", hub.Reports.Words(NOW.AddSeconds(200)));
+    settings.HubToken = KeyOf('9'); isNew = false; At(40); At(41); Same(false, got[^1].IsPacked, "another hub may be older");
+});
+Test("the settings window tells what was sent, and switches looking there first", () => Picture.OnScreen(() =>
+{
+    var home = SetupHome("window2"); Directory.CreateDirectory(Path.Combine(home, ".claude")); ToolSetup.Set(ToolsIn(home).Single(p => p.Id == "claude"), "http://jar.lan:8420/mcp", KeyOf('a'));
+    var settings = Paired(); var web = new Stub(_ => new(HttpStatusCode.NoContent)); var setup = new Setup(settings, ToolsIn(home), [], "x", web, AdviceIn(home));
+    var hub = new Hub(settings, "t", web) { Setup = setup }; hub.Tell([]); hub.Send(DateTimeOffset.UtcNow, default).Wait();
+    bool Is() => Advice.IsOn(AdviceIn(home)[0]);
+    using var window = new SettingsWindow(settings, Tools.All(), () => { }, hub, []) { Opacity = 0, ShowInTaskbar = false }; window.Show();
+    var words = Picture.All(window).OfType<Label>().Single(l => l.Name == "HubReports"); Same((true, true), (words.Visible, words.Text.StartsWith("1 status report in the last minute")));
+    var needs = TextRenderer.MeasureText("60 status reports in the last minute, 1000 KB: 60 because something changed, 60 to say that this PC is still there.", words.Font, new(words.Width, 0), TextFormatFlags.WordBreak); Same(true, needs.Height <= words.Height, "it fits");
+    Same((true, true), (window.First.Checked, Is())); window.First.Checked = false; Same((false, false), (settings.First, Is())); window.First.Checked = true; Same((true, true), (settings.First, Is()));
+    Picture.HubRow(window).Act.PerformClick(); Same((null, false, false), (settings.First, Is(), words.Visible), "without a hub nobody is sent there");
+    using var trial = new SettingsWindow(new(), Tools.All(), () => { }, new Hub(new(), "t"), []) { Opacity = 0, ShowInTaskbar = false }; trial.Show(); trial.First.Checked = false;
+    using var report = new ReportWindow(hub.Reports) { Opacity = 0, ShowInTaskbar = false }; report.Show(); Same((true, true), (report.Whole.Text.StartsWith("Sent at "), report.Whole.Text.Contains("\"v\": 1")));
+    report.Controls.OfType<Button>().Single().PerformClick(); report.Close();
+    using var none = new ReportWindow(new()); Same("Nothing was sent yet.", none.Whole.Text);
 }));
 Test("the settings window finds the hub", () => Picture.OnScreen(() =>
 {
@@ -2154,6 +2334,7 @@ Test("history: what a person and Claude wrote, and nothing else", () =>
 });
 Test("history: a log is read in parts, and a line too long is passed over", () =>
 {
+    Directory.CreateDirectory(temp);
     var path = Path.Combine(temp, "lines.txt"); File.WriteAllText(path, "aa\n\nbbb\n" + new string('c', 50) + "\ndd\ne");
     var (one, at, isMore) = Talks.Lines(path, 0, 9); Same(("0:aa 4:bbb", 8L, true), (string.Join(" ", one.Select(l => $"{l.N}:{l.Text}")), at, isMore));
     (one, at, isMore) = Talks.Lines(path, at, 9); Same((0, 59L, true), (one.Count, at, isMore));
@@ -2192,6 +2373,23 @@ Test("history: Cursor, Cline, Roo Code and the chat in VS Code", () =>
     Same(("P:Why?|A:Because.", false), (Told(all["Cursor/t1"].Read(0)), all["Cursor/t1"].HasTimes)); var c = all["Cline/s1"].Read(0)!; Same(("P:Do|A:Ok", "Task", "api", true), (Told(c), c.Title, c.Project, c.All[0].At is null && c.All[1].At == NOW));
     Same("P:First|A:Said|P:More|A:End", Told(all["Roo Code/r1"].Read(0))); Same("", Told(all["Cline/o1"].Read(0)));
     var v = all["VS Code chat/v1"].Read(0)!; Same(("P:One|A:Yes!|P:Two|A:acd", "Named", 4L), (Told(v), v.Title, v.At)); Same("P:Two|A:acd", Told(all["VS Code chat/v1"].Read(4)), "the last ones may have grown");
+});
+Test("history: Qwen Code, Goose and Continue", () =>
+{
+    Write("talk5/qwen/projects/p1/chats/q1.jsonl", new { type = "user", cwd = "/w/shop", timestamp = NOW, message = new { role = "user", parts = new object[] { new { text = "Why?" } } } }, new { type = "assistant", timestamp = NOW, message = new { parts = new object[] { new { text = "hm", thought = true }, new { text = "Because." } } } }, new { type = "tool_result", message = new { parts = new object[] { new { text = "no" } } } }, new { type = "assistant", isSidechain = true, message = new { parts = new object[] { new { text = "no" } } } });
+    Write("talk5/continue/sessions/c1.json", new { sessionId = "c1", title = "Named", workspaceDirectory = "file:///c%3A/work/shop", history = new object[] { new { message = new { role = "user", content = "Do" } }, new { message = new { role = "assistant", content = new object[] { new { type = "text", text = "Ok" } } } }, new { message = new { role = "tool", content = "no" } }, new { other = 1 } } });
+    Write("talk5/continue/sessions/sessions.json", (object)new object[] { new { sessionId = "c1" } }); Write("talk5/continue/sessions/c2.json", new { history = Array.Empty<object>() });
+    Directory.CreateDirectory(Path.Combine(temp, "talk5/goose")); var s = NOW.ToUnixTimeSeconds();
+    using (var db = new Db(Path.Combine(temp, "talk5/goose.db"))) db.Do($$"""
+        CREATE TABLE sessions (id TEXT, name TEXT, working_dir TEXT, session_type TEXT); CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content_json TEXT, created_timestamp INT);
+        INSERT INTO sessions VALUES ('g1', 'Cart', '/w/shop', 'user'), ('g2', 'sub', '', 'sub_agent');
+        INSERT INTO messages VALUES (1, 'g1', 'user', '[{"type":"text","text":"Ask"}]', {{s}}), (2, 'g1', 'assistant', '[{"type":"toolRequest","id":"x"},{"type":"text","text":"Answer"}]', {{s}}000), (3, 'g1', 'user', '[{"type":"toolResponse","id":"x"}]', {{s}}), (4, 'g2', 'user', '[{"type":"text","text":"no"}]', {{s}});
+        """);
+    using (var db = new Db(Path.Combine(temp, "talk5/odd.db"))) db.Do("CREATE TABLE sessions (id TEXT); CREATE TABLE messages (id INTEGER)");
+    IEnumerable<Talk> Of(string goose) => Talks.All(TalkPlaces(Path.Combine(temp, "none")) with { Qwen = Path.Combine(temp, "talk5/qwen"), Continue = Path.Combine(temp, "talk5/continue"), Goose = Path.Combine(temp, "talk5", goose) }, []);
+    var all = Of("goose.db").ToDictionary(t => $"{t.Name}/{t.Session}"); Same(4, all.Count);
+    var q = all["Qwen Code/q1"].Read(0)!; Same(("P:Why?|A:Because.", "shop"), (Told(q), q.Project)); var c = all["Continue/c1"].Read(0)!; Same(("P:Do|A:Ok", "Named", "shop"), (Told(c), c.Title, c.Project));
+    var g = all["Goose/g1"].Read(0)!; Same(("P:Ask|A:Answer", "Cart", "shop", true), (Told(g), g.Title, g.Project, g.All.All(m => m.At == NOW.AddTicks(-(NOW.Ticks % TimeSpan.TicksPerSecond))))); Same(false, Of("odd.db").Any(t => t.Tool == "goose"));
 });
 Test("history: OpenCode, Kilo Code and Hermes from their databases", () =>
 {

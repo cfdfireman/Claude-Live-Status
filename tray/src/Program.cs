@@ -15,6 +15,12 @@ static class Program
             DocsHook.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), Settings.Load()).GetAwaiter().GetResult();
             return;
         }
+        // An AI tool that can only start a program asks the hub through this one.
+        if (args is [Bridge.Argument])
+        {
+            Bridge.Run(Environment.GetEnvironmentVariable).GetAwaiter().GetResult();
+            return;
+        }
         // The hub's installer pairs this computer before it starts the app: 0 is paired.
         if (args is [Hub.Argument, var hub, var code])
         {
@@ -25,7 +31,11 @@ static class Program
         }
         var only = new Mutex(true, @"Local\LiveStatusTray" + (Settings.IsOwn ? "" : "-trial"), out var isFirst);
         if (!isFirst) return;
-        if (Settings.IsOwn) DocsHook.Follow(DocsHook.Places(), Environment.ProcessPath!);
+        if (Settings.IsOwn)
+        {
+            DocsHook.Follow(DocsHook.Places(), Environment.ProcessPath!);
+            if (Settings.Load().HubUrl is { Length: > 0 } at) ToolSetup.Follow(ToolSetup.Places(), at, at);
+        }
         ApplicationConfiguration.Initialize();
         Look.Use(Settings.Load().Theme);
         var tray = new Tray(args is [Updater.Argument]);

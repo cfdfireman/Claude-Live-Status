@@ -128,26 +128,35 @@ the AI tools of all your computers on one page, and shared docs for them. To add
 From then on "Open Emberjar hub" in the icon's menu brings you to it.
 
 Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).
-"Disconnect" ends it.
+"Disconnect" ends it. The app looks once a second and sends a report only when something changed, or else every 15 seconds, so that the hub knows this computer is there; with
+Emberjar 0.1.9 or later a clock that merely runs on is no change. The settings show how many went out in the last minute and why, and "Show the last report" shows the last one word for word.
 
 **Your AI tools too:** "Connect my AI tools" in the settings writes one entry, `emberjar`, with the hub's address and a key of its own, into the
-settings of each AI tool found here: Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline
-and Hermes. They can then search your docs and the conversation history. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
+settings of each AI tool found here: Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline,
+Hermes, Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Claude Desktop and Kiro can't reach a server
+in your own network by themselves, so they start this app for it, which carries their questions to your hub. All of them can then search your docs and the conversation history. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
 its end. A file with comments or in an unknown form is left alone. The hub's Connect page can start this too, and can take the entries out again;
-the app then tells you. Switch off "Let the hub's page set this PC up" to forbid it. Android Studio has to be connected by hand.
+the app then tells you. Switch off "Let the hub's page set this PC up" to forbid it. Android Studio, the other JetBrains programs, LM Studio and Continue have to be connected by hand; the hub's Connect page has the steps. The ChatGPT
+desktop app uses the settings of Codex.
+
+**Look in Emberjar first**, on by itself for each connected tool, which the app tells you: a few lines among the tool's own instructions for all projects
+say to search the conversation history and the docs in Emberjar first. They stand in a file `emberjar.md` of their own where the tool reads such, or between two marks in
+the tool's file (`AGENTS.md`, `GEMINI.md` and the like), with a copy of it as it was beside it. "Tell my AI tools to look in Emberjar first" in the settings takes
+them out again, and so does "Disconnect". Lines you take out by hand stay out until you connect the tool anew. Cursor, Amp, Warp, Claude Desktop and Android Studio take such lines only in their own
+windows. An AI decides itself which tool it calls: this makes it likely, not certain.
 
 **Docs for each prompt**, on by itself once the hub has answered, which the app tells you: name a library your project uses in a prompt, and the passages of its docs that fit go along
 with it, without the AI having to ask. It adds one entry to the hooks of Claude Code
 (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`; type `/hooks` there once to allow it) and Gemini CLI (`~/.gemini/settings.json`), where they
 are set up. All else in these files stays, and the file as it was is kept beside it. "Look up docs for each prompt" in the settings switches it off, and it then stays off. While it is on, **each prompt is sent to your hub**, up
 to 8,000 characters, with the names of the packages in it that `package.json`, `requirements.txt` or `pyproject.toml` list. The hub uses it
-for that one search and keeps nothing of it. If the hub can't be reached, the prompt goes on without docs after two seconds. Cursor and
+for that one search and keeps nothing of it. Where you keep conversations on the hub (below), up to two passages of earlier ones that share several telling words with the prompt go along too. If the hub can't be reached, the prompt goes on without docs after two seconds. Cursor and
 Copilot have no way to add something to a prompt. "Disconnect" takes the entries out again; do so before you remove the app.
 
 **Conversation history**, off until you switch it on here or on the hub's History page: what you and the AI tools write to each other goes to your
 hub, where all your connected tools can search it. "From now on" leaves out all that was said before; "Earlier ones too" sends that as well. It
-works for Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot with its chat in VS Code, Cursor, OpenCode, Kilo Code, Cline, Roo Code and
-Hermes, as far as they are ticked under "AI tools". Sent are the messages, up to 20,000 characters each, with the title, the name of the project's
+works for Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot with its chat in VS Code, Cursor, OpenCode, Kilo Code, Cline, Roo Code,
+Hermes, Qwen Code, Goose and Continue, as far as they are ticked under "AI tools". Sent are the messages, up to 20,000 characters each, with the title, the name of the project's
 folder and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like
 a password or key is replaced by `[secret]` before anything is sent; **the common kinds are recognized, not every one**. A hub at a plain
 address of numbers has to prove each time that it is yours. How far each conversation was sent stands beside the settings, in a file that ends

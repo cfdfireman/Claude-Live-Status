@@ -6,16 +6,18 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.13.0:
+
+- **Your AI tools look in Emberjar first:** each connected tool now gets a few marked lines in its own instructions: search the conversation history and the docs first, whichever AI tool the conversation was held with. The app tells you when it adds them, a copy of each file is kept, and "Tell my AI tools to look in Emberjar first" in the settings takes them out again. An AI still decides itself what it calls.
+- **Earlier conversations come along:** where you keep conversations on your hub, passages that fit your prompt go along with it, as docs do, in Claude Code, Codex and Gemini CLI. Needs Emberjar 0.1.9.
+- **More AI tools:** "Connect my AI tools" now also knows Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Conversations held in Qwen Code, Goose and Continue join the history.
+- **Far less traffic:** a status report goes out only when something really changed, or every 15 seconds, and packed. Until now a running clock alone made it send one each second. Needs Emberjar 0.1.9.
+- **See what is sent:** the settings tell how many status reports went to your hub in the last minute and why, and show the last one word for word. In the picture of your data these reports are gray, so that they do not look like work.
+- **When your hub gets another address,** the connected AI tools now follow as well.
+
 New in 0.12.0:
 
 - **Conversation history:** what you and your AI tools write to each other can go to your Emberjar hub, for all your tools to search. It is off until you choose "From now on" or "Earlier ones too" in the settings, or on the hub's History page. What looks like a password or key is taken out first; not every one can be recognized. Needs Emberjar 0.1.8.
 - **"Let the hub's page set this PC up"** is the new name of "Let the hub's page connect AI tools here". It now also covers switching the history on. The app tells you when the page has changed something.
 - **Updating the plugin:** the line the app copies now also works where Claude Code came with its desktop app or VS Code and a terminal does not know the word `claude`. Run it in PowerShell.
 - **Data on its way:** the words beneath the picture now name docs and web pages first. Until now the constant talk of a tool with its AI model hid what your Emberjar hub was doing.
-
-New in 0.11.0:
-
-- **Time left, always:** each tool at work now shows about how long it may still need. With a list of steps it goes by how long your steps took, from the first finished step on. Without one it is a rough guess from how long your earlier turns took, and it says so.
-- **Connect my AI tools:** one button in the settings gives every AI tool found on this PC your Emberjar hub's address and a key, so that it can search your docs. The hub's Connect page can do the same; a switch in the settings forbids it. Needs Emberjar 0.1.7.
-- **Tooltips:** hold the pointer over any setting or menu entry to see what it does.
-- **Data on its way** now also shows when an AI tool talks to its model. How much that is, no tool tells.
