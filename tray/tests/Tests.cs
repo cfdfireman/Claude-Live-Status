@@ -359,6 +359,24 @@ Test("limits: Claude's are read from the store of the plugin, Codex's from its l
     Directory.CreateDirectory(Path.Combine(home, "projects"));
     Same("5 hours", new ClaudeSource(home).Look(NOW).All[0].Text);
 
+    // A plugin too old to keep them is named, with what updates it.
+    var old = Path.Combine(temp, "oldplugin");
+    string Hints() => string.Join("|", new ClaudeSource(old).Look(NOW).All.Select(s => $"{s.Text}>{s.Copy}"));
+    void Installed(object plugins) => Write("oldplugin/plugins/installed_plugins.json", new { version = 2, plugins });
+    Directory.CreateDirectory(Path.Combine(old, "projects"));
+    Same("", Hints(), "no plugin");
+    var update = "claude plugin marketplace update my.shop-1; claude plugin update live-status@my.shop-1";
+    Installed(new Dictionary<string, object> { ["other@x"] = new[] { new { version = "1.0.0" } }, ["live-status@my.shop-1"] = new[] { new { version = "1.12.1" }, new { version = "?" } } });
+    Same($"Usage limits need the plugin 1.15.0, here is 1.12.1>{update}|Click to copy the update, then run it in a terminal>{update}", Hints());
+    Same("", string.Join("|", new ClaudeSource(home).Look(NOW).All.Where(s => s.Copy != "").Select(s => s.Text)), "limits are known");
+    foreach (var (key, version) in new[] { ("live-status@a", "1.15.0"), ("live-status@a", "2.0"), ("live-status@a", "new"), ("live-status@a; calc", "1.0.0"), ("live-status@a\n", "1.0.0"), ("live-status@-x", "1.0.0"), ("live-statusx@a", "1.0.0") })
+    {
+        Installed(new Dictionary<string, object> { [key] = new[] { new { version } } });
+        Same("", Hints(), key + version);
+    }
+    Installed(7); Same("", Hints());
+    File.WriteAllText(Path.Combine(old, "plugins/installed_plugins.json"), "{"); Same("", Hints(), "torn");
+
     object Count(object? limits) => Ev(2, "event_msg", new { type = "token_count", info = new { total_token_usage = new { input_tokens = 15000, cached_input_tokens = 12000, output_tokens = 400 } }, rate_limits = limits });
     var r = Read(new CodexReader(), Count(new { primary = new { used_percent = 12.5, window_minutes = 300, resets_at = NOW.AddHours(2).ToUnixTimeSeconds() }, secondary = new { used_percent = 40, window_minutes = 10080, resets_in_seconds = 3600 } }), Count(null));
     Same(new Tokens(3000, 400, 12000), r.Used);
@@ -727,7 +745,14 @@ Test("updates: whether there is none, or nobody could say", () =>
     var exe = Path.Combine(temp, "ask", "app.exe");
     Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
     using var stop = new CancellationTokenSource();
-    Same(new Updater.Answer(null, true), new Updater(exe, new(99, 0, 0)).Fetch("", stop.Token).Result, "needs the net:");
+    // The net may fail for a moment: three times is a failure.
+    var none = new Updater.Answer(null, false);
+    for (var i = 0; i < 3 && !none.IsSure; i++)
+    {
+        if (i > 0) Thread.Sleep(2000);
+        none = new Updater(exe, new(99, 0, 0)).Fetch("", stop.Token).Result;
+    }
+    Same(new Updater.Answer(null, true), none, "needs the net:");
     Same(0, Directory.GetFiles(Path.GetDirectoryName(exe)!).Length);
     // A folder that is not there: found, but it cannot be laid down.
     var told = "";
@@ -1793,6 +1818,13 @@ static partial class Picture
             popup.Tell([.. last]);
             popup.Fit();
             using (var full = new Bitmap(popup.Width, popup.Height)) { popup.DrawToBitmap(full, new(Point.Empty, popup.Size)); full.Save(Path.Combine(into, "tester-opened.png"), ImageFormat.Png); }
+            // Claude's limits are not known, for its plugin is too old.
+            var shop = Path.Combine(into, "old");
+            Directory.CreateDirectory(Path.Combine(shop, "plugins"));
+            File.WriteAllText(Path.Combine(shop, "plugins", "installed_plugins.json"), """{"plugins":{"live-status@shop":[{"version":"1.12.1"}]}}""");
+            popup.Tell([new Found(true, [new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Web shop", Id = "w", Done = 1, Total = 3, Pending = 1, Subs = [new(Mark.Now, "Write the checkout")] }]) { LimitsHint = Limits.Hint(shop) }.Card("Claude", now) with { Tool = "claude" }]);
+            popup.Fit();
+            using (var full = new Bitmap(popup.Width, popup.Height)) { popup.DrawToBitmap(full, new(Point.Empty, popup.Size)); full.Save(Path.Combine(into, "hint.png"), ImageFormat.Png); }
             using (var isl = new Island(new(), null)) { isl.Opened(); isl.Tell(last); using var p = isl.Picture(96); p.Save(Path.Combine(into, "tester-island.png"), ImageFormat.Png); }
             Painter.Toggle("Claude|h|agents");
             // Limits, the road map and suggestions, closed and open.

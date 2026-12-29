@@ -25,6 +25,7 @@ it tells itself, or how long agents of its kind took before. It is a guess, mark
 
 - **Usage limits** of Claude and Codex, with a bar each, when they start anew, and whether they last at the present pace. Codex writes its
   limits down itself. Claude Code gives them only to a plugin, so for Claude's you need the plugin of this repository, 1.15.0 or later.
+  With an older one the list says so, and a click copies the line that updates it.
 - **Tokens** a session has used so far, without what came from the cache: Claude, Codex, Gemini and Hermes.
 - **Suggestions** that Claude's agents made on the way. One line opens the list, and a click on one copies it, to paste into your prompt.
 - **Road map:** where the project's folder has a `docs/roadmap.json`, how far it is, about how long it still takes, and at once what waits
