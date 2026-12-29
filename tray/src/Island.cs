@@ -6,7 +6,7 @@ namespace LiveStatus;
 
 /// <summary>
 /// A small pill that floats above all windows: who is at work, and at what. A click opens it to the full list, dragging
-/// moves it. It never takes the keyboard from the window a person works in.
+/// moves it, and dropped on the taskbar it stays there. Opened, its edges can be dragged too. It never takes the keyboard from the window a person works in.
 /// </summary>
 public sealed class Island : Form
 {
@@ -22,7 +22,15 @@ public sealed class Island : Form
     public bool IsOpen => _isOpen;
     int _step;
     Point _pressed, _from;
-    bool _isPressed;
+    bool _isPressed, _isFull;
+    /// <summary>Where the mouse is, on the screen.</summary>
+    public Func<Point> Pointer = () => Cursor.Position;
+    Edges _held;
+    Rectangle _before;
+    // Where it stands while an edge is dragged.
+    Rectangle? _sizing;
+    // Nobody tells when the taskbar moves, comes to the front or gives way to a film.
+    readonly System.Windows.Forms.Timer _watch = new() { Interval = 400 };
 
     public Island(Settings settings, ContextMenuStrip? menu)
     {
@@ -35,12 +43,13 @@ public sealed class Island : Form
         ContextMenuStrip = menu;
         Cursor = Cursors.Hand;
         DpiChanged += (_, _) => Draw();
+        _watch.Tick += (_, _) => Follow();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Screens;
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens;
+        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -50,10 +59,28 @@ public sealed class Island : Form
     {
         _cards = Painter.Shown(_all = cards);
         AccessibleDescription = Painter.InWords(_cards);
-        var isWanted = _settings.Island && (!_settings.IslandHides || _isOpen || _cards.Any(c => c.State >= State.Working));
+        _watch.Enabled = _settings.Island && _settings.IslandDocked;
+        if (!_watch.Enabled) _isFull = false;
+        Show(_cards);
+    }
+
+    void Show(Card[] cards)
+    {
+        var isWanted = _settings.Island && !_isFull && (!_settings.IslandHides || _isOpen || cards.Any(c => c.State >= State.Working));
         if (isWanted && !Visible) { Draw(); Show(); Draw(); }
         else if (!isWanted && Visible) { _isOpen = false; Hide(); }
         else if (Visible) Draw();
+    }
+
+    // On the taskbar: before it, along with it, and out of the way of a full screen.
+    void Follow()
+    {
+        if (_isPressed || _cards.Length == 0 || Taskbar.Find() is not { } bar) return;
+        var isFull = Taskbar.IsFull(bar.Screen);
+        if (isFull != _isFull) { _isFull = isFull; Show(_cards); }
+        if (!Visible) return;
+        if (Place(Size) != Location) Draw();
+        Taskbar.Raise(Handle);
     }
 
     public void Turn(int step) { _step = step; if (Visible) Draw(); }
@@ -86,11 +113,12 @@ public sealed class Island : Form
         string ToolOf(string called) => CardOf(called) is { } c && Figures.Has(c.Tool) ? c.Tool : "";
         int Before(string called) => P(ToolOf(called) == "" ? 22 : 30);
         var need = P(28) + parts.Sum(p => Before(p.s.Name) + p.Name + p.About) + P(14) * (parts.Count - 1);
-        var wide = _isOpen ? P(Painter.Wide) : Math.Clamp(need, P(Narrow), P(Widest));
+        var screen = MostRoom();
+        var wide = _isOpen ? _sizing?.Width ?? Sizer.Wide(_settings, screen, dpi) : Math.Clamp(need, P(Narrow), P(Widest));
         // The lid at the top closes it; beneath, the list is as long as the screen allows and can be scrolled.
         var whole = Painter.Tall(_cards, dpi) + P(6);
-        var tall = _isOpen ? P(Lid) + Math.Min(whole, Math.Max(200, MostHigh() - P(Lid + 16))) : P(High);
-        _scroll = _isOpen ? Math.Clamp(_scroll, 0, whole - (tall - P(Lid))) : 0;
+        var tall = _isOpen ? _sizing?.Height ?? Sizer.High(_settings, P(Lid) + whole, Math.Max(200, screen.Height - P(16)), dpi) : Pill(dpi);
+        _scroll = _isOpen ? Math.Clamp(_scroll, 0, Math.Max(0, whole - (tall - P(Lid)))) : 0;
         // Drawn as on a screen and then copied: right into a picture Windows draws text as if on black, which looks torn on a light island.
         using var flat = new Bitmap(wide, tall, PixelFormat.Format32bppRgb);
         using (var onto = Graphics.FromImage(flat))
@@ -105,7 +133,9 @@ public sealed class Island : Form
                 using (var lid = new SolidBrush(Theme.Back)) g.FillRectangle(lid, 0, 0, wide, P(Lid));
                 using var arrow = new Pen(Theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.DrawLines(arrow, [new Point(wide / 2 - P(7), P(12)), new(wide / 2, P(7)), new(wide / 2 + P(7), P(12))]);
+                // It points to where the list goes when it closes.
+                var (foot, tip) = _settings.IslandDocked ? (P(7), P(12)) : (P(12), P(7));
+                g.DrawLines(arrow, [new Point(wide / 2 - P(7), foot), new(wide / 2, tip), new(wide / 2 + P(7), foot)]);
             }
             else
             {
@@ -178,7 +208,7 @@ public sealed class Island : Form
         if (_cards.Length == 0) return;
         _ = Handle;
         using var image = Picture(DeviceDpi);
-        var at = _isPressed && _isMoved ? Location : Place(image.Size);
+        var at = _sizing?.Location ?? (_isPressed && _isMoved ? Location : Place(image.Size));
         if (Bounds != new Rectangle(at, image.Size)) Bounds = new(at, image.Size);
         var screen = GetDC(IntPtr.Zero);
         var memory = CreateCompatibleDC(screen);
@@ -193,7 +223,9 @@ public sealed class Island : Form
         finally { SelectObject(memory, old); DeleteObject(bits); DeleteDC(memory); ReleaseDC(IntPtr.Zero, screen); }
     }
 
-    int MostHigh() => Screen.FromPoint(new(_settings.IslandX ?? 0, _settings.IslandY ?? 0)).WorkingArea.Height;
+    Rectangle MostRoom() => (_settings.IslandDocked ? Screen.PrimaryScreen! : Screen.FromPoint(new(_settings.IslandX ?? 0, _settings.IslandY ?? 0))).WorkingArea;
+    // A small taskbar gets a smaller pill.
+    int Pill(int dpi) => _settings.IslandDocked && Taskbar.Find() is { } bar && bar.At.Width > bar.At.Height ? Math.Clamp(bar.At.Height - Painter.Px(4, dpi), Painter.Px(26, dpi), Painter.Px(High, dpi)) : Painter.Px(High, dpi);
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -214,6 +246,7 @@ public sealed class Island : Form
     // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
     Point Place(Size size)
     {
+        if (_settings.IslandDocked && Taskbar.Find() is { } bar) return Taskbar.Place(bar, size, _settings.IslandDockX, _isOpen, Painter.Px(8, DeviceDpi));
         var first = Screen.PrimaryScreen!.WorkingArea;
         var middle = new Point(_settings.IslandX ?? first.Left + first.Width / 2, _settings.IslandY ?? first.Top + Painter.Px(8, DeviceDpi));
         return Within(middle, size, Screen.FromPoint(middle).WorkingArea);
@@ -228,16 +261,23 @@ public sealed class Island : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left) (_isPressed, _isMoved, _pressed, _from) = (true, false, Cursor.Position, Location);
+        if (e.Button != MouseButtons.Left) return;
+        (_isPressed, _isMoved, _pressed, _from, _before) = (true, false, Pointer(), Location, Bounds);
+        _held = EdgesAt(e.Location);
     }
+
+    // On the taskbar the open list stands on it, so its foot stays.
+    Edges EdgesAt(Point p) => _isOpen ? Sizer.At(p, Size, Edges.Left | Edges.Right | (_settings.IslandDocked && !IsHung ? Edges.Top : Edges.Bottom), DeviceDpi) : Edges.None;
+    bool IsHung => Taskbar.Find() is { } bar && bar.At.Width > bar.At.Height && bar.At.Top + bar.At.Height / 2 < bar.Screen.Top + bar.Screen.Height / 2;
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!_isPressed) return;
-        var (dx, dy) = (Cursor.Position.X - _pressed.X, Cursor.Position.Y - _pressed.Y);
+        if (!_isPressed) { Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
+        var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
         if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
         _isMoved = true;
+        if (_held != Edges.None) { _sizing = Sizer.Drag(_before, _held, dx, dy, MostRoom(), DeviceDpi); Draw(); return; }
         Location = new(_from.X + dx, _from.Y + dy);
     }
 
@@ -246,12 +286,37 @@ public sealed class Island : Form
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left || !_isPressed) return;
         _isPressed = false;
-        if (_isMoved)
+        if (_sizing is { } sized)
         {
-            (_settings.IslandX, _settings.IslandY) = (Location.X + Width / 2, Location.Y);
-            Saving.Try(_settings.Save);
+            _sizing = null;
+            Sizer.Keep(_settings, _held, sized.Size, DeviceDpi);
+            Drop(sized);
         }
-        else Click(e.Y);
+        else if (_isMoved) Drop(Bounds);
+        else if (_held == Edges.None) Click(e.Y);
+        _held = Edges.None;
+        Draw();
+    }
+
+    /// <summary>Where it was let go: on the taskbar it stays on it, pulled off it floats again.</summary>
+    public void Drop(Rectangle at)
+    {
+        var bar = Taskbar.Find();
+        // The open list only stands by the taskbar: to widen it is not to pull it off.
+        var isOn = bar is not null && (_held != Edges.None ? _settings.IslandDocked : Taskbar.Holds(bar, at, _settings.IslandDocked, Painter.Px(40, DeviceDpi)));
+        if (isOn) (_settings.IslandDocked, _settings.IslandDockX) = (true, at.X + at.Width / 2);
+        else (_settings.IslandDocked, _settings.IslandX, _settings.IslandY) = (false, at.X + at.Width / 2, at.Y);
+        _watch.Enabled = _settings.Island && isOn;
+        Saving.Try(_settings.Save);
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        var at = EdgesAt(e.Location);
+        if (at == Edges.None) return;
+        Sizer.Forget(_settings, at);
+        Saving.Try(_settings.Save);
         Draw();
     }
 

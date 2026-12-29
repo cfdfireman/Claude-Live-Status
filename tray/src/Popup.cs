@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace LiveStatus;
 
-/// <summary>The small window over the tray: a row for each tool. Closes as soon as something else is clicked.</summary>
+/// <summary>The small window over the tray: a row for each tool. Its edges can be dragged. Closes as soon as something else is clicked.</summary>
 public sealed class Popup : Form
 {
     Point _at;
@@ -15,9 +15,17 @@ public sealed class Popup : Form
     /// <summary>How often a second the figures move.</summary>
     public void Pace(int often) => _moving.Interval = 1000 / often;
     int _step = 6;
+    readonly Settings _settings;
+    Edges _held;
+    Point _pressed;
+    Rectangle _from;
+    bool _isSized;
+    /// <summary>Where the mouse is, on the screen.</summary>
+    public Func<Point> Pointer = () => Cursor.Position;
 
-    public Popup()
+    public Popup(Settings? settings = null)
     {
+        _settings = settings ?? new();
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -40,7 +48,7 @@ public sealed class Popup : Form
         AccessibleDescription = Painter.InWords(_cards);
         if (!Visible) return;
         // More or fewer steps: it grows away from the taskbar.
-        if (ClientSize.Height != High()) { Fit(); Place(); }
+        if (_held == Edges.None && ClientSize.Height != High()) { Fit(); Place(); }
         Scroll(0);
         Invalidate();
     }
@@ -59,15 +67,22 @@ public sealed class Popup : Form
         Activate();
     }
 
+    // It stands by the taskbar and grows away from it.
+    bool IsBelow { get { var screen = Screen.FromPoint(_at).WorkingArea; return _at.Y >= screen.Top + screen.Height / 2; } }
+    Edges Free => Edges.Left | Edges.Right | (IsBelow ? Edges.Top : Edges.Bottom);
+
     void Place()
     {
         var (at, screen) = (_at, Screen.FromPoint(_at).WorkingArea);
         var gap = Painter.Px(10, DeviceDpi);
         Location = new(Math.Clamp(at.X - Width / 2, screen.Left + gap, Math.Max(screen.Left + gap, screen.Right - Width - gap)),
-            at.Y < screen.Top + screen.Height / 2 ? screen.Top + gap : Math.Max(screen.Top + gap, screen.Bottom - Height - gap));
+            !IsBelow ? screen.Top + gap : Math.Max(screen.Top + gap, screen.Bottom - Height - gap));
     }
 
-    int High() => Math.Clamp(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi), Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)));
+    int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)), Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
+
+    /// <summary>The size was changed elsewhere.</summary>
+    public void Resized() { if (Visible) { Fit(); Place(); Scroll(0); } }
 
     void Scroll(int by)
     {
@@ -78,11 +93,48 @@ public sealed class Popup : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        Cursor = Painter.At(_cards, e.Y + _scroll, DeviceDpi).Key != "" ? Cursors.Hand : Cursors.Default;
+        if (_held != Edges.None)
+        {
+            var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
+            if (!_isSized && Math.Abs(dx) < 3 && Math.Abs(dy) < 3) return;
+            _isSized = true;
+            Bounds = Sizer.Drag(_from, _held, dx, dy, Screen.FromPoint(_at).WorkingArea, DeviceDpi);
+            Scroll(0);
+            return;
+        }
+        Cursor = Sizer.CursorFor(Sizer.At(e.Location, ClientSize, Free, DeviceDpi)) is { } sizing ? sizing : Painter.At(_cards, e.Y + _scroll, DeviceDpi).Key != "" ? Cursors.Hand : Cursors.Default;
+    }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left) (_held, _pressed, _from, _isSized) = (Sizer.At(e.Location, ClientSize, Free, DeviceDpi), Pointer(), Bounds, false);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_held == Edges.None) return;
+        if (_isSized)
+        {
+            Sizer.Keep(_settings, _held, Size, DeviceDpi);
+            // It stays where it was dragged to, for as long as it is open.
+            _at.X = Left + Width / 2;
+            Saving.Try(_settings.Save);
+        }
+        _held = Edges.None;
+        Resized();
+    }
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (Sizer.At(e.Location, ClientSize, Free, DeviceDpi) is var at && at == Edges.None) return;
+        Sizer.Forget(_settings, at);
+        Saving.Try(_settings.Save);
+        Resized();
     }
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
+        if (_held != Edges.None) return;
         if (e.Button != MouseButtons.Left || Painter.At(_cards, e.Y + _scroll, DeviceDpi).Key is not { Length: > 0 } key) return;
         Painter.Toggle(key);
         Tell(_all);
@@ -91,7 +143,7 @@ public sealed class Popup : Form
     public void Fit()
     {
         BackColor = _theme.Back;
-        ClientSize = new(Painter.Px(Painter.Wide, DeviceDpi), High());
+        ClientSize = new(Sizer.Wide(_settings, Screen.FromPoint(_at).WorkingArea, DeviceDpi), High());
         var round = 2;
         DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
     }

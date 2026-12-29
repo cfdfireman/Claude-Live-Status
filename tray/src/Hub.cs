@@ -101,7 +101,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         tools = cards.Select(c => new
         {
             id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
-            lines = c.All.Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.About, state = s.Mark == Mark.Head ? Lower(s.State) : null }),
+            lines = c.All.Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);
 

@@ -109,7 +109,7 @@ public static class Painter
                 if (s.Mark == Mark.Head)
                 {
                     Pair(P(Edge + 8), wide - P(Edge + 4), title, s.Text, theme.Text, small, s.Time, Look.Of(s.State), top + y, P(20));
-                    TextRenderer.DrawText(g, s.About, small, new Rectangle(P(Edge + 8), top + y + P(19), wide - P(2 * Edge + 12), P(16)), theme.Soft, Left);
+                    Pair(P(Edge + 8), wide - P(Edge + 4), small, s.About, theme.Soft, small, s.Due, theme.Soft, top + y + P(19), P(16));
                 }
                 else Beneath(s, top + y, isIn);
             }
@@ -159,5 +159,5 @@ public static class Painter
     }
 
     public static string InWords(Card[] cards) =>
-        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}" : "")}"))}"));
+        string.Join(". ", cards.Select(c => $"{c.Name}: {(c.Word == "" ? c.Main : c.Word)}{string.Concat(c.Subs.Select(s => $", {s.Sign} {s.Text}{(s.Mark == Mark.Head ? $" ({s.About}), {s.Time}{(s.Due == "" ? "" : ", " + s.Due)}" : "")}"))}"));
 }

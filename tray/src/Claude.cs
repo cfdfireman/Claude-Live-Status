@@ -74,6 +74,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         if (type == "assistant") Answered(line, message, at);
         else if (!Asked(line, message, at)) return;
         LastAt = Json.Later(LastAt, line.Text("timestamp"));
+        List.Runs(Turn == Turn.Running, at);
         FirstAt ??= at;
     }
 
@@ -226,12 +227,13 @@ public sealed class ClaudeSource(string home)
         // Where no step says so, what it is doing right now.
         IEnumerable<Sub> Now(ClaudeReader log, List<(Mark Mark, string)> of, int depth) =>
             log.Turn == Turn.Running && log.Doing != "" && !of.Any(s => s.Mark == Mark.Now) ? [new(Mark.Now, log.Doing, depth)] : [];
+        Pace? PaceOf(ClaudeReader log) => log.Turn == Turn.Running ? log.List.PaceAt(now) : null;
         IEnumerable<Sub> Agent((string Path, ClaudeReader Log) a, int depth)
         {
             yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth) { Time = Cards.Span(now - a.Log.FirstAt) };
             var next = Math.Min(depth + 1, Deepest);
             var own = StepsOf(a.Log);
-            foreach (var s in StepList.Few(own, next, Now(a.Log, own, next).Concat(Under(a.Log, next)).ToList(), Path.GetFileName(a.Path))) yield return s;
+            foreach (var s in StepList.Few(own, next, Now(a.Log, own, next).Concat(Under(a.Log, next)).ToList(), Path.GetFileName(a.Path), PaceOf(a.Log))) yield return s;
         }
         var steps = StepsOf(main);
         var beneath = steps.Any(s => s.Item1 == Mark.Now) ? 1 : 0;
@@ -259,10 +261,12 @@ public sealed class ClaudeSource(string home)
         return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
         {
             Id = id,
-            Subs = StepList.Few(steps, 0, Now(main, steps, 0).Concat(team).ToList()).Concat(beside).ToList(),
+            Subs = StepList.Few(steps, 0, Now(main, steps, 0).Concat(team).ToList(), pace: PaceOf(main)).Concat(beside).ToList(),
             Background = background.Count,
             Done = steps.Count(s => s.Item1 == Mark.Done),
             Total = steps.Count,
+            Pending = steps.Count(s => s.Item1 == Mark.Open),
+            Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
             App = app,

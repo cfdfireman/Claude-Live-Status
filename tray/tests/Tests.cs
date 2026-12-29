@@ -3,6 +3,7 @@
 // dotnet run --project tray/tests -- picture x  draws the popup and the icons, with example data, into folder x
 // dotnet run --project tray/tests -- watch codex 60  tells each change of one tool for 60 seconds
 // dotnet run --project tray/tests -- desktop x  shows the real island for some seconds, clicks it and measures it
+// dotnet run --project tray/tests -- pinned x   shows the island on the real taskbar and opened by it, pictures into folder x
 // dotnet run --project tray/tests -- settings x <hub> <code>  pairs with a real hub in the real settings window, pictures into folder x
 using System.Drawing.Imaging;
 using System.Net;
@@ -70,6 +71,7 @@ if (args is ["sample"])
     w.Look(from);
     return 0;
 }
+if (args is ["pinned", var pins]) { Picture.Pinned(pins); return 0; }
 if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
 if (args is ["find"]) { Console.WriteLine(string.Join(" ", new Finder().All(default).Result)); return 0; }
 if (args is ["follow", var gone, var key]) { Console.WriteLine(new Finder().Again(gone, key, default).Result ?? "not found"); return 0; }
@@ -686,6 +688,153 @@ Test("the test with sample agents goes through every state, and leaves nothing b
     watcher.Look(start);
     Same(before, Left());
 });
+Test("steps: how long they took tells when the others may be done", () =>
+{
+    var plan = (string[] marks) => new { items = marks.Select((m, i) => new { content = "s" + i, status = m }).ToArray() };
+    object Plan(double ago, params string[] marks) => UseAt(ago, "p" + ago, "mcp__ccd_turn__update_plan", plan(marks));
+    object Next(double ago) => UseAt(ago, "n" + ago, "mcp__ccd_turn__update_plan", new { advance = true });
+    Pace Of(params object[] rows) => Read(new ClaudeReader(false), rows).List.PaceAt(NOW);
+    object[] on = [Row("user", 61, "x"), Plan(60, "in_progress", "pending", "pending", "pending"), Next(50), Next(20)];
+    Same((TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(20)), (Of(on).Each!.Value, Of(on).Spent!.Value));
+    // Neither one step nor those ticked off together tell anything.
+    Same(null, Of(on[..3]).Each); Same(null, Of(on[0], on[1], Next(50), Next(49.99), Next(49.98)).Each);
+    // The same list given whole again goes on where it was.
+    Same(Of(on), Of([.. on[..2], Plan(50, "completed", "in_progress", "pending", "pending"), Plan(20, "completed", "completed", "in_progress", "pending")]));
+    // The person was away for 25 minutes, or a question stood open: no step's time runs.
+    Same(new TimeSpan(0, 8, 20), Of(on[0], on[1], Next(50), Row("assistant", 45, Say("ok"), "end_turn"), Row("user", 20, "go on"), Next(20), Next(10)).Each!.Value, "10, 5 and 10 minutes");
+    Same(TimeSpan.FromMinutes(5), Of(on[0], on[1], Next(50), Next(45), UseAt(40, "q", "AskUserQuestion", new { }), Row("user", 0, Result("q"))).Spent!.Value);
+    // The guess: what is left of this one, and the usual time for each after it. One that is late gets a quarter more.
+    var pace = new Pace(TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(4), NOW);
+    Same((6.0, 26.0), ((pace.Due(0)! - NOW).Value.TotalMinutes, (pace.Due(2)! - NOW).Value.TotalMinutes));
+    Same(5.0, ((pace with { Spent = TimeSpan.FromMinutes(20) }).Due(0)! - NOW).Value.TotalMinutes);
+    Same(10.0, ((pace with { Spent = null }).Due(1)! - NOW).Value.TotalMinutes);
+    Same((null, ""), ((pace with { Each = null }).Due(3), pace.Text(null)));
+    // Told as finely as it is worth: to the minute, then five, then a quarter of an hour.
+    string At(double minutes) => NOW.AddMinutes(minutes).ToLocalTime().ToString("t");
+    Same(("~" + At(4), "~" + At(25), "~" + At(120)), (pace.Text(NOW.AddMinutes(3.2)), pace.Text(NOW.AddMinutes(21)), pace.Text(NOW.AddMinutes(106))));
+    Same($"~{NOW.AddDays(1).ToLocalTime():ddd} {At(0)}", pace.Text(NOW.AddDays(1)));
+});
+Test("the list tells what is pending and when it may be done, and so does the hub", () =>
+{
+    var steps = new[] { "completed", "completed", "in_progress", "pending", "pending", "pending", "pending" }.Select((m, i) => new { content = "s" + i, status = m }).ToArray();
+    object Plan(double ago, int at) => UseAt(ago, "p" + ago, "TodoWrite", new { todos = steps.Select((s, i) => new { s.content, status = i < at ? "completed" : i == at ? "in_progress" : "pending" }) });
+    Write("due/projects/shop/s.jsonl", new { type = "user", cwd = @"C:\work\shop", timestamp = Ago(30), message = new { role = "user", content = "x" } }, Plan(30, 0), Plan(20, 1), Plan(10, 2), UseAt(4, "r", "Read", new { file_path = "a" }));
+    Card Look() => new ClaudeSource(Path.Combine(temp, "due")).Look(NOW);
+    string At(double minutes) => "~" + NOW.AddMinutes(minutes).ToLocalTime().ToString("t");
+    var card = Look();
+    // Each took ten minutes and this one has had ten: a quarter more for it, then ten for each of the four.
+    Same($"4 pending · done {At(45)}", card.Subs[0].Due);
+    Same($"10m 0s|{At(15)}|{At(25)}||", string.Join("|", card.Subs.Skip(2).Select(s => s.Time)) + "|");
+    Same($"{At(35)} {At(45)}", string.Join(" ", card.All.Where(s => s.In != "" && s.Mark == Mark.Open).Select(s => s.Time)));
+    using (var doc = JsonDocument.Parse(Hub.Body([card], "t"))) Same($"Claude Code · {card.Subs[0].Due}", doc.RootElement.Items("tools").Single().Items("lines").First().Text("about"));
+    Same(true, Painter.InWords([card]).Contains(card.Subs[0].Due));
+    // Over: nothing is guessed any more, and what was not done is not promised.
+    File.AppendAllText(Path.Combine(temp, "due/projects/shop/s.jsonl"), J(Row("assistant", 1, Say("ok"), "end_turn")) + "\n");
+    Same(("", false), (Look().Subs[0].Due, Look().All.Any(s => s.Time.StartsWith('~'))));
+});
+Test("the list is made larger by its edges, and never too small or off the screen", () =>
+{
+    const Edges All = Edges.Left | Edges.Right | Edges.Top | Edges.Bottom;
+    var size = new Size(400, 300);
+    Same((Edges.Left, Edges.Right, Edges.Top, Edges.Bottom, Edges.None), (Sizer.At(new(2, 150), size, All, 96), Sizer.At(new(399, 150), size, All, 96), Sizer.At(new(200, 0), size, All, 96), Sizer.At(new(200, 295), size, All, 96), Sizer.At(new(10, 150), size, All, 96)));
+    Same((Edges.Right | Edges.Bottom, Edges.Right, Edges.None), (Sizer.At(new(385, 290), size, All, 96), Sizer.At(new(398, 290), size, Edges.Right, 96), Sizer.At(new(200, 0), size, Edges.Left, 96)));
+    Same(5, new[] { Edges.None, Edges.Left, Edges.Top, Edges.Right | Edges.Bottom, Edges.Left | Edges.Bottom }.Select(Sizer.CursorFor).Distinct().Count());
+    Rectangle screen = new(0, 0, 1920, 1040), from = new(500, 200, 400, 300);
+    Same(new Rectangle(400, 200, 500, 300), Sizer.Drag(from, Edges.Left, -100, 50, screen, 96));
+    Same(new Rectangle(500, 200, 460, 340), Sizer.Drag(from, Edges.Right | Edges.Bottom, 60, 40, screen, 96));
+    Same(new Rectangle(500, 0, 400, 500), Sizer.Drag(from, Edges.Top, 0, -900, screen, 96));
+    Same(new Rectangle(600, 360, 300, 140), Sizer.Drag(from, Edges.Left | Edges.Top, 900, 900, screen, 96));
+    var s = new Settings();
+    Same((400, 250, 200), (Sizer.Wide(s, screen, 96), Sizer.High(s, 250, 900, 96), Sizer.High(s, 250, 200, 96)));
+    Sizer.Keep(s, Edges.Left, new(750, 999), 144);
+    Same((500, 0, 750), (s.ListWide, s.ListHigh, Sizer.Wide(s, screen, 144)), "only what was dragged is kept, for any scale");
+    Sizer.Keep(s, Edges.Bottom, new(1, 600), 96);
+    Same((600, 500), (Sizer.High(s, 250, 900, 96), Sizer.High(s, 250, 500, 96)));
+    Sizer.Forget(s, Edges.Right); Sizer.Forget(s, Edges.Top);
+    Same((0, 0), (s.ListWide, s.ListHigh));
+    Same((300, 140, 0), (new Settings { ListWide = 5 }.ListWide, new Settings { ListHigh = 5 }.ListHigh, new Settings { ListWide = -5 }.ListWide));
+});
+Test("pinned to the taskbar: on it, by it where it is too small, and off it with a real pull", () =>
+{
+    Rectangle screen = new(0, 0, 1920, 1080);
+    Taskbar.Bar bar = new(new(0, 1032, 1920, 48), 1700, screen, new(0, 0, 1920, 1032)), top = new(new(0, 0, 1920, 48), 1700, screen, new(0, 48, 1920, 1032)),
+        side = new(new(0, 0, 60, 1080), 60, screen, new(60, 0, 1860, 1080)), hidden = new(new(0, 1078, 1920, 48), 1700, screen, screen);
+    Size pill = new(200, 36), list = new(400, 500);
+    Same((new Point(1492, 1038), new Point(500, 1038), new Point(8, 1038), new Point(1492, 1038)), (Taskbar.Place(bar, pill, null, false, 8), Taskbar.Place(bar, pill, 600, false, 8), Taskbar.Place(bar, pill, 20, false, 8), Taskbar.Place(bar, pill, 1850, false, 8)));
+    Same((new Point(400, 524), new Point(400, 56)), (Taskbar.Place(bar, list, 600, true, 8), Taskbar.Place(top, list, 600, true, 8)), "the open list stands by it");
+    Same((new Point(68, 1036), new Point(1492, 1036)), (Taskbar.Place(side, pill, null, false, 8), Taskbar.Place(hidden, pill, null, false, 8)), "upright or hidden");
+    Same((true, false, true, false), (Taskbar.Holds(bar, new(500, 1010, 200, 36), false, 40), Taskbar.Holds(bar, new(500, 980, 200, 36), false, 40), Taskbar.Holds(bar, new(500, 980, 200, 36), true, 40), Taskbar.Holds(bar, new(500, 900, 200, 36), true, 40)));
+    Same(false, Taskbar.Holds(side, new(0, 500, 200, 36), false, 40));
+    Same((true, false, false), (Taskbar.Fills(screen, screen, "Player"), Taskbar.Fills(new(0, 0, 1920, 1032), screen, "Notepad"), Taskbar.Fills(screen, screen, "WorkerW")));
+});
+Test("the open island and the popup: dragged by an edge, let go, double-clicked", () => Picture.OnScreen(() =>
+{
+    var at = new Point(0, 0);
+    var card = Cards.Of("Claude", true, [new("Terminal", "m", Turn.Running, NOW) { Folder = "a", Id = "sz", Subs = [new(Mark.Now, "x")] }], NOW);
+    void Drag(Control on, Point from, int dx, int dy)
+    {
+        at = on.PointToScreen(from); Picture.Mouse(on, "Move", from); Picture.Mouse(on, "Down", from);
+        at.Offset(dx, dy); Picture.Mouse(on, "Move", from); Picture.Mouse(on, "Up", from);
+    }
+    var area = Screen.PrimaryScreen!.WorkingArea;
+    var settings = new Settings { Island = true, IslandX = area.Left + area.Width / 2, IslandY = area.Top + 60 };
+    using var island = new Island(settings, null) { Pointer = () => at };
+    island.Opened(); island.Tell([card]);
+    var (dpi, was) = (island.DeviceDpi, island.Bounds);
+    Drag(island, new(was.Width - 2, was.Height / 2), 100, 0);
+    Same(new Rectangle(was.X, was.Y, was.Width + 100, was.Height), island.Bounds, "wider, the other edge stays");
+    Same((true, 0), (settings.ListWide > 400, settings.ListHigh)); Same(true, island.IsOpen, "that was no click");
+    Picture.Mouse(island, "DoubleClick", new(1, was.Height / 2), 2);
+    Same((0, was.Width), (settings.ListWide, island.Width));
+    Drag(island, new(was.Width / 2, was.Height - 2), 0, 120);
+    Same(true, settings.ListHigh > 0 && Math.Abs(island.Height - was.Height - 120) <= 1);
+    Drag(island, new(was.Width / 2, was.Height / 2), 0, 30);
+    Same(false, settings.IslandDocked, "moved, not pinned");
+    Sizer.Forget(settings, Edges.Left | Edges.Top);
+    // On the real taskbar of this computer, where it has one.
+    if (Taskbar.Find() is { } bar && bar.At.Width > bar.At.Height && bar.Screen.Contains(bar.At))
+    {
+        island.Drop(new(bar.At.Left + 300, bar.At.Top + 4, 200, 30));
+        Same((true, bar.At.Left + 400), (settings.IslandDocked, settings.IslandDockX!.Value));
+        island.Click(5); island.Tell([card]);
+        Same((false, true), (island.IsOpen, bar.At.Contains(island.Bounds)), "closed, it lies on the taskbar");
+        Picture.Wait(1000); Same(true, island.Visible || Taskbar.IsFull(bar.Screen));
+        island.Click(5); island.Tell([card]);
+        Same((true, false), (island.IsOpen, bar.At.IntersectsWith(island.Bounds)), "open, it stands by it");
+        var open = island.Bounds;
+        if (bar.At.Top > bar.Screen.Top) { Drag(island, new(open.Width / 2, 1), 0, -50); Same((true, open.Bottom), (settings.IslandDocked, island.Bottom), "its foot stays"); }
+        island.Drop(new(bar.At.Left + 300, bar.Free.Top + 300, 200, 30));
+        Same(false, settings.IslandDocked, "pulled off");
+    }
+    settings.Island = false; island.Tell([card]);
+    Same(false, island.Visible);
+
+    var own = new Settings();
+    using var popup = new Popup(own) { Pointer = () => at };
+    popup.Tell([card]);
+    popup.ShowAt(new(area.Left + area.Width / 2, area.Bottom - 5));
+    var before = popup.Bounds;
+    Drag(popup, new(1, before.Height / 2), -80, 0);
+    Same((before.Right, before.Width + 80), (popup.Right, popup.Width));
+    Drag(popup, new(popup.Width / 2, 1), 0, -100);
+    Same((before.Bottom, true), (popup.Bottom, Math.Abs(popup.Height - before.Height - 100) <= 1), "its foot stays by the taskbar");
+    Same(true, own.ListWide > 400 && own.ListHigh > 0);
+    Drag(popup, new(popup.Width / 2, 1), 1, 0);
+    Picture.Mouse(popup, "DoubleClick", new(1, 1), 2);
+    Same((before.Size, 0, 0), (popup.Size, own.ListWide, own.ListHigh));
+    Picture.Mouse(popup, "DoubleClick", new(100, 100), 2);
+}));
+Test("the menu pins the island and gives the list its size back", () => Picture.OnScreen(() =>
+{
+    new Settings { ListWide = 600 }.Save();
+    using var tray = new Tray();
+    ToolStripItem Item(string name) => tray.Shortcuts.Items[name]!;
+    void Menu(string click) { tray.Shortcuts.Show(new Point(-20000, -20000)); Item(click).PerformClick(); tray.Shortcuts.Close(); }
+    tray.Shortcuts.Show(new Point(-20000, -20000)); Same((false, true), (((ToolStripMenuItem)Item("Dock")).Checked, Item("Size").Enabled)); tray.Shortcuts.Close();
+    Menu("Size"); Same(0, Settings.Load().ListWide);
+    Menu("Dock"); Same((true, true), (Settings.Load().Island, Settings.Load().IslandDocked));
+    Menu("Dock"); Same((true, false), (Settings.Load().Island, Settings.Load().IslandDocked), "it floats again");
+}));
 Test("the island says the most urgent first and stays on the screen", () =>
 {
     Card C(string name, State state, string word = "") => new(name, state, word, "", "", NOW);

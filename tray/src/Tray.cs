@@ -4,7 +4,7 @@ namespace LiveStatus;
 sealed class Tray : ApplicationContext
 {
     readonly NotifyIcon _icon = new() { Text = "Live status", Visible = false };
-    readonly Popup _popup = new();
+    readonly Popup _popup;
     readonly System.Windows.Forms.Timer _turning = new();
     readonly CancellationTokenSource _stop = new();
     readonly Settings _settings = Settings.Load();
@@ -31,6 +31,7 @@ sealed class Tray : ApplicationContext
     public Tray(bool isUpdated = false)
     {
         Figures.AreOn = _settings.Figures;
+        _popup = new(_settings);
         _watcher = new(_providers, _settings);
         _hub = new(_settings, $"tray {Updater.Current}");
         var menu = Menu();
@@ -115,6 +116,14 @@ sealed class Tray : ApplicationContext
         var island = new ToolStripMenuItem("Floating island");
         island.Click += (_, _) => { _settings.Island = !_settings.Island; Saving.Try(_settings.Save); Changed(); };
         menu.Items.Add(island);
+        // Whoever pins it wants to see it.
+        var dock = new ToolStripMenuItem("Pin island to taskbar") { Name = "Dock" };
+        dock.Click += (_, _) => { _settings.IslandDocked = !dock.Checked; if (_settings.IslandDocked) (_settings.Island, _settings.IslandDockX) = (true, null); Saving.Try(_settings.Save); Changed(); };
+        menu.Items.Add(dock);
+        var size = new ToolStripMenuItem("Reset list size") { Name = "Size" };
+        size.Click += (_, _) => { Sizer.Forget(_settings, Edges.Left | Edges.Top); Saving.Try(_settings.Save); Changed(); };
+        menu.Opening += (_, _) => (dock.Checked, size.Enabled) = (_settings.Island && _settings.IslandDocked, _settings.ListWide + _settings.ListHigh > 0);
+        menu.Items.Add(size);
         menu.Items.Add(new ToolStripSeparator());
         var notify = new ToolStripMenuItem("Notify me when a tool is done or needs me");
         notify.Click += (_, _) => { _settings.Notify = !_settings.Notify; Saving.Try(_settings.Save); };
@@ -189,6 +198,7 @@ sealed class Tray : ApplicationContext
         if (Look.Choice != _settings.Theme) Recolor();
         Pace();
         if (_cards.Length > 0) _island.Tell(_cards);
+        _popup.Resized();
         _watcher.Wake();
     }
 

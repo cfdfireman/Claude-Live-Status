@@ -40,6 +40,9 @@ static partial class Picture
     }
     public static void Wait(int ms, Func<bool>? isDone = null) { var w = Stopwatch.StartNew(); do { Application.DoEvents(); Thread.Sleep(10); } while (w.ElapsedMilliseconds < ms && isDone?.Invoke() != true); }
     public static IEnumerable<Control> All(Control from) => from.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+    /// <summary>As if the mouse did it, without moving the person's own.</summary>
+    public static void Mouse(Control on, string what, Point at, int clicks = 1) =>
+        on.GetType().GetMethod("OnMouse" + what, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(on, [new MouseEventArgs(MouseButtons.Left, clicks, at.X, at.Y, 0)]);
     public static void Click(LinkLabel link) => typeof(LinkLabel).GetMethod("OnLinkClicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(link, [new LinkLabelLinkClickedEventArgs(link.Links[0])]);
     public static (TextBox Url, TextBox Code, Button Act) HubRow(Control window)
     {
@@ -91,6 +94,33 @@ static partial class Picture
                 act.PerformClick(); Shot("settings-out");
                 Console.WriteLine($"disconnected: '{settings.HubUrl}'");
             });
+    }
+
+    public static void Pinned(string into)
+    {
+        Directory.CreateDirectory(into);
+        ApplicationConfiguration.Initialize();
+        OnScreen(() =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var pace = new Pace(TimeSpan.FromMinutes(12), TimeSpan.FromMinutes(5), now);
+            List<(Mark, string)> steps = [(Mark.Done, "a"), (Mark.Done, "b"), (Mark.Now, "Check the fix and frame the curb in all nine ways of building"), (Mark.Open, "Build all curtains, blinds and shades"), (Mark.Open, "Read the other callers, the ultra curtains and how veils hang"), (Mark.Open, "Run the app")];
+            Card[] cards = [Cards.Of("Claude", true, [new("VS Code", "claude-opus-5-6", Turn.Running, now) { Folder = "Drawing styles", Project = "house", Id = "x", Done = 2, Total = 6, Pending = 3, Due = pace.Text(pace.Due(3)), Subs = [.. StepList.Few(steps, 0, [], pace: pace)] }], now) with { Tool = "claude" }];
+            var settings = new Settings { Island = true, IslandDocked = true };
+            using var island = new Island(settings, null);
+            void Shot(string name)
+            {
+                Wait(700);
+                var area = Rectangle.Intersect(Rectangle.Inflate(island.Bounds, 260, 60), Screen.PrimaryScreen!.Bounds);
+                using var image = new Bitmap(area.Width, area.Height);
+                using (var g = Graphics.FromImage(image)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+                image.Save(Path.Combine(into, name + ".png"), ImageFormat.Png);
+                Console.WriteLine($"{name} {island.Bounds} visible {island.Visible}, bar {Taskbar.Find()}, dpi {island.DeviceDpi}");
+            }
+            island.Tell(cards); Shot("pinned");
+            island.Click(5); island.Tell(cards); Shot("open");
+            settings.ListWide = 620; island.Tell(cards); Shot("wide");
+        });
     }
 
     public static void Desktop(string into)

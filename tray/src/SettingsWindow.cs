@@ -35,10 +35,11 @@ public sealed class SettingsWindow : Form
         Head(all, "Apps they run in", "Sessions in an app that is off are not shown. Android Studio: its agents such\nas Claude and Codex count, its built-in Gemini cannot be seen.");
         Grid(all, Apps.All.Select(a => Box(a.Name, !settings.OffApps.Contains(a.Id), on => settings.OffApps = Settings.With(settings.OffApps, a.Id, on))));
 
-        Head(all, "Floating island", "Drag it anywhere. Click it for details.");
+        Head(all, "Floating island", "Drag it anywhere, or onto the taskbar to pin it there. Click it for details. Drag the edges of the\nopen list to make it larger, and double-click an edge for the usual size.");
         var hides = Box("Hide it while nothing is working", settings.IslandHides, on => settings.IslandHides = on);
-        hides.Enabled = settings.Island;
-        Grid(all, [Box("Show it on the desktop", settings.Island, on => { settings.Island = on; hides.Enabled = on; }), hides]);
+        var docks = Box("Pin it to the taskbar", settings.IslandDocked, on => { if (on != settings.IslandDocked) (settings.IslandDocked, settings.IslandDockX) = (on, null); });
+        docks.Enabled = hides.Enabled = settings.Island;
+        Grid(all, [Box("Show it on the desktop", settings.Island, on => docks.Enabled = hides.Enabled = settings.Island = on), hides, docks]);
 
         Head(all, "Cursor", "Adds two hooks to Cursor's own hooks.json, for the model and the exact start and end.\nSwitch it off before you remove this app.");
         var cursor = Box("Exact status by hooks", CursorHooks.AreOn(CursorSource.DefaultHome()), on => CursorHooks.Set(CursorSource.DefaultHome(), on, Environment.ProcessPath!));
