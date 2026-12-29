@@ -283,6 +283,14 @@ Test("Claude: an agent shows its trade, what it does, how long it may need and h
 });
 // --- what the panel shows besides the steps ------------------------------------
 
+Test("the notes are about this version, in the words the release on GitHub looks for", () =>
+{
+    var at = new DirectoryInfo(AppContext.BaseDirectory);
+    while (at is not null && !File.Exists(Path.Combine(at.FullName, "LiveStatusTray.csproj"))) at = at.Parent;
+    if (at is null) throw new Exception("the project is not above " + AppContext.BaseDirectory);
+    var version = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(at.FullName, "LiveStatusTray.csproj")), "<Version>(.+?)</Version>").Groups[1].Value;
+    Same(true, File.ReadAllText(Path.Combine(at.FullName, "notes.md")).Contains($"New in {version}:"), version);
+});
 Test("a task at a glance: a piece for each step and agent, and the percentage, as in the panel", () =>
 {
     string Head(Card c) => c.All.First(s => s.Mark == Mark.Head) is var h ? $"{h.Bar} {h.Time}" : "";

@@ -6,7 +6,7 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-New in 0.9.0, so that this app shows all that the plugin's panel shows:
+New in 0.9.0: this app now shows all that the plugin's panel shows.
 
 - **Usage limits** of Claude and Codex, with bars and whether they last. Claude's need the plugin 1.15.0 or later.
 - **Progress bars** as in the panel: a thin strip with a piece for each step and agent, the percentage, and a fine bar under the step in hand.
