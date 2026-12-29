@@ -41,15 +41,20 @@ public sealed class SettingsWindow : Form
         Head(all, "Floating island", "Drag it anywhere, or onto the taskbar to pin it there. Click it for details. Drag the edges of the\nopen list to make it larger, and double-click an edge for the usual size.");
         var hides = Box("Hide it while nothing is working", settings.IslandHides, on => settings.IslandHides = on);
         var docks = Box("Pin it to the taskbar", settings.IslandDocked, on => { if (on != settings.IslandDocked) (settings.IslandDocked, settings.IslandDockX) = (on, null); });
-        docks.Enabled = hides.Enabled = settings.Island;
-        Grid(all, [Box("Show it on the desktop", settings.Island, on => docks.Enabled = hides.Enabled = settings.Island = on), hides, docks]);
+        var opens = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, Margin = new(0, 2, 0, 0), AccessibleName = "When a tool starts working" };
+        opens.Items.AddRange(["Compact", "Expanded"]);
+        opens.SelectedIndex = settings.IslandOpens ? 1 : 0;
+        opens.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.IslandOpens = opens.SelectedIndex == 1; settings.Save(); }); _changed(); };
+        opens.Enabled = docks.Enabled = hides.Enabled = settings.Island;
+        Grid(all, [Box("Show it on the desktop", settings.Island, on => opens.Enabled = docks.Enabled = hides.Enabled = settings.Island = on), hides, docks]);
+        Grid(all, [new Label { Text = "When a tool starts working", AutoSize = true, Margin = new(0, 6, 12, 3) }, opens]);
 
         Head(all, "Cursor", "Adds two hooks to Cursor's own hooks.json, for the model and the exact start and end.\nSwitch it off before you remove this app.");
         var cursor = Box("Exact status by hooks", CursorHooks.AreOn(CursorSource.DefaultHome()), on => CursorHooks.Set(CursorSource.DefaultHome(), on, Environment.ProcessPath!));
         cursor.Enabled = Directory.Exists(CursorSource.DefaultHome());
         Grid(all, [cursor]);
 
-        Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, and the\nnames of sessions, projects and steps.");
+        Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, the\nnames of sessions, projects and steps, and when a tool used the web and how much came.");
         // A trial with other settings leaves the real files of the AI tools alone.
         places ??= Settings.IsOwn ? DocsHook.Places() : [];
         Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; });

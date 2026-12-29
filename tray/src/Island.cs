@@ -18,6 +18,12 @@ public sealed class Island : Form
     Card[] _all = [], _cards = [];
     int _scroll;
     bool _isOpen, _isMoved;
+    // Whether a tool was at work at the last look, and whether the island opened without being asked by a click.
+    bool _wasActive, _opensItself;
+    DateTimeOffset? _restsSince;
+    /// <summary>It stays open for this long once all rest: another turn may follow at once, and the end can be seen.</summary>
+    public static readonly TimeSpan Lingers = TimeSpan.FromSeconds(8);
+    public Func<DateTimeOffset> Now = () => DateTimeOffset.UtcNow;
     public Island Opened() { _isOpen = true; return this; }
     public bool IsOpen => _isOpen;
     int _step;
@@ -61,7 +67,20 @@ public sealed class Island : Form
         AccessibleDescription = Painter.InWords(_cards);
         _watch.Enabled = _settings.Island && _settings.IslandDocked;
         if (!_watch.Enabled) _isFull = false;
+        React(_cards.Any(c => c.State >= State.Working));
         Show(_cards);
+    }
+
+    // Whoever closes it has seen enough: it opens again only when the next work begins.
+    void React(bool isActive)
+    {
+        if (isActive && !_wasActive && _settings.IslandOpens && !_isOpen) (_isOpen, _opensItself, _scroll) = (true, true, 0);
+        _restsSince = isActive ? null : _restsSince ?? Now();
+        _wasActive = isActive;
+        if (!_opensItself) return;
+        // Not from under the mouse of somebody who reads or drags it.
+        var isOver = !_isPressed && !(Visible && Bounds.Contains(Pointer())) && Now() - _restsSince >= Lingers;
+        if (isOver || !_settings.IslandOpens) (_isOpen, _opensItself) = (false, false);
     }
 
     void Show(Card[] cards)
@@ -239,7 +258,7 @@ public sealed class Island : Form
     public void Click(int y)
     {
         var (isTop, key) = y < Painter.Px(Lid, DeviceDpi) ? (true, "") : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi);
-        if (!_isOpen || isTop) (_isOpen, _scroll) = (!_isOpen, 0);
+        if (!_isOpen || isTop) (_isOpen, _opensItself, _scroll) = (!_isOpen, false, 0);
         else if (key != "") { Painter.Toggle(key); _cards = Painter.Shown(_all); }
     }
 

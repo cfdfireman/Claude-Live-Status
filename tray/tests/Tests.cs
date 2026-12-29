@@ -73,6 +73,18 @@ if (args is ["sample"])
 }
 if (args is ["pinned", var pins]) { Picture.Pinned(pins); return 0; }
 if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
+if (args is ["flow", var flowHub, var flowCode])
+{
+    // This computer as a real hub sees it: paired, a report, and what the hub then tells.
+    var own = new Settings();
+    if (await Hub.Pair(own, flowHub, flowCode) is { } wrong) { Console.WriteLine(wrong); return 1; }
+    var real = new Hub(own, "tray test") { IsWatched = () => true };
+    var web = new Card("Claude", State.Working, "working", "Opus 5.6", "Terminal", DateTimeOffset.UtcNow) { Tool = "claude", Web = new(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(-1), 1000, WebUse.Page) };
+    real.Tell([web]); await real.Send(DateTimeOffset.UtcNow, default);
+    real.Tell([web with { Web = new(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 9000, WebUse.Page) }]); await real.Send(DateTimeOffset.UtcNow, default);
+    Console.WriteLine($"{await real.Look(DateTimeOffset.UtcNow, default)} {string.Join(" | ", real.Lanes)}");
+    return 0;
+}
 if (args is ["find"]) { Console.WriteLine(string.Join(" ", new Finder().All(default).Result)); return 0; }
 if (args is ["follow", var gone, var key]) { Console.WriteLine(new Finder().Again(gone, key, default).Result ?? "not found"); return 0; }
 if (args is ["settings", var shots, var hubAt, var hubCode]) { Picture.HubSettings(shots, hubAt, hubCode); return 0; }
@@ -1418,6 +1430,160 @@ Test("hub: it waits longer each time the hub can't be reached, and says why", ()
     web.Code = HttpStatusCode.OK;
     Same((true, "Connected"), (hub.Send(NOW.AddSeconds(400), default).Result, hub.Word));
 });
+Test("web lookups: when a tool last asked and got something, and how much, by its own log", () =>
+{
+    string Of(WebUse? w) => w is null ? "none" : $"{w.What} {(NOW - w.AskedAt)?.TotalMinutes} {(NOW - w.GotAt)?.TotalMinutes} {w.Bytes}";
+    object Got(double ago, string id, object content, object? result = null) => new { type = "user", timestamp = Ago(ago), toolUseResult = result, message = new { role = "user", content = new[] { new { type = "tool_result", tool_use_id = id, content } } } };
+    object Ask(double ago, string tool, string id) => Row("assistant", ago, new[] { new { type = "tool_use", id, name = tool, input = new { query = "secret" } } }, "tool_use");
+    Same("none", Of(Read(new ClaudeReader(false), Row("user", 9, "x"), Ask(8, "Bash", "b"), Got(7, "b", "text")).Web));
+    Same("web search 8  0", Of(Read(new ClaudeReader(false), Row("user", 9, "x"), Ask(8, "WebSearch", "s")).Web));
+    Same("web search 8 7 6", Of(Read(new ClaudeReader(false), Row("user", 9, "x"), Ask(8, "WebSearch", "s"), Got(7, "s", "héllo")).Web));
+    var both = Read(new ClaudeReader(false), Row("user", 9, "x"), Ask(8, "WebSearch", "s"), Got(7, "s", new[] { new { type = "text", text = "four" } }), Ask(6, "WebFetch", "f"), Got(5, "f", "short", new { bytes = 50_000 }));
+    Same("web page 6 5 50004", Of(both.Web));
+    Same("web page 6 5 50008", Of(WebUse.Sum([null, new(NOW.AddMinutes(-9), null, 4, "web search"), both.Web])));
+    Same("none", Of(WebUse.Sum([null])));
+    // Codex writes a search down once it is over; Gemini writes its message anew when the answer is there.
+    Same("web search 3 3 0", Of(Read(new CodexReader(), Ev(4, "response_item", new { type = "web_search_call", status = "completed" }), Ev(3, "response_item", new { type = "web_search_call", status = "completed" })).Web));
+    object Gem(double ago, string status, string name = "web_fetch", string id = "g") => new { id = "m", type = "gemini", timestamp = Ago(9), toolCalls = new[] { new { id, name, status, timestamp = Ago(ago) } } };
+    Same("web page 4  0", Of(Read(new GeminiCliReader(), Gem(4, "executing")).Web));
+    Same("web page 4 3 0", Of(Read(new GeminiCliReader(), Gem(4, "executing"), Gem(3, "success"), Gem(2, "success")).Web));
+    Same("web search 4 4 0", Of(Read(new GeminiCliReader(), Gem(4, "success", "google_web_search")).Web));
+    Same("none", Of(Read(new GeminiCliReader(), Gem(4, "success", "read_file"), Gem(4, "success", id: "")).Web));
+    // It goes with the card, and to the hub as marks that only grow. Nothing of what was asked for.
+    var card = new Found(true, [new("Terminal", "m", Turn.Running, NOW) { Web = both.Web }]).Card("Claude", NOW);
+    using var doc = JsonDocument.Parse(Hub.Body([card, Shown()[0]], "t"));
+    var sent = doc.RootElement.Items("tools").Select(t => t.Get("web")).ToArray();
+    Same((NOW.AddMinutes(-6).ToUnixTimeMilliseconds(), NOW.AddMinutes(-5).ToUnixTimeMilliseconds(), 50004L, "web page"), (sent[0]!.Value.Get("asked")!.Value.GetInt64(), sent[0]!.Value.Get("got")!.Value.GetInt64(), sent[0]!.Value.Get("bytes")!.Value.GetInt64(), sent[0]!.Value.Text("what")));
+    Same(true, sent[1] is null or { ValueKind: JsonValueKind.Null });
+});
+Test("data flow: which ways are in use, and the newest in words", () =>
+{
+    Lane L(string link, bool isDown, string what, double sec) => new(link, isDown, what, NOW.AddSeconds(-sec));
+    string Words(params Lane[] all) { var (text, when) = new Flow(all, true).Words(NOW); return $"{text}|{when}"; }
+    Same("No data yet|", Words());
+    Same("Emberjar → this PC: react docs|now", Words(L(Flow.Pc, true, "react docs", 1), L(Flow.Pc, false, "live status", 0), L(Flow.Net, true, "zod docs", 9)));
+    Same("Internet → Emberjar: zod docs|1 min ago", Words(L(Flow.Net, true, "zod docs", 60), L(Flow.Net, false, "zod docs", 60)), "the answer rather than the question");
+    Same("this PC → Internet: Claude, web page|now", Words(L(Flow.Web, false, "Claude, web page", 2)));
+    Same("this PC → Emberjar: live status|now", Words(L(Flow.Pc, false, "live status", 2)));
+    var f = new Flow([L(Flow.Net, true, "x", 4), L(Flow.Pc, true, "x", 6)], true);
+    Same((true, false, false), (f.IsOn(Flow.Net, true, NOW), f.IsOn(Flow.Net, false, NOW), f.IsOn(Flow.Pc, true, NOW)));
+
+    // What the hub says is taken only as far as it is known.
+    using var said = JsonDocument.Parse("""{"lanes":[{"link":"net","way":"down","what":"a\nb","ago":2000},{"link":"pc","way":"up","what":"x","ago":-5},{"link":"web","way":"up","what":"x","ago":1},{"link":"net","way":"left","what":"x","ago":1},{"link":"net","way":"up","what":"x","ago":"1"},7]}""");
+    Same("net True 2|pc False 0", string.Join("|", Flow.Read(said.RootElement, NOW).Select(l => $"{l.Link} {l.IsDown} {(NOW - l.At).TotalSeconds}")));
+
+    // Its row: always with a hub, else only while a tool uses the internet.
+    var claude = Shown()[0];
+    Card Used(double min) => claude with { Web = new(NOW.AddMinutes(-min), min > 1 ? NOW.AddMinutes(-min) : null, 9, "web search") };
+    Same((null, null), (Flow.Row(false, [L(Flow.Net, true, "x", 1)], [claude], NOW), Flow.Row(false, [], [Used(30)], NOW)));
+    var row = Flow.Row(false, [], [Used(0)], NOW)!;
+    Same(("this PC → Internet: Claude, web search, now", false, 1), (row.Word, row.Flow!.HasHub, row.Flow.Lanes.Count));
+    Same(("No data yet", 3), (Flow.Row(true, [], [claude], NOW)!.Word, Flow.Row(true, [L(Flow.Net, true, "x", 1)], [Used(2)], NOW)!.Flow!.Lanes.Count));
+    Same(State.None, row.State, "it is nobody at work");
+
+    // It stands first, does nothing when clicked, and does not hide that no tool was found.
+    var shown = Painter.Shown([row, claude]);
+    Same(("Data,Claude", ""), (string.Join(",", shown.Select(c => c.Name)), Painter.At(shown, 30, 96).Key));
+    Same("No AI tool found on this computer", Painter.Shown([row, claude with { IsThere = false }]).Single().Main);
+    Same("All tools are switched off in the settings", Painter.Shown([row]).Single().Main);
+    Same(true, Painter.InWords(shown).StartsWith("Data: this PC → Internet: Claude, web search, now. Claude:"), Painter.InWords(shown));
+
+    // Each way in its own color, only while it is in use.
+    foreach (var theme in new[] { Look.Dark, Look.Light })
+        foreach (var hasHub in new[] { true, false })
+            foreach (var link in hasHub ? new[] { Flow.Net, Flow.Pc, Flow.Web } : [Flow.Web])
+                foreach (var isDown in new[] { true, false })
+                {
+                    var at = DateTimeOffset.UtcNow;
+                    using var image = new Bitmap(400, 70);
+                    using (var g = Graphics.FromImage(image)) { g.Clear(theme.Back); Painter.Draw(g, [row with { Flow = new([new(link, isDown, "x", at)], hasHub) }], theme, 400, 0, 96, 3); }
+                    List<int> Of(bool down) => [.. Enumerable.Range(0, 400).Where(x => Enumerable.Range(0, 45).Any(y => image.GetPixel(x, y).ToArgb() == Look.OfFlow(down, theme == Look.Dark).ToArgb()))];
+                    var (own, other) = (Of(isDown), Of(!isDown));
+                    var where = $"{link} {isDown} {hasHub} {own.Count}";
+                    Same((true, 0), (own.Count > 60, other.Count), where);
+                    Same(link == Flow.Net ? "left" : link == Flow.Pc ? "right" : "both", own.Max() < 200 ? "left" : own.Min() > 200 ? "right" : "both", where);
+                }
+});
+Test("data flow: the hub is asked while somebody looks, and an older one is left alone", () =>
+{
+    var (asked, answer, isWatched, flowed) = (new List<string>(), "{\"lanes\":[{\"link\":\"net\",\"way\":\"down\",\"what\":\"react docs\",\"ago\":10}]}", false, 0);
+    var code = HttpStatusCode.OK;
+    var settings = new Settings { HubUrl = "http://jar", HubToken = "k" };
+    var hub = new Hub(settings, "t", new Stub(q =>
+    {
+        asked.Add($"{q.Method} {q.RequestUri!.AbsolutePath} {q.Headers.Authorization}");
+        return q.Method == HttpMethod.Post ? new(HttpStatusCode.NoContent) : code == 0 ? throw new HttpRequestException("gone") : new(code) { Content = new StringContent(answer) };
+    })) { Flowed = () => flowed++ };
+    bool Look(double sec) => hub.Look(NOW.AddSeconds(sec), default).Result;
+    Same((false, 0), (Look(0), asked.Count), "nobody looks");
+    hub.IsWatched = () => isWatched;
+    isWatched = true;
+    Same((false, 0), (Look(0), asked.Count), "not connected yet");
+    hub.Tell(Shown()); hub.Send(NOW, default).Wait();
+    Same((true, "GET /api/traffic Bearer k", "react docs", 1), (Look(1), asked[^1], hub.Lanes.Single().What, flowed));
+    foreach (var (then, said) in new[] { (HttpStatusCode.NotFound, "{}"), ((HttpStatusCode)0, ""), (HttpStatusCode.OK, "<html>") })
+    {
+        (code, answer) = (then, said);
+        var (from, before) = (100 + 100 * asked.Count, asked.Count);
+        Same((false, false, 1), (Look(from), Look(from + 59), asked.Count - before), $"{then}: not again for a minute");
+        Look(from + 60);
+        Same(2, asked.Count - before);
+    }
+    Same(1, hub.Lanes.Count, "what was known stays");
+});
+Test("the island opens by itself when work begins, if asked to, and closes when all rest", () => Picture.OnScreen(() =>
+{
+    var (now, pointer) = (NOW, new Point(-5000, -5000));
+    var settings = new Settings { Island = true, IslandHides = true };
+    using var island = new Island(settings, null) { Now = () => now, Pointer = () => pointer };
+    Card[] In(State state) => [new("Claude", state, "", "", "", NOW)];
+    (bool, bool) After(double sec, State state) { now = now.AddSeconds(sec); island.Tell(In(state)); return (island.Visible, island.IsOpen); }
+    Same((false, false), After(0, State.Idle), "nothing goes on");
+    Same((true, false), After(1, State.Working), "compact, as before");
+    Same((false, false), After(1, State.Idle));
+    settings.IslandOpens = true;
+    Same((true, true), After(1, State.Working), "expanded");
+    Same((true, true), After(1, State.Idle), "the end can be seen");
+    Same((true, true), After(7, State.Idle));
+    Same((true, true), After(1, State.Working), "the next turn");
+    Same((true, true), After(1, State.Idle), "counted anew");
+    // Not while the mouse is on it.
+    pointer = new(island.Left + 5, island.Top + 5);
+    Same((true, true), After(9, State.Idle));
+    pointer = new(-5000, -5000);
+    Same((false, false), After(1, State.Idle), "hidden again");
+    // Closed by hand it stays small until the next work begins; opened by hand it stays open.
+    After(1, State.Waiting); island.Click(3);
+    Same((true, false), After(1, State.Working));
+    After(20, State.Idle);
+    Same((true, true), After(1, State.Working));
+    settings.IslandOpens = false;
+    Same((true, false), After(1, State.Working), "switched off meanwhile");
+    island.Click(3);
+    Same((true, true), After(30, State.Idle));
+    island.Click(3);
+    Same((false, false), After(1, State.Idle));
+    // One that never hides goes back to small.
+    (settings.IslandHides, settings.IslandOpens) = (false, true);
+    Same((true, true), After(1, State.Working));
+    After(1, State.Idle);
+    Same((true, false), After(8, State.Idle));
+    Same(true, Settings.Read("{\"IslandOpens\":true}").IslandOpens); Same(false, Settings.Read("{}").IslandOpens);
+}));
+Test("the settings window: the island compact or expanded, only where there is one", () => Picture.OnScreen(() =>
+{
+    var (settings, changed) = (new Settings { IslandOpens = true }, 0);
+    using var window = new SettingsWindow(settings, Tools.All(), () => changed++, new Hub(settings, "t")) { Opacity = 0, ShowInTaskbar = false };
+    window.Show();
+    var how = Picture.All(window).OfType<ComboBox>().Single(c => c.AccessibleName == "When a tool starts working");
+    var shows = Picture.All(window).OfType<CheckBox>().Single(c => c.Text == "Show it on the desktop");
+    Same(("Compact,Expanded", 1, false), (string.Join(",", how.Items.Cast<string>()), how.SelectedIndex, how.Enabled));
+    shows.Checked = true;
+    Same(true, how.Enabled);
+    changed = 0;
+    how.SelectedIndex = 0;
+    Same((false, 1, false), (settings.IslandOpens, changed, Settings.Load().IslandOpens));
+}));
 Test("hub: it runs until it is told to stop", () =>
 {
     var web = new FakeWeb();
@@ -1825,6 +1991,17 @@ static partial class Picture
             popup.Tell([new Found(true, [new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "Web shop", Id = "w", Done = 1, Total = 3, Pending = 1, Subs = [new(Mark.Now, "Write the checkout")] }]) { LimitsHint = Limits.Hint(shop) }.Card("Claude", now) with { Tool = "claude" }]);
             popup.Fit();
             using (var full = new Bitmap(popup.Width, popup.Height)) { popup.DrawToBitmap(full, new(Point.Empty, popup.Size)); full.Save(Path.Combine(into, "hint.png"), ImageFormat.Png); }
+            // Data on its way, with a hub and without.
+            Lane[] ways = [new(Flow.Net, true, "react docs", now), new(Flow.Net, false, "react docs", now), new(Flow.Pc, true, "react docs", now), new(Flow.Pc, false, "react docs", now)];
+            Card[] busy = [last[0] with { Web = new(now, now, 9, "web search") }];
+            foreach (var (name, hasHub, lanes, cards) in new[] { ("flow", true, ways, busy), ("flow-rest", true, new[] { ways[0] with { At = now.AddMinutes(-3) } }, last), ("flow-web", false, [], busy) })
+            {
+                popup.Tell([Flow.Row(hasHub, lanes, cards, now)!, .. cards]);
+                popup.Fit();
+                using var full = new Bitmap(popup.Width, popup.Height);
+                popup.DrawToBitmap(full, new(Point.Empty, popup.Size));
+                full.Save(Path.Combine(into, name + ".png"), ImageFormat.Png);
+            }
             using (var isl = new Island(new(), null)) { isl.Opened(); isl.Tell(last); using var p = isl.Picture(96); p.Save(Path.Combine(into, "tester-island.png"), ImageFormat.Png); }
             Painter.Toggle("Claude|h|agents");
             // Limits, the road map and suggestions, closed and open.

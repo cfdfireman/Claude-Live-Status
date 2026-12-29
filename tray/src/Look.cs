@@ -36,6 +36,9 @@ public static class Look
         _ => Color.FromArgb(139, 137, 131),
     };
 
+    /// <summary>Data on its way to this computer is blue, and what leaves it orange, as on the hub's page.</summary>
+    public static Color OfFlow(bool isDown, bool isDark) => Color.FromArgb(255, Color.FromArgb(isDown ? isDark ? 0x74b3f2 : 0x2472c8 : isDark ? 0xf0906b : 0xc4572f));
+
     /// <summary>The color of an agent's trade, that of the panel (ROLE in hooks/agents.ts).</summary>
     public static Color OfTrade(string trade, bool isDark)
     {

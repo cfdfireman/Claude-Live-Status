@@ -31,6 +31,10 @@ it tells itself, or how long agents of its kind took before. It is a guess, mark
 - **Road map:** where the project's folder has a `docs/roadmap.json`, how far it is, about how long it still takes, and at once what waits
   for your approval. A click on that copies the words of approval.
 
+- **Data on its way:** at the top, which way data flows between the internet, your Emberjar hub and this PC. Blue comes to you, orange
+  goes out, and dots run along a line while it is in use. The words beneath say what it was last. Direct web lookups are seen for Claude Code,
+  Codex and Gemini CLI, by their own logs; what an agent fetches with a command, and its talk with its own model, is not. Without a hub the row shows only while a tool uses the web.
+
 Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state.
 A thin strip beneath has a piece for each step and agent, green once done, orange at work, red if it failed and grey still to come, with the percentage above it. What is
 done is out of the way: "15 finished agents" or "3 steps done" is one line, and a click on it opens the list with the time each took.
@@ -45,6 +49,8 @@ Right-click it for:
 - **Floating island:** a small pill above all other windows with the tool at work and its step. Click it for the full list, drag
   it anywhere, or onto the taskbar to pin it there (also in the menu and in the settings). It never takes the keyboard from the
   window you work in.
+- **Compact or expanded:** in the settings, "When a tool starts working" lets the island open to the full list by itself. It closes again
+  8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins.
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
   Cursor), whether the island hides while nothing is working, light or dark colors or the same as Windows, and automatic updates.
   Files of a tool that is off are not read.

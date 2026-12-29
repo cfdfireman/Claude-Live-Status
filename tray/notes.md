@@ -6,7 +6,11 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-New in 0.9.1: if Claude's usage limits can't be shown because the plugin is older than 1.15.0, the list says so. A click copies the line that updates the plugin.
+New in 0.10.0:
+
+- **Data on its way:** see which way data flows between the internet, your Emberjar hub and this PC, and what it is. The hub needs Emberjar 0.1.6 for its part. Your hub is now also told when a tool used the web by itself and how much came, but not what it looked for.
+- **Compact or expanded:** the floating island can open to the full list by itself when a tool starts working, and close again when all rest. Compact at first; choose it in the settings under "Floating island".
+- **Usage limits:** if Claude's can't be shown because the plugin is older than 1.15.0, the list says so. A click copies the line that updates the plugin.
 
 Since 0.9.0 this app shows all that the plugin's panel shows:
 

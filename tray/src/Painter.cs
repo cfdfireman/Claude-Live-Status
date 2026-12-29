@@ -6,7 +6,7 @@ namespace LiveStatus;
 public static class Painter
 {
     public const int Wide = 400, Edge = 16;
-    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Strip = 8, Fine = 5, Pad = 8, Gap = 8;
+    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Strip = 8, Fine = 5, Pad = 8, Gap = 8, Stream = 70;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
     /// <summary>The lists a person has opened, in the popup or on the island.</summary>
@@ -29,8 +29,9 @@ public static class Painter
     /// <summary>Tools that are not set up here only take room, unless there is nothing else to say.</summary>
     public static Card[] Shown(Card[] cards)
     {
-        var there = cards.Where(c => c.IsThere).Select(c => c.All.Count > 0 ? c with { Subs = Cards.Fold(c.All, Opened) } : c).ToArray();
-        return there.Length > 0 ? there : [new("Live status", State.None, "", cards.Length == 0 ? "All tools are switched off in the settings" : "No AI tool found on this computer", "", null)];
+        var flow = cards.Where(c => c.Flow is not null);
+        var there = cards.Where(c => c.IsThere && c.Flow is null).Select(c => c.All.Count > 0 ? c with { Subs = Cards.Fold(c.All, Opened) } : c).ToArray();
+        return there.Length > 0 ? [.. flow, .. there] : [new("Live status", State.None, "", cards.All(c => c.Flow is not null) ? "All tools are switched off in the settings" : "No AI tool found on this computer", "", null)];
     }
 
     public static int Px(float x, int dpi) => (int)Math.Round(x * dpi / 96f);
@@ -52,6 +53,7 @@ public static class Painter
     static (List<(Sub Sub, int Y, int High, bool IsIn)> Lines, List<(int Y, int High, State State)> Blocks, int Tall) Lay(Card c, int dpi)
     {
         List<(Sub, int, int, bool)> lines = [];
+        if (c.Flow is not null) return (lines, [], Px(Stream, dpi));
         List<(int, int, State)> blocks = [];
         var y = Px(Row - 4, dpi);
         (int Y, State State)? open = null;
@@ -93,6 +95,7 @@ public static class Painter
             var (lines, blocks, tall) = Lay(c, dpi);
             if (top + tall < 0 || top > end) { top += tall; continue; }
             if (i > 0) g.DrawLine(line, P(Edge), top, wide - P(Edge), top);
+            if (c.Flow is { } flow) { Streams(flow, top); top += tall; continue; }
             var from = P(Edge + 28);
             if (Figures.Has(c.Tool))
             {
@@ -179,6 +182,61 @@ public static class Painter
             {
                 using var fill = new SolidBrush(bar[i] switch { 'd' => Look.Of(State.Idle), 'x' => Look.Of(State.Error), 'n' => Look.Of(State.Working), _ => Color.FromArgb(50, theme.Soft) });
                 g.FillRectangle(fill, x + i * (each + gap), y, Math.Max(1, each), P(3));
+            }
+        }
+
+        // The internet, the hub and this computer, with a line for each direction. One in use is in color, and dots run along it.
+        void Streams(Flow f, int y)
+        {
+            var (left, right) = (P(Edge), wide - P(Edge));
+            var (net, pc) = (Wide("Internet", title), Wide("This PC", title));
+            var (a, b) = (left + net + P(8), right - pc - P(8));
+            void Name(string s, int x, int w) => TextRenderer.DrawText(g, s, title, new Rectangle(x, y + P(8), w, P(20)), theme.Text, Left);
+            Name("Internet", left, net);
+            Name("This PC", right - pc, pc);
+            if (f.HasHub)
+            {
+                var hub = Wide("Emberjar", title);
+                var mid = (left + right - hub) / 2;
+                Name("Emberjar", mid, hub);
+                Both(Flow.Net, a, mid - P(8));
+                Both(Flow.Pc, mid + hub + P(8), b);
+                // Past the hub, beneath its name.
+                var (x1, x2, top, foot) = (left + net / 2, right - pc / 2, y + P(29), y + P(40));
+                Way(Flow.Web, true, [new(x1 - P(4), top), new(x1 - P(4), foot), new(x2 + P(4), foot), new(x2 + P(4), top + P(2))]);
+                Way(Flow.Web, false, [new(x2 - P(4), top), new(x2 - P(4), foot - P(6)), new(x1 + P(4), foot - P(6)), new(x1 + P(4), top + P(2))]);
+            }
+            else Both(Flow.Web, a, b);
+            var (text, when) = f.Words(now);
+            Pair(left, right, small, text, theme.Soft, small, when, theme.Soft, y + P(46), P(18));
+
+            void Both(string link, int x1, int x2)
+            {
+                Way(link, true, [new(x1, y + P(15)), new(x2, y + P(15))]);
+                Way(link, false, [new(x2, y + P(22)), new(x1, y + P(22))]);
+            }
+            void Way(string link, bool isDown, PointF[] way)
+            {
+                var isOn = f.IsOn(link, isDown, now);
+                var color = isOn ? Look.OfFlow(isDown, theme.Text.R > 128) : theme.Line;
+                using var pen = new Pen(color, isOn ? 1.8f * dpi / 96f : P(1.2f));
+                using var fill = new SolidBrush(color);
+                g.DrawLines(pen, way);
+                // The tip points along the last piece.
+                var (end, before) = (way[^1], way[^2]);
+                var long_ = MathF.Max(1, MathF.Sqrt((end.X - before.X) * (end.X - before.X) + (end.Y - before.Y) * (end.Y - before.Y)));
+                var (ux, uy, s) = ((end.X - before.X) / long_, (end.Y - before.Y) / long_, isOn ? 4f * dpi / 96f : 3f * dpi / 96f);
+                g.FillPolygon(fill, [new PointF(end.X + ux * s, end.Y + uy * s), new(end.X - ux * s - uy * s, end.Y - uy * s + ux * s), new(end.X - ux * s + uy * s, end.Y - uy * s - ux * s)]);
+                if (!isOn) return;
+                var gap = P(22);
+                var at = (float)(step * P(6) % gap);
+                for (var i = 1; i < way.Length; i++)
+                {
+                    var (p, q) = (way[i - 1], way[i]);
+                    var length = MathF.Abs(q.X - p.X) + MathF.Abs(q.Y - p.Y);
+                    for (; at < length; at += gap) g.FillEllipse(fill, p.X + (q.X - p.X) * at / length - P(2.5f), p.Y + (q.Y - p.Y) * at / length - P(2.5f), P(5), P(5));
+                    at -= length;
+                }
             }
         }
 

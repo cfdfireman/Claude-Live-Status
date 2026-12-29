@@ -36,6 +36,8 @@ sealed class Tray : ApplicationContext
         _hub = new(_settings, $"tray {Updater.Current}");
         var menu = Menu();
         _island = new(_settings, menu);
+        _hub.IsWatched = () => _popup.Visible || _island.IsOpen;
+        _hub.Flowed = () => { try { _popup.BeginInvoke(Show); } catch (InvalidOperationException) { } };
         _icon.ContextMenuStrip = menu;
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
         _icon.BalloonTipClicked += (_, _) => Toggle();
@@ -197,7 +199,7 @@ sealed class Tray : ApplicationContext
     {
         if (Look.Choice != _settings.Theme) Recolor();
         Pace();
-        if (_cards.Length > 0) _island.Tell(_cards);
+        if (_cards.Length > 0) Show();
         _popup.Resized();
         _watcher.Wake();
     }
@@ -212,8 +214,7 @@ sealed class Tray : ApplicationContext
     void Tell(Card[] cards)
     {
         _cards = cards;
-        _popup.Tell(cards);
-        _island.Tell(cards);
+        Show();
         var text = Tip(cards);
         if (_icon.Text != text) _icon.Text = text;
         var news = _news.In(cards, DateTimeOffset.UtcNow);
@@ -226,6 +227,14 @@ sealed class Tray : ApplicationContext
         if (state == _state) return;
         _state = state;
         Draw();
+    }
+
+    // The sample agents have nothing to do with the real data.
+    void Show()
+    {
+        Card[] all = _watcher.Demo is null && Flow.Row(_hub.IsConnected, _hub.Lanes, _cards, DateTimeOffset.UtcNow) is { } row ? [row, .. _cards] : _cards;
+        _popup.Tell(all);
+        _island.Tell(all);
     }
 
     /// <summary>Windows takes 127 letters at most.</summary>
