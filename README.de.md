@@ -26,7 +26,11 @@ claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 
 Danach eine neue Sitzung starten.
 
-## Neu in 1.14
+## Neu in 1.15
+
+- **Nutzungslimits für die Tray-App:** Das Plugin legt Prozentwerte und Zeitpunkte des Neustarts ab, damit Live Status Tray ab 0.9.0 sie auch zeigen kann.
+
+Seit 1.14:
 
 - **Das Projektbild ist standardmäßig aus.** `/live-status picture on` holt es zurück.
 
