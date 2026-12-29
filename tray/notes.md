@@ -6,20 +6,9 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-New in 0.10.0:
+New in 0.11.0:
 
-- **Data on its way:** see which way data flows between the internet, your Emberjar hub and this PC, and what it is. The hub needs Emberjar 0.1.6 for its part. Your hub is now also told when a tool used the web by itself and how much came, but not what it looked for.
-- **Compact or expanded:** the floating island can open to the full list by itself when a tool starts working, and close again when all rest. Compact at first; choose it in the settings under "Floating island".
-- **Usage limits:** if Claude's can't be shown because the plugin is older than 1.15.0, the list says so. A click copies the line that updates the plugin.
-
-Since 0.9.0 this app shows all that the plugin's panel shows:
-
-- **Usage limits** of Claude and Codex, with bars and whether they last. Claude's need the plugin 1.15.0 or later.
-- **Progress bars** as in the panel: a thin strip with a piece for each step and agent, the percentage, and a fine bar under the step in hand.
-- **Tokens** used by each session, for Claude, Codex, Gemini and Hermes.
-- **Suggestions** of Claude's agents: a click copies one.
-- **Road map** of a project, and what in it waits for your approval.
-- **Docs for each prompt is now on by itself** once this app is connected to your own Emberjar hub. Each prompt then goes to that hub for one search, and is not kept. The app tells you when it switches this on, and the settings switch it off.
-- **A tone** when a tool is done or needs you. Off at first, in the settings.
-
-The app is not code-signed, so Windows may warn when `LiveStatusTray.exe` is downloaded and opened by hand.
+- **Time left, always:** each tool at work now shows about how long it may still need. With a list of steps it goes by how long your steps took, from the first finished step on. Without one it is a rough guess from how long your earlier turns took, and it says so.
+- **Connect my AI tools:** one button in the settings gives every AI tool found on this PC your Emberjar hub's address and a key, so that it can search your docs. The hub's Connect page can do the same; a switch in the settings forbids it. Needs Emberjar 0.1.7.
+- **Tooltips:** hold the pointer over any setting or menu entry to see what it does.
+- **Data on its way** now also shows when an AI tool talks to its model. How much that is, no tool tells.

@@ -5,6 +5,8 @@ public sealed class SettingsWindow : Form
 {
     readonly Settings _settings;
     readonly Action _changed;
+    /// <summary>What each thing here does, where the pointer rests on it.</summary>
+    public ToolTip Tips { get; } = new() { AutoPopDelay = 20_000, InitialDelay = 400 };
     /// <summary>Light, dark or as Windows is.</summary>
     public ComboBox Colors { get; }
 
@@ -33,47 +35,51 @@ public sealed class SettingsWindow : Form
 
         Head(all, "AI tools", "Files of a tool that is off are not read.");
         Grid(all, providers.Select(p => Box(p.IsThere() ? p.Name : $"{p.Name} (not found here)", !settings.OffTools.Contains(p.Id),
-            on => settings.OffTools = Settings.With(settings.OffTools, p.Id, on))));
+            on => settings.OffTools = Settings.With(settings.OffTools, p.Id, on), $"Shows what {p.Name} is doing. Off, its files are not read.")));
 
         Head(all, "Apps they run in", "Sessions in an app that is off are not shown. Android Studio: its agents such\nas Claude and Codex count, its built-in Gemini cannot be seen.");
-        Grid(all, Apps.All.Select(a => Box(a.Name, !settings.OffApps.Contains(a.Id), on => settings.OffApps = Settings.With(settings.OffApps, a.Id, on))));
+        Grid(all, Apps.All.Select(a => Box(a.Name, !settings.OffApps.Contains(a.Id), on => settings.OffApps = Settings.With(settings.OffApps, a.Id, on), $"Shows AI tools that run in: {a.Name}.")));
 
         Head(all, "Floating island", "Drag it anywhere, or onto the taskbar to pin it there. Click it for details. Drag the edges of the\nopen list to make it larger, and double-click an edge for the usual size.");
-        var hides = Box("Hide it while nothing is working", settings.IslandHides, on => settings.IslandHides = on);
-        var docks = Box("Pin it to the taskbar", settings.IslandDocked, on => { if (on != settings.IslandDocked) (settings.IslandDocked, settings.IslandDockX) = (on, null); });
+        var hides = Box("Hide it while nothing is working", settings.IslandHides, on => settings.IslandHides = on, "It comes back by itself as soon as a tool starts working.");
+        var docks = Box("Pin it to the taskbar", settings.IslandDocked, on => { if (on != settings.IslandDocked) (settings.IslandDocked, settings.IslandDockX) = (on, null); }, "It then sits on the taskbar. Drag it along the taskbar to move it.");
         var opens = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, Margin = new(0, 2, 0, 0), AccessibleName = "When a tool starts working" };
+        Tips.SetToolTip(opens, "Compact stays small. Expanded opens to the full list, and closes 8 seconds after all rest.");
         opens.Items.AddRange(["Compact", "Expanded"]);
         opens.SelectedIndex = settings.IslandOpens ? 1 : 0;
         opens.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.IslandOpens = opens.SelectedIndex == 1; settings.Save(); }); _changed(); };
         opens.Enabled = docks.Enabled = hides.Enabled = settings.Island;
-        Grid(all, [Box("Show it on the desktop", settings.Island, on => opens.Enabled = docks.Enabled = hides.Enabled = settings.Island = on), hides, docks]);
+        Grid(all, [Box("Show it on the desktop", settings.Island, on => opens.Enabled = docks.Enabled = hides.Enabled = settings.Island = on, "A small pill above all other windows, with the tool at work and its step."), hides, docks]);
         Grid(all, [new Label { Text = "When a tool starts working", AutoSize = true, Margin = new(0, 6, 12, 3) }, opens]);
 
         Head(all, "Cursor", "Adds two hooks to Cursor's own hooks.json, for the model and the exact start and end.\nSwitch it off before you remove this app.");
-        var cursor = Box("Exact status by hooks", CursorHooks.AreOn(CursorSource.DefaultHome()), on => CursorHooks.Set(CursorSource.DefaultHome(), on, Environment.ProcessPath!));
+        var cursor = Box("Exact status by hooks", CursorHooks.AreOn(CursorSource.DefaultHome()), on => CursorHooks.Set(CursorSource.DefaultHome(), on, Environment.ProcessPath!), "Cursor then tells this app when a prompt is sent and when a turn ends.");
         cursor.Enabled = Directory.Exists(CursorSource.DefaultHome());
         Grid(all, [cursor]);
 
         Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, the\nnames of sessions, projects and steps, and when a tool used the web and how much came.");
         // A trial with other settings leaves the real files of the AI tools alone.
         places ??= Settings.IsOwn ? DocsHook.Places() : [];
-        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; });
+        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; }, "Name a library in a prompt, and docs of it from your hub go along.");
         AddHub(all, hub);
         Grid(all, [Docs]);
+        AddTools(all, hub);
         all.Controls.Add(new Label { Text = "On by itself once the hub is connected. Name a library your project uses, and docs that fit go\nalong with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI.\nEach prompt goes to your hub for this search only and is not kept. Disconnect the hub, or switch\nthis off, before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
 
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
-        Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on),
-            Box("Play a tone when done or needed", settings.Sound, on => { if (settings.Sound = on) Tone.Play(false); }),
-            Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on),
-            Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on),
-            Box("Show the little figures", settings.Figures, on => Figures.AreOn = settings.Figures = on)]);
+        Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on, "Shows a Windows notification."),
+            Box("Play a tone when done or needed", settings.Sound, on => { if (settings.Sound = on) Tone.Play(false); }, "One tone for done, another for needs you. You hear one when you switch it on."),
+            Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on, "Starts this app when you sign in to Windows."),
+            Box("Update automatically", settings.AutoUpdate, on => settings.AutoUpdate = on, "Looks every six hours, checks the new version and restarts when you are not using it."),
+            Box("Show the little figures", settings.Figures, on => Figures.AreOn = settings.Figures = on, "The little figure beside each tool that acts out what it is doing.")]);
 
         var often = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60, Margin = new(0, 2, 0, 0), AccessibleName = "Animation updates per second" };
+        Tips.SetToolTip(often, "How often the icon, the island and the figures move. Less often spares the processor.");
         often.Items.AddRange([.. Enumerable.Range(1, 5).Cast<object>()]);
         often.SelectedItem = settings.Refresh;
         often.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.Refresh = (int)often.SelectedItem!; settings.Save(); }); _changed(); };
         Colors = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, Margin = new(0, 2, 0, 0), AccessibleName = "Colors" };
+        Tips.SetToolTip(Colors, "Light or dark, for the list, the island and this window.");
         string[] themes = ["system", "light", "dark"];
         Colors.Items.AddRange(["Same as Windows", "Light", "Dark"]);
         Colors.SelectedIndex = Array.IndexOf(themes, settings.Theme);
@@ -82,6 +88,7 @@ public sealed class SettingsWindow : Form
             new Label { Text = "Animation updates per second", AutoSize = true, Margin = new(0, 6, 12, 3) }, often]);
 
         var close = new Button { Text = "Close", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new(0, 16, 0, 0), MinimumSize = new(88, 30) };
+        Tips.SetToolTip(close, "Every change counts already.");
         close.Click += (_, _) => Close();
         all.Controls.Add(close);
     }
@@ -107,6 +114,27 @@ public sealed class SettingsWindow : Form
         if (Bottom > screen.Bottom && Top <= screen.Bottom || Top < screen.Top && Bottom > screen.Top) Top = Math.Max(screen.Top, screen.Bottom - Height);
     }
 
+    void AddTools(TableLayoutPanel all, Hub hub)
+    {
+        var connect = new Button { Name = "HubTools", Text = "Connect my AI tools", AutoSize = true, MinimumSize = new(88, 28), Margin = new(0, 8, 0, 0), Enabled = hub.Setup is not null && _settings.HubUrl != "" };
+        var word = new Label { Name = "HubToolsWord", AutoSize = true, MaximumSize = new(500, 0), Margin = new(0, 4, 0, 0), Text = "Gives each AI tool found here the hub's address and a key of its own, so that it can search\nyour docs. All else in its settings stays, and a copy of them is kept." };
+        Tips.SetToolTip(connect, "Finds the AI tools on this PC and connects each with your hub.");
+        connect.Click += async (_, _) =>
+        {
+            (connect.Enabled, word.Text) = (false, "Connecting...");
+            var done = await hub.Setup!.Connect();
+            if (IsDisposed) return;
+            word.Text = ToolSetup.Words(done) + (done.Any(d => d.IsGood) ? "\nStart a new chat in them to use it." : "");
+            connect.Enabled = true;
+        };
+        _paired += isPaired => connect.Enabled = isPaired && hub.Setup is not null;
+        all.Controls.Add(connect);
+        all.Controls.Add(word);
+        Grid(all, [Box("Let the hub's page connect AI tools here", _settings.HubConnects, on => _settings.HubConnects = on, "Off, the hub's page can show this PC but not change its AI tools' settings.")]);
+    }
+
+    Action<bool> _paired = _ => { };
+
     void AddHub(TableLayoutPanel all, Hub hub)
     {
         var row = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new(0, 4, 0, 0) };
@@ -115,6 +143,8 @@ public sealed class SettingsWindow : Form
         var act = new Button { AutoSize = true, MinimumSize = new(88, 28) };
         // On a line of its own, always as wide and with room for two: in the row it was cut off after the first column.
         var word = new Label { Name = "HubWord", AutoSize = false, Size = new(500, 36), Margin = new(0, 4, 0, 0) };
+        Tips.SetToolTip(url, "The address you open the hub's page with.");
+        Tips.SetToolTip(code, "On the hub's page: Connect, then Make the install line. It works once, for 15 minutes.");
         row.Controls.AddRange([url, code, act]);
         all.Controls.Add(row);
         all.Controls.Add(word);
@@ -123,6 +153,7 @@ public sealed class SettingsWindow : Form
         open.LinkClicked += (_, _) => Saving.Browse(Hub.Page(_settings));
         var find = new LinkLabel { Name = "HubFind", Text = "Find it on my network", AutoSize = true, Margin = new(0, 2, 18, 0), LinkColor = open.LinkColor };
         var links = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+        Tips.SetToolTip(find, "Looks for a hub in the network this PC is in.");
         links.Controls.AddRange([find, open]);
         all.Controls.Add(links);
         // The address too: the hub may have moved.
@@ -143,13 +174,16 @@ public sealed class SettingsWindow : Form
             url.Text = found[0];
             code.Focus();
         };
-        Disposed += (_, _) => look.Dispose();
+        Disposed += (_, _) => { look.Dispose(); Tips.Dispose(); };
         void Show()
         {
             var isPaired = _settings.HubUrl != "";
+            _paired(isPaired);
             (url.ReadOnly, code.Visible, code.Text, act.Text) = (isPaired, !isPaired, "", isPaired ? "Disconnect" : "Connect");
             if (isPaired) url.Text = _settings.HubUrl;
             word.Text = isPaired ? hub.Word : "";
+            Tips.SetToolTip(act, isPaired ? "Ends the connection and docs for each prompt. AI tools keep their own connection." : "Pairs this PC with the hub.");
+            Tips.SetToolTip(open, Hub.Page(_settings));
             open.Text = isPaired ? "Open the hub in your browser" : "What it is and how to set it up";
             find.Visible = !isPaired;
             // Without a hub there is nothing to look in, but it can always be switched off.
@@ -176,9 +210,10 @@ public sealed class SettingsWindow : Form
         Show();
     }
 
-    CheckBox Box(string text, bool isOn, Action<bool> set)
+    CheckBox Box(string text, bool isOn, Action<bool> set, string tip)
     {
         var box = new CheckBox { Text = text, Checked = isOn, AutoSize = true, MinimumSize = new(232, 0), Margin = new(0, 3, 12, 3) };
+        Tips.SetToolTip(box, tip);
         box.CheckedChanged += (_, _) => { Saving.Try(() => { set(box.Checked); _settings.Save(); }); _changed(); };
         return box;
     }

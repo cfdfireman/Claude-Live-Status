@@ -33,7 +33,7 @@ sealed class Tray : ApplicationContext
         Figures.AreOn = _settings.Figures;
         _popup = new(_settings);
         _watcher = new(_providers, _settings);
-        _hub = new(_settings, $"tray {Updater.Current}");
+        _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!) { Did = Connected } : null };
         var menu = Menu();
         _island = new(_settings, menu);
         _hub.IsWatched = () => _popup.Visible || _island.IsOpen;
@@ -111,6 +111,23 @@ sealed class Tray : ApplicationContext
         return true;
     }
 
+    /// <summary>What an entry of the icon's menu does.</summary>
+    public static string TipOf(string entry) => entry switch
+    {
+        "Show status" => "Opens the list of all tools, as a click on the icon does.",
+        "Floating island" => "A small pill above all other windows, with the tool at work.",
+        "Pin island to taskbar" => "The island then sits on the taskbar.",
+        "Reset list size" => "Gives the list its usual size back.",
+        "Notify me when a tool is done or needs me" => "Shows a Windows notification.",
+        "Start with Windows" => "Starts this app when you sign in to Windows.",
+        "Settings..." => "What to watch, the island, your hub, colors and updates.",
+        "About Emberjar hub..." => "The hub's page, or how to set one up.",
+        "Test with sample agents" => "Plays about a minute and a half of made-up work. No AI is used.",
+        "Check for updates now" => "Looks for a new version and installs it.",
+        "Quit" => "Ends this app until you start it again.",
+        _ => "",
+    };
+
     ContextMenuStrip Menu()
     {
         var menu = new ContextMenuStrip();
@@ -152,6 +169,7 @@ sealed class Tray : ApplicationContext
             menu.Items.Add(update);
         }
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
+        foreach (var item in menu.Items.OfType<ToolStripMenuItem>()) item.ToolTipText = TipOf(item.Text!);
         return menu;
     }
 
@@ -209,6 +227,14 @@ sealed class Tray : ApplicationContext
         // The click on the icon has just closed it.
         if (_popup.Visible || DateTime.UtcNow - _popup.ClosedAt < TimeSpan.FromMilliseconds(300)) { _popup.Hide(); return; }
         _popup.ShowAt(Cursor.Position);
+    }
+
+    // Asked for on the hub's page: the person at this computer sees what was changed here.
+    void Connected(IReadOnlyList<ToolSetup.Done> all)
+    {
+        var words = ToolSetup.Words(all);
+        try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your hub's page set up AI tools", words.Length > 250 ? words[..250] + "…" : words, ToolTipIcon.None)); }
+        catch (InvalidOperationException) { }
     }
 
     void Tell(Card[] cards)

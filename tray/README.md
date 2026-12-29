@@ -20,6 +20,7 @@ it runs in the background.
 An agent shows as in the plugin's panel: its trade and model, what it is doing, its task, the time so far and a bar. About how long is
 left, and how many steps are pending, stands beside it as soon as there is something to go by: the steps it has done, the progress
 it tells itself, or how long agents of its kind took before. It is a guess, marked with "≈".
+A session without a list of steps shows a rough guess from how long your earlier turns took, and says so.
 
 **What the plugin's panel shows, this list shows too:**
 
@@ -33,7 +34,7 @@ it tells itself, or how long agents of its kind took before. It is a guess, mark
 
 - **Data on its way:** at the top, which way data flows between the internet, your Emberjar hub and this PC. Blue comes to you, orange
   goes out, and dots run along a line while it is in use. The words beneath say what it was last. Direct web lookups are seen for Claude Code,
-  Codex and Gemini CLI, by their own logs; what an agent fetches with a command, and its talk with its own model, is not. Without a hub the row shows only while a tool uses the web.
+  Codex and Gemini CLI, by their own logs; so is when they ask their AI model and get an answer, but not how much. What an agent fetches with a command is not seen. Without a hub the row shows only while a tool uses the web.
 
 Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state.
 A thin strip beneath has a piece for each step and agent, green once done, orange at work, red if it failed and grey still to come, with the percentage above it. What is
@@ -126,8 +127,14 @@ the AI tools of all your computers on one page, and shared docs for them. To add
 "Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
 From then on "Open Emberjar hub" in the icon's menu brings you to it.
 
-Sent are the states, models, programs and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt (below).
+Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt (below).
 "Disconnect" ends it.
+
+**Your AI tools too:** "Connect my AI tools" in the settings writes one entry, `emberjar`, with the hub's address and a key of its own, into the
+settings of each AI tool found here: Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline
+and Hermes. They can then search your docs. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
+its end. A file with comments or in an unknown form is left alone. The hub's Connect page can start this too, and can take the entries out again;
+the app then tells you. Switch off "Let the hub's page connect AI tools here" to forbid it. Android Studio has to be connected by hand.
 
 **Docs for each prompt**, on by itself once the hub has answered, which the app tells you: name a library your project uses in a prompt, and the passages of its docs that fit go along
 with it, without the AI having to ask. It adds one entry to the hooks of Claude Code

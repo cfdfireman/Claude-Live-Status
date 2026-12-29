@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 // dotnet run --project tray/tests               runs the tests, on made-up files in a temporary folder
 // dotnet run --project tray/tests -- live       says what is found on this computer, once
 // dotnet run --project tray/tests -- picture x  draws the popup and the icons, with example data, into folder x
@@ -87,6 +88,18 @@ if (args is ["flow", var flowHub, var flowCode])
 }
 if (args is ["find"]) { Console.WriteLine(string.Join(" ", new Finder().All(default).Result)); return 0; }
 if (args is ["follow", var gone, var key]) { Console.WriteLine(new Finder().Again(gone, key, default).Result ?? "not found"); return 0; }
+// Pairs with a hub for some seconds and lets its page connect the AI tools of a scratch folder: setup <address> <code> <folder> <seconds>
+if (args is ["setup", var setupHub, var setupCode, var setupHome, var setupFor])
+{
+    var own = new Settings();
+    if (Hub.Pair(own, setupHub, setupCode).Result is { } no) { Console.WriteLine(no); return 1; }
+    DocsHook.Place[] hooks = [new("Claude Code", Path.Combine(setupHome, ".claude", "settings.json"), "UserPromptSubmit", 10, () => true)];
+    var paired = new Hub(own, "tray test") { Setup = new(own, ToolSetup.Places(setupHome, Path.Combine(setupHome, "Roaming"), _ => null), hooks, "C:/none.exe") { Did = d => Console.WriteLine(ToolSetup.Words(d)) } };
+    paired.Tell([]);
+    using var end = new CancellationTokenSource(TimeSpan.FromSeconds(int.Parse(setupFor)));
+    paired.Run(end.Token).Wait();
+    return 0;
+}
 if (args is ["settings", var shots, var hubAt, var hubCode]) { Picture.HubSettings(shots, hubAt, hubCode); return 0; }
 
 var NOW = DateTimeOffset.Parse("2026-12-28T12:00:00Z");
@@ -1781,6 +1794,164 @@ Test("the settings window switches docs for each prompt, where there is a hub fo
     settings = new() { HubUrl = "http://hub:1", HubToken = "t", Docs = true };
     using (var window = Open(settings)) { Picture.Wait(3000, () => window.Docs.Checked); window.Docs.Checked = false; Same(false, settings.Docs, "the person's own word"); }
 }));
+// --- connecting the AI tools ----------------------------------------------------
+
+string KeyOf(char c) => $"ej_{new string(c, 12)}_{new string(c, 32)}";
+Settings Paired() => new() { HubUrl = "http://jar.lan:8420", HubToken = KeyOf('0') };
+string SetupHome(string name) { var home = Path.Combine(temp, "setup-" + name); Directory.CreateDirectory(home); return home; }
+IReadOnlyList<ToolSetup.Place> ToolsIn(string home, Func<string, string?>? env = null) => ToolSetup.Places(home, Path.Combine(home, "Roaming"), env ?? (_ => null));
+void Put(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); }
+
+Test("setup: each AI tool gets the hub in its own form, in its own file, and it can be read back and taken out", () =>
+{
+    var home = SetupHome("forms");
+    var places = ToolsIn(home);
+    Same(0, places.Count(p => p.IsThere()), "nothing is here yet");
+    Same(places.Count, places.Select(p => p.Id).Distinct().Count());
+    foreach (var d in new[] { ".claude", ".codex", ".gemini/config", ".copilot", ".cursor", ".config/opencode", ".config/kilo", ".cline/data", "Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline", "Roaming/Code - Insiders/User/globalStorage/rooveterinaryinc.roo-cline" }) Directory.CreateDirectory(Path.Combine(home, d));
+    Put(Path.Combine(home, ".gemini/settings.json"), ""); Put(Path.Combine(home, ".hermes/config.yaml"), "");
+    places = ToolsIn(home);
+    foreach (var p in places)
+    {
+        Same(true, p.IsThere(), p.Id); Same(("", ""), ToolSetup.Told(p), p.Id);
+        ToolSetup.Set(p, "", null); Same(("", ""), ToolSetup.Told(p), p.Id + ": nothing to take out");
+        ToolSetup.Set(p, "http://jar/mcp", KeyOf('a')); Same(("http://jar/mcp", KeyOf('a')), ToolSetup.Told(p), p.Id);
+        ToolSetup.Set(p, "http://jar2/mcp", KeyOf('b')); Same(("http://jar2/mcp", KeyOf('b')), ToolSetup.Told(p), p.Id + " anew");
+    }
+    string Read(string file) => File.ReadAllText(Path.Combine(home, file)).Replace("\r\n", "\n");
+    string Flat(string file) => JsonNode.Parse(Read(file))!.ToJsonString();
+    var auth = $"\"headers\":{{\"Authorization\":\"Bearer {KeyOf('b')}\"}}";
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"type\":\"http\",\"url\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".claude.json"));
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"httpUrl\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".gemini/settings.json"));
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"serverUrl\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".gemini/config/mcp_config.json"));
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"type\":\"http\",\"url\":\"http://jar2/mcp\",\"tools\":[\"*\"],{auth}}}}}}}", Flat(".copilot/mcp-config.json"));
+    Same($"{{\"mcpServers\":{{\"emberjar\":{{\"url\":\"http://jar2/mcp\",{auth}}}}}}}", Flat(".cursor/mcp.json"));
+    foreach (var f in new[] { ".config/opencode/opencode.json", ".config/kilo/kilo.jsonc" }) Same($"{{\"mcp\":{{\"emberjar\":{{\"type\":\"remote\",\"url\":\"http://jar2/mcp\",{auth},\"enabled\":true}}}}}}", Flat(f));
+    Same(true, Flat(".cline/data/settings/cline_mcp_settings.json").Contains("\"type\":\"streamableHttp\"") && Flat("Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json").Contains("\"type\":\"streamable-http\""));
+    Same($"[mcp_servers.emberjar]\nurl = \"http://jar2/mcp\"\nhttp_headers = {{ \"Authorization\" = \"Bearer {KeyOf('b')}\" }}\n", Read(".codex/config.toml"));
+    Same($"mcp_servers:\n  emberjar:\n    url: \"http://jar2/mcp\"\n    headers:\n      Authorization: \"Bearer {KeyOf('b')}\"\n    enabled: true\n", Read(".hermes/config.yaml"));
+    foreach (var p in places) { ToolSetup.Set(p, "", null); Same(("", ""), ToolSetup.Told(p), p.Id + " out"); }
+});
+Test("setup: all else in a tool's settings stays, and a copy of them is kept", () =>
+{
+    var home = SetupHome("keeps");
+    ToolSetup.Place At(string id) => ToolsIn(home).Single(p => p.Id == id);
+    void Goes(string id, string file, string before, string after, string? without = null)
+    {
+        var path = Path.Combine(home, file); Put(path, before);
+        ToolSetup.Set(At(id), "http://jar/mcp", KeyOf('a'));
+        Same(after.Replace("KEY", KeyOf('a')), File.ReadAllText(path), file);
+        Same(before, File.ReadAllText(path + ".before-emberjar"), "the copy");
+        ToolSetup.Set(At(id), "", null); Same(without ?? before, File.ReadAllText(path), file + " out again");
+        File.Delete(path + ".before-emberjar");
+    }
+    const string own = "[mcp_servers.emberjar]\nurl = \"http://jar/mcp\"\nhttp_headers = { \"Authorization\" = \"Bearer KEY\" }\n";
+    Goes("codex", ".codex/config.toml", "model = \"x\"\n\n[mcp_servers.other]\ncommand = \"a\"\n", "model = \"x\"\n\n[mcp_servers.other]\ncommand = \"a\"\n\n" + own);
+    Goes("codex", ".codex/config.toml", "a = 1\r\n[mcp_servers.\"emberjar\"]\r\ncommand = \"old\"\r\n[mcp_servers.emberjar.env]\r\nA = \"b\"\r\n\r\n# of the next\r\n[tui]\r\nb = 2\r\n",
+        "a = 1\r\n" + own.Replace("\n", "\r\n") + "\r\n# of the next\r\n[tui]\r\nb = 2\r\n", "a = 1\r\n\r\n# of the next\r\n[tui]\r\nb = 2\r\n");
+    Goes("hermes", ".hermes/config.yaml", "model: x\nmcp_servers:\n    # mine\n    other:\n        command: a\n    \"emberjar\":\n        url: old\n\n# end\nlast: 1\n",
+        "model: x\nmcp_servers:\n    # mine\n    other:\n        command: a\n    emberjar:\n        url: \"http://jar/mcp\"\n        headers:\n            Authorization: \"Bearer KEY\"\n        enabled: true\n\n# end\nlast: 1\n", "model: x\nmcp_servers:\n    # mine\n    other:\n        command: a\n\n# end\nlast: 1\n");
+    Goes("hermes", ".hermes/config.yaml", "mcp_servers:\n  # mine\n  other:\n    command: a\nlast: 1\n", "mcp_servers:\n  emberjar:\n    url: \"http://jar/mcp\"\n    headers:\n      Authorization: \"Bearer KEY\"\n    enabled: true\n  # mine\n  other:\n    command: a\nlast: 1\n");
+    Goes("hermes", ".hermes/config.yaml", "---\nmcp_servers: {}\nlast:\n  emberjar: no\n", "---\nmcp_servers:\n  emberjar:\n    url: \"http://jar/mcp\"\n    headers:\n      Authorization: \"Bearer KEY\"\n    enabled: true\nlast:\n  emberjar: no\n", "---\nmcp_servers:\nlast:\n  emberjar: no\n");
+    // JSON is written anew, with all that was in it.
+    var claude = Path.Combine(home, ".claude.json");
+    Put(claude, "{\"big\":12345678901234567890,\"name\":\"Zoë <b>\",\"mcpServers\":{\"other\":{\"command\":\"a\"}},\"projects\":{\"C:/x\":{}}}");
+    ToolSetup.Set(At("claude"), "http://jar/mcp", KeyOf('a'));
+    var root = JsonNode.Parse(File.ReadAllText(claude))!;
+    Same(("12345678901234567890", "Zoë <b>", "a", true), (root["big"]!.ToJsonString(), (string?)root["name"], (string?)root["mcpServers"]!["other"]!["command"], root["projects"]!["C:/x"] is JsonObject));
+    // The second version of OpenCode has the servers one level deeper.
+    Put(Path.Combine(home, ".config/opencode/opencode.jsonc"), "{\"mcp\":{\"servers\":{\"a\":{\"type\":\"local\"}}}}");
+    ToolSetup.Set(At("opencode"), "http://jar/mcp", KeyOf('a'));
+    var mcp = JsonNode.Parse(File.ReadAllText(Path.Combine(home, ".config/opencode/opencode.jsonc")))!["mcp"]!;
+    Same((1, false, true, ("http://jar/mcp", KeyOf('a'))), (mcp.AsObject().Count, (bool)mcp["servers"]!["emberjar"]!["oauth"]!, mcp["servers"]!["a"] is not null, ToolSetup.Told(At("opencode"))));
+});
+Test("setup: a file of an unknown form is not touched", () =>
+{
+    var home = SetupHome("unknown");
+    foreach (var (id, file, text) in new[]
+    {
+        ("kilo", ".config/kilo/kilo.jsonc", "{ // mine\n \"mcp\": {} }"), ("cursor", ".cursor/mcp.json", "[]"), ("cursor", ".cursor/mcp.json", "{\"mcpServers\":[]}"), ("cursor", ".cursor/mcp.json", "{\"a\":1,\"a\":2}"),
+        ("codex", ".codex/config.toml", "mcp_servers = { a = { command = \"b\" } }"), ("codex", ".codex/config.toml", "mcp_servers.a.command = \"b\""), ("codex", ".codex/config.toml", "a = \"\"\"\n[mcp_servers.emberjar]\n\"\"\""),
+        ("hermes", ".hermes/config.yaml", "mcp_servers: {a: {url: b}}"), ("hermes", ".hermes/config.yaml", "a: 1\n---\nb: 2"), ("hermes", ".hermes/config.yaml", "{a: 1}"),
+    })
+    {
+        var path = Path.Combine(home, file); Put(path, text);
+        var p = ToolsIn(home).Single(p => p.Id == id);
+        try { ToolSetup.Set(p, "http://jar/mcp", KeyOf('a')); throw new Exception($"{file} was changed: {text}"); }
+        catch (IOException e) { Same(true, e.Message.Contains("nothing was changed") && e.Message.StartsWith(Path.GetFileName(file)), e.Message); }
+        Same((text, false), (File.ReadAllText(path), File.Exists(path + ".before-emberjar")));
+    }
+});
+Test("setup: folders a person chose, and Cline's old place", () =>
+{
+    var home = SetupHome("places");
+    var env = new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = "c", ["CODEX_HOME"] = "x", ["GEMINI_CLI_HOME"] = "g", ["COPILOT_HOME"] = "o", ["CLINE_MCP_SETTINGS_PATH"] = "m", ["HERMES_HOME"] = "h", ["XDG_CONFIG_HOME"] = "k" };
+    string At(string id, Func<string, string?>? e = null) => ToolsIn(home, e).Single(p => p.Id == id).Path.Replace('\\', '/');
+    Same("c/.claude.json x/config.toml g/.gemini/settings.json o/mcp-config.json m h/config.yaml k/kilo/kilo.jsonc", string.Join(" ", new[] { "claude", "codex", "gemini", "copilot", "cline", "hermes", "kilo" }.Select(id => At(id, env.GetValueOrDefault))));
+    var old = Path.Combine(home, "Roaming/Code/User/globalStorage/saoudrizwan.claude-dev"); Directory.CreateDirectory(old);
+    Same(true, At("cline").Contains("saoudrizwan.claude-dev")); Directory.CreateDirectory(Path.Combine(home, ".cline/data")); Same(true, At("cline").EndsWith(".cline/data/settings/cline_mcp_settings.json"));
+    Same(true, ToolSetup.Places().Count > 10, "for this computer");
+});
+Test("setup: the hub gives each tool a key, keeps a good one, and what goes wrong is said", () =>
+{
+    var home = SetupHome("keys"); var settings = Paired(); var web = new FakeWeb { Answer = $"{{\"key\":\"{KeyOf('a')}\"}}" };
+    foreach (var d in new[] { ".claude", ".cursor", ".codex" }) Directory.CreateDirectory(Path.Combine(home, d));
+    Put(Path.Combine(home, ".codex/config.toml"), "mcp_servers = {}");
+    string Go(string[]? only = null, bool isOn = true) => ToolSetup.Words(ToolSetup.Connect(ToolsIn(home), settings, only, isOn, web).Result);
+    Same("No AI tool was found here.", Go([]));
+    Same("Claude Code, Cursor: connected.\nCodex: config.toml has an unknown form, so nothing was changed. Add it by hand, as the hub's Connect page shows.", Go());
+    Same((2, "http://jar.lan:8420/api/connect", "Bearer " + KeyOf('0'), "{\"tool\":\"claude\",\"name\":\"Claude Code\",\"key\":\"\",\"off\":false}"), (web.Asked.Count, web.Asked[0].Url, web.Asked[0].Key, web.Asked[0].Body), "no key for the one that can't be changed");
+    Same("Cursor: is connected already.", Go(["cursor"])); Same(true, web.Asked[^1].Body.Contains(KeyOf('a')), "it asks whether the key is still good");
+    settings.HubUrl = "http://jar.lan:9000"; Same("Cursor: connected.", Go(["cursor"]), "another address");
+    Same("Cursor: disconnected.", Go(["cursor"], false)); Same(true, web.Asked[^1].Body.Contains("\"off\":true")); Same("Cursor: was not connected.", Go(["cursor"], false));
+    web.Answer = "{}"; Same("Cursor: the hub gave no key.", Go(["cursor"]));
+    web.Answer = "<"; Same("Cursor: the hub can't be reached.", Go(["cursor"]));
+    web.Code = HttpStatusCode.NotFound; Same("Cursor: the hub needs version 0.1.7 or newer for this.", Go(["cursor"]));
+    web.Code = HttpStatusCode.BadGateway; Same("Cursor: the hub answered with an error (502).", Go(["cursor"]));
+    settings.HubUrl = "http://jar.lan:8420"; web.Fails = true; Same("Claude Code: disconnected.", Go(["claude"], false), "also without the hub");
+});
+Test("setup: the hub's page asks, this computer does it once and tells how it went", () =>
+{
+    var home = SetupHome("page"); Directory.CreateDirectory(Path.Combine(home, ".cursor")); Directory.CreateDirectory(Path.Combine(home, ".claude"));
+    var settings = Paired(); settings.HubConnects = true; var told = new List<string>(); var (ask, reports) = ("", new List<string>());
+    var web = new Stub(q =>
+    {
+        if (q.RequestUri!.AbsolutePath == "/api/connect") return new(HttpStatusCode.OK) { Content = new StringContent($"{{\"key\":\"{KeyOf('a')}\"}}") };
+        reports.Add(q.Content!.ReadAsStringAsync().Result);
+        return ask == "" ? new(HttpStatusCode.NoContent) : new(HttpStatusCode.OK) { Content = new StringContent(ask) };
+    });
+    DocsHook.Place[] docs = [new("Claude Code", Path.Combine(home, ".claude/settings.json"), "UserPromptSubmit", 10, () => true)];
+    var hub = new Hub(settings, "t", web) { Setup = new(settings, ToolsIn(home), docs, "C:/live.exe", web) { Did = d => told.Add(ToolSetup.Words(d)) } };
+    hub.Tell(Shown());
+    bool At(double sec) => hub.Send(NOW.AddSeconds(sec), default).Result;
+    JsonElement Last() => JsonDocument.Parse(reports[^1]).RootElement.GetProperty("setup");
+    At(0); Same("{\"may\":true,\"docs\":false,\"tools\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":false},{\"id\":\"cursor\",\"name\":\"Cursor\",\"on\":false}],\"did\":\"\",\"done\":[]}", Last().GetRawText());
+    ask = "{\"setup\":{\"id\":\"w1\",\"tools\":[\"cursor\",3],\"docs\":true,\"off\":false}}"; At(16);
+    Same("Cursor: connected.\nDocs with each prompt: on in Claude Code.", told.Single()); Same((true, 1), (settings.Docs, DocsHook.On(docs).Length));
+    Same(true, At(17), "it tells at once"); Same(("w1", true, "false true", "connected"), (Last().Text("did"), Last().IsTrue("docs"), string.Join(" ", Last().GetProperty("tools").EnumerateArray().Select(x => x.IsTrue("on") ? "true" : "false")), Last().GetProperty("done")[0].Text("word")));
+    At(40); Same(1, told.Count, "only once");
+    ask = "{\"setup\":{\"id\":\"w2\",\"tools\":null,\"docs\":true,\"off\":true}}"; At(60); Same("Claude Code: was not connected.\nCursor: disconnected.\nDocs with each prompt: off.", told[1]);
+    File.WriteAllText(docs[0].Path, "x"); ask = "{\"setup\":{\"id\":\"w3\",\"tools\":[],\"docs\":true}}"; At(80); Same(true, told[2].Contains("not plain JSON"));
+    settings.HubConnects = false; ask = "{\"setup\":{\"id\":\"w4\",\"tools\":null}}"; At(100); Same(true, told[3].Contains("do not let")); At(101); Same(false, Last().IsTrue("may"));
+    ask = "<html>"; Same(true, At(120), "an answer that is none"); ask = "{}"; At(140); Same(4, told.Count);
+    Put(Path.Combine(home, ".cursor/mcp.json"), "[]"); At(180); Same(false, Last().GetProperty("tools")[1].IsTrue("on"));
+});
+Test("the settings window connects the AI tools", () => Picture.OnScreen(() =>
+{
+    var home = SetupHome("window"); Directory.CreateDirectory(Path.Combine(home, ".cursor"));
+    var web = new Stub(_ => new(HttpStatusCode.OK) { Content = new StringContent($"{{\"key\":\"{KeyOf('a')}\"}}") });
+    (Button, Label, SettingsWindow) Open(Settings s, bool can = true) { var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", web) { Setup = can ? new(s, ToolsIn(home), [], "x", web) : null }, []) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return (Picture.All(w).OfType<Button>().Single(b => b.Name == "HubTools"), Picture.All(w).OfType<Label>().Single(l => l.Name == "HubToolsWord"), w); }
+    var (none, _, first) = Open(new()); Same(false, none.Enabled, "no hub"); first.Close();
+    (none, _, first) = Open(Paired(), false); Same(false, none.Enabled, "a trial"); first.Close();
+    var settings = Paired(); var (button, word, window) = Open(settings);
+    using (window)
+    {
+        Same(true, button.Enabled); button.PerformClick(); Picture.Wait(5000, () => button.Enabled);
+        Same("Cursor: connected.\nStart a new chat in them to use it.", word.Text);
+        var box = Picture.All(window).OfType<CheckBox>().Single(b => b.Text.StartsWith("Let the hub's page")); Same(true, box.Checked); box.Checked = false; Same(false, settings.HubConnects);
+        Picture.HubRow(window).Item3.PerformClick(); Same(false, button.Enabled, "disconnected");
+    }
+}));
 Test("the settings window finds the hub", () => Picture.OnScreen(() =>
 {
     var lan = new Lan();
@@ -1795,6 +1966,21 @@ Test("the settings window finds the hub", () => Picture.OnScreen(() =>
     lan["192.168.1.90:8420"] = Lan.Health; Find(); Same((true, "http://192.168.1.90:8420"), (word.Text.StartsWith("Found it"), url.Text));
     lan["192.168.1.95:8420"] = Lan.Health; Find(); Same(true, word.Text.Contains("2 hubs"));
     window.Close();
+}));
+Test("every setting and every entry of the menu says what it does", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings();
+    using var window = new SettingsWindow(settings, Tools.All(), () => { }, new Hub(settings, "tray 1", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false };
+    window.Show();
+    var bare = Picture.All(window).Where(c => c is ButtonBase or ComboBox or TextBox or LinkLabel && string.IsNullOrEmpty(window.Tips.GetToolTip(c))).Select(c => c.Text);
+    Same("", string.Join(", ", bare));
+    var at = new DirectoryInfo(AppContext.BaseDirectory);
+    while (!File.Exists(Path.Combine(at!.FullName, "LiveStatusTray.csproj"))) at = at.Parent;
+    var source = File.ReadAllText(Path.Combine(at.FullName, "src", "Tray.cs"));
+    var menu = source[source.IndexOf("ContextMenuStrip Menu()")..source.IndexOf("return menu;")];
+    var names = System.Text.RegularExpressions.Regex.Matches(menu, "(?:Items\\.Add|new ToolStripMenuItem)\\(\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
+    Same(11, names.Length);
+    Same("", string.Join(", ", names.Where(n => Tray.TipOf(n) == "")));
 }));
 Test("the settings window: refused, connected, disconnected", () => Picture.OnScreen(() =>
 {
