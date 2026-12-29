@@ -67,7 +67,7 @@ public sealed class SettingsWindow : Form
         AddHub(all, hub);
         Grid(all, [Docs]);
         AddTools(all, hub);
-        all.Controls.Add(new Label { Text = "On by itself once the hub is connected. Name a library your project uses, and docs that fit go\nalong with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI.\nEach prompt goes to your hub for this search only and is not kept. Disconnect the hub, or switch\nthis off, before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
+        all.Controls.Add(new Label { Text = "On by itself once the hub is connected. Name a library your project uses, and docs that fit go\nalong with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI.\nWhere you keep conversations, earlier ones that fit go along too.\nEach prompt goes to your hub for this search only and is not kept. Disconnect the hub, or switch\nthis off, before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
 
         AddHistory(all, hub);
 
