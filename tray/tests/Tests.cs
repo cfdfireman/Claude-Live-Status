@@ -490,6 +490,26 @@ Test("docs for each prompt: its entry comes and goes, and all else in a tool's f
     Same("Claude Code,Codex,Gemini CLI", string.Join(",", DocsHook.Places().Select(p => p.Name)));
     _ = DocsHook.Places().Select(p => p.IsThere()).ToList();
 });
+Test("docs for each prompt: on by itself once the hub has answered, and never against the person", () =>
+{
+    var file = Path.Combine(temp, "default-hooks.json");
+    File.WriteAllText(file, """{"model":"x"}""");
+    DocsHook.Place[] places = [new("A", file, "UserPromptSubmit", 10, () => true), new("B", Path.Combine(temp, "no-such-tool.json"), "UserPromptSubmit", 10, () => false)];
+    string Try(Settings s, bool isConnected = true) => string.Join(",", DocsHook.ByDefault(s, isConnected, places, "C:/app.exe"));
+    Settings Paired(bool? docs = null) => new() { HubUrl = "http://hub:1", HubToken = "t", Docs = docs };
+    Same(("", "", "", 0), (Try(Paired(), false), Try(new()), Try(Paired(false)), DocsHook.On(places).Length), "not connected, no hub, switched off");
+    var s = Paired();
+    Same(("A", "", (bool?)true), (Try(s), Try(s), s.Docs), "once");
+    Same(true, Settings.Load().Docs, "kept");
+    Same(true, File.ReadAllText(file).Contains("\"model\""));
+    // On already, by an older version: there is nothing to tell. A file that can't be read stays as it is.
+    Same("", Try(Paired()));
+    File.WriteAllText(file, "{ torn");
+    s = Paired();
+    Same(("", true, "{ torn"), (Try(s), s.Docs, File.ReadAllText(file)));
+    Same((null, false), (Settings.Read("{}").Docs, Settings.Read("""{"Docs":false}""").Docs));
+    Same(false, Settings.IsOwn, "these tests never see one's own files");
+});
 Test("docs for each prompt: what a project uses is read from its own files", () =>
 {
     var root = Path.Combine(temp, "deps"); var inner = Path.Combine(root, "web", "src");
@@ -1471,6 +1491,17 @@ Test("the settings window switches docs for each prompt, where there is a hub fo
         Same((true, true), (window.Docs.Enabled, window.Docs.Checked), "it can be switched off without a hub");
         window.Docs.Checked = false; Same(0, DocsHook.On(places).Length);
     }
+    // Switched on while the window is open it shows there, and disconnecting takes it away, but is no "off" for the next hub.
+    var settings = new Settings { HubUrl = "http://hub:1", HubToken = "t" };
+    using (var window = Open(settings))
+    {
+        settings.Docs = true;
+        Picture.Wait(3000, () => window.Docs.Checked); Same((true, 1), (window.Docs.Checked, DocsHook.On(places).Length));
+        Picture.HubRow(window).Item3.PerformClick();
+        Same((false, null, "", 0), (window.Docs.Checked, settings.Docs, settings.HubUrl, DocsHook.On(places).Length));
+    }
+    settings = new() { HubUrl = "http://hub:1", HubToken = "t", Docs = true };
+    using (var window = Open(settings)) { Picture.Wait(3000, () => window.Docs.Checked); window.Docs.Checked = false; Same(false, settings.Docs, "the person's own word"); }
 }));
 Test("the settings window finds the hub", () => Picture.OnScreen(() =>
 {

@@ -12,6 +12,7 @@ New in 0.9.0, so that this app shows all that the plugin's panel shows:
 - **Tokens** used by each session, for Claude, Codex, Gemini and Hermes.
 - **Suggestions** of Claude's agents: a click copies one.
 - **Road map** of a project, and what in it waits for your approval.
+- **Docs for each prompt is now on by itself** once this app is connected to your own Emberjar hub. Each prompt then goes to that hub for one search, and is not kept. The app tells you when it switches this on, and the settings switch it off.
 - **A tone** when a tool is done or needs you. Off at first, in the settings.
 
 The app is not code-signed, so Windows may warn when `LiveStatusTray.exe` is downloaded and opened by hand.

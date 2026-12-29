@@ -95,7 +95,7 @@ gives for it, and restarts when you are not looking at it. If the new version do
 in the settings under "Update automatically"; then run the command above again to update. A copy you built yourself does not
 update itself.
 
-To remove it, turn off "Start with Windows", quit it, and delete that folder and the
+To remove it, press "Disconnect" if it is connected to a hub, turn off "Exact status by hooks" and "Start with Windows", quit it, and delete that folder and the
 Start menu entry.
 
 ## Build it yourself
@@ -118,16 +118,16 @@ the AI tools of all your computers on one page, and shared docs for them. To add
 "Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
 From then on "Open Emberjar hub" in the icon's menu brings you to it.
 
-Sent are the states, models, programs and the names of projects, sessions, steps and agents, never what was said and no paths, unless you switch on docs for each prompt (below).
+Sent are the states, models, programs and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt (below).
 "Disconnect" ends it.
 
-**Docs for each prompt**, off at first: name a library your project uses in a prompt, and the passages of its docs that fit go along
-with it, without the AI having to ask. "Look up docs for each prompt" in the settings adds one entry to the hooks of Claude Code
+**Docs for each prompt**, on by itself once the hub has answered, which the app tells you: name a library your project uses in a prompt, and the passages of its docs that fit go along
+with it, without the AI having to ask. It adds one entry to the hooks of Claude Code
 (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`; type `/hooks` there once to allow it) and Gemini CLI (`~/.gemini/settings.json`), where they
-are set up. All else in these files stays, and the file as it was is kept beside it. With it on, **each prompt is sent to your hub**, up
+are set up. All else in these files stays, and the file as it was is kept beside it. "Look up docs for each prompt" in the settings switches it off, and it then stays off. While it is on, **each prompt is sent to your hub**, up
 to 8,000 characters, with the names of the packages in it that `package.json`, `requirements.txt` or `pyproject.toml` list. The hub uses it
 for that one search and keeps nothing of it. If the hub can't be reached, the prompt goes on without docs after two seconds. Cursor and
-Copilot have no way to add something to a prompt. Switch it off before you remove the app.
+Copilot have no way to add something to a prompt. "Disconnect" takes the entries out again; do so before you remove the app.
 
 If your router gives the hub another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
 looks only among the 254 addresses around the old one, only while this computer is in that same network, and the hub has to prove that

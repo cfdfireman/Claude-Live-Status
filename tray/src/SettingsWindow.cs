@@ -50,11 +50,12 @@ public sealed class SettingsWindow : Form
         Grid(all, [cursor]);
 
         Head(all, "Emberjar hub", "The companion on a server of your own, such as a Proxmox LXC container: all your computers'\nAI tools on one page, and shared docs for them. It gets each tool's state and model, and the\nnames of sessions, projects and steps.");
-        places ??= DocsHook.Places();
-        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => DocsHook.Set(places, on, Environment.ProcessPath!));
+        // A trial with other settings leaves the real files of the AI tools alone.
+        places ??= Settings.IsOwn ? DocsHook.Places() : [];
+        Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; });
         AddHub(all, hub);
         Grid(all, [Docs]);
-        all.Controls.Add(new Label { Text = "Name a library your project uses, and docs that fit go along with the prompt. For Claude Code,\nCodex (type /hooks there once to allow it) and Gemini CLI. The prompt goes to your hub for this\nsearch only and is not kept. Switch it off before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
+        all.Controls.Add(new Label { Text = "On by itself once the hub is connected. Name a library your project uses, and docs that fit go\nalong with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI.\nEach prompt goes to your hub for this search only and is not kept. Disconnect the hub, or switch\nthis off, before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
 
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on),
@@ -120,7 +121,7 @@ public sealed class SettingsWindow : Form
         links.Controls.AddRange([find, open]);
         all.Controls.Add(links);
         // The address too: the hub may have moved.
-        look.Tick += (_, _) => { if (_settings.HubUrl != "" && act.Enabled) (word.Text, url.Text) = (hub.Word, _settings.HubUrl); };
+        look.Tick += (_, _) => { if (_settings.HubUrl != "" && act.Enabled) { (word.Text, url.Text) = (hub.Word, _settings.HubUrl); if (_settings.Docs == true && !Docs.Checked) Docs.Checked = true; } };
         find.LinkClicked += async (_, _) =>
         {
             (act.Enabled, find.Enabled, word.Text) = (false, false, "Looking for a hub on your network...");
@@ -152,7 +153,14 @@ public sealed class SettingsWindow : Form
         }
         act.Click += async (_, _) =>
         {
-            if (_settings.HubUrl != "") { Saving.Try(() => { (_settings.HubUrl, _settings.HubToken) = ("", ""); _settings.Save(); }); Show(); return; }
+            if (_settings.HubUrl != "")
+            {
+                // Without a hub there is nothing to look in. That is not the person's own "off": with the next hub it is on again.
+                if (Docs.Checked) { Docs.Checked = false; _settings.Docs = null; }
+                Saving.Try(() => { (_settings.HubUrl, _settings.HubToken) = ("", ""); _settings.Save(); });
+                Show();
+                return;
+            }
             (act.Enabled, word.Text) = (false, "Connecting...");
             var problem = await hub.Join(url.Text, code.Text);
             if (IsDisposed) return;

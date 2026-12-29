@@ -218,6 +218,8 @@ sealed class Tray : ApplicationContext
         if (_icon.Text != text) _icon.Text = text;
         var news = _news.In(cards, DateTimeOffset.UtcNow);
         if (_settings.Sound && news.Count > 0) Tone.Play(news.Any(Tone.IsAsking));
+        if (Settings.IsOwn && DocsHook.ByDefault(_settings, _hub.IsConnected, DocsHook.Places(), Environment.ProcessPath!) is { Length: > 0 } on)
+            _icon.ShowBalloonTip(8000, "Docs for each prompt is on", $"Your hub now looks up docs for your prompts in {string.Join(", ", on)}. You can switch it off in the settings.", ToolTipIcon.None);
         if (_settings.Notify && news.Count > 0) _icon.ShowBalloonTip(5000, "Live status", string.Join("\n", news), ToolTipIcon.None);
         _turning.Enabled = cards.Any(c => c.State == State.Working);
         var state = cards.Length == 0 ? State.None : cards.Max(c => c.State);
