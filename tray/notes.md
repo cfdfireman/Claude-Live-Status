@@ -6,8 +6,11 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
-New in 0.11.1:
+New in 0.12.0:
 
+- **Conversation history:** what you and your AI tools write to each other can go to your Emberjar hub, for all your tools to search. It is off until you choose "From now on" or "Earlier ones too" in the settings, or on the hub's History page. What looks like a password or key is taken out first; not every one can be recognized. Needs Emberjar 0.1.8.
+- **"Let the hub's page set this PC up"** is the new name of "Let the hub's page connect AI tools here". It now also covers switching the history on. The app tells you when the page has changed something.
+- **Updating the plugin:** the line the app copies now also works where Claude Code came with its desktop app or VS Code and a terminal does not know the word `claude`. Run it in PowerShell.
 - **Data on its way:** the words beneath the picture now name docs and web pages first. Until now the constant talk of a tool with its AI model hid what your Emberjar hub was doing.
 
 New in 0.11.0:

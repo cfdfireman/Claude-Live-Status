@@ -127,14 +127,14 @@ the AI tools of all your computers on one page, and shared docs for them. To add
 "Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
 From then on "Open Emberjar hub" in the icon's menu brings you to it.
 
-Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt (below).
+Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).
 "Disconnect" ends it.
 
 **Your AI tools too:** "Connect my AI tools" in the settings writes one entry, `emberjar`, with the hub's address and a key of its own, into the
 settings of each AI tool found here: Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline
-and Hermes. They can then search your docs. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
+and Hermes. They can then search your docs and the conversation history. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
 its end. A file with comments or in an unknown form is left alone. The hub's Connect page can start this too, and can take the entries out again;
-the app then tells you. Switch off "Let the hub's page connect AI tools here" to forbid it. Android Studio has to be connected by hand.
+the app then tells you. Switch off "Let the hub's page set this PC up" to forbid it. Android Studio has to be connected by hand.
 
 **Docs for each prompt**, on by itself once the hub has answered, which the app tells you: name a library your project uses in a prompt, and the passages of its docs that fit go along
 with it, without the AI having to ask. It adds one entry to the hooks of Claude Code
@@ -144,6 +144,15 @@ to 8,000 characters, with the names of the packages in it that `package.json`, `
 for that one search and keeps nothing of it. If the hub can't be reached, the prompt goes on without docs after two seconds. Cursor and
 Copilot have no way to add something to a prompt. "Disconnect" takes the entries out again; do so before you remove the app.
 
+**Conversation history**, off until you switch it on here or on the hub's History page: what you and the AI tools write to each other goes to your
+hub, where all your connected tools can search it. "From now on" leaves out all that was said before; "Earlier ones too" sends that as well. It
+works for Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot with its chat in VS Code, Cursor, OpenCode, Kilo Code, Cline, Roo Code and
+Hermes, as far as they are ticked under "AI tools". Sent are the messages, up to 20,000 characters each, with the title, the name of the project's
+folder and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like
+a password or key is replaced by `[secret]` before anything is sent; **the common kinds are recognized, not every one**. A hub at a plain
+address of numbers has to prove each time that it is yours. How far each conversation was sent stands beside the settings, in a file that ends
+in `.history.json`. "Disconnect" ends it; what was sent stays on the hub until you delete it there. Needs Emberjar 0.1.8.
+
 If your router gives the hub another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
 looks only among the 254 addresses around the old one, only while this computer is in that same network, and the hub has to prove that
 it is the one this computer was paired with before anything is sent to it. A hub in another part of the network, or with a name for an
@@ -151,8 +160,8 @@ address, is not looked for.
 
 ## What it reads
 
-Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a hub of your own (above); else the only thing it asks the
-net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". What was said is not kept; of an agent's words only the lines are read in which it tells its progress or makes a suggestion.
+Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a hub of your own (above), and what was said only where you switched on the conversation history; else the only thing it asks the
+net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". For the status, what was said is not kept; of an agent's words only the lines are read in which it tells its progress or makes a suggestion.
 Kept are the model, the time and whether the turn is over, the count of tokens, the usage limits, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.

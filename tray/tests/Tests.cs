@@ -100,6 +100,28 @@ if (args is ["setup", var setupHub, var setupCode, var setupHome, var setupFor])
     paired.Run(end.Token).Wait();
     return 0;
 }
+// How many conversations are here and how long reading them takes. Only numbers are shown, and nothing is sent.
+if (args is ["talks"])
+{
+    var clock = System.Diagnostics.Stopwatch.StartNew(); var here = Talks.All(Talks.Places.Default(), []).ToList(); Console.WriteLine($"found in {clock.ElapsedMilliseconds} ms");
+    foreach (var tool in here.GroupBy(t => t.Name))
+    {
+        clock.Restart(); var (count, chars, masked, read) = (0, 0L, 0, 0);
+        foreach (var t in tool.OrderByDescending(t => t.Changed))
+            for (var (at, more) = (0L, clock.Elapsed.TotalSeconds < 40); more; read++) { var p = t.Read(at); foreach (var m in p?.All ?? []) { count++; chars += m.Text.Length; if (History.Mask(m.Text) != m.Text) masked++; } (at, more) = (p?.At ?? 0, p is { IsMore: true } && clock.Elapsed.TotalSeconds < 40); }
+        Console.WriteLine($"{tool.Key}: {tool.Count()} conversations, {count} messages, {chars} characters, {masked} with something masked, {read} parts in {clock.Elapsed.TotalSeconds:0.0} s");
+    }
+    return 0;
+}
+// Sends the conversations in a scratch folder to a hub: talks <address> <code> <folder>. No file of a real AI tool is looked at.
+if (args is ["talks", var talkHub, var talkCode, var talkHome])
+{
+    var own = new Settings(); History.Set(own, History.All, default);
+    if (await Hub.Pair(own, talkHub, talkCode) is { } no) { Console.WriteLine(no); return 1; }
+    var sends = new History(own, () => Talks.All(TalkPlaces(talkHome), []), Path.Combine(talkHome, "sent.json"), () => true);
+    Console.WriteLine($"{await sends.Look(default)} sent, then {await sends.Look(default)}. {sends.Word}");
+    return 0;
+}
 if (args is ["settings", var shots, var hubAt, var hubCode]) { Picture.HubSettings(shots, hubAt, hubCode); return 0; }
 
 var NOW = DateTimeOffset.Parse("2026-12-28T12:00:00Z");
@@ -386,19 +408,32 @@ Test("limits: Claude's are read from the store of the plugin, Codex's from its l
 
     // A plugin too old to keep them is named, with what updates it.
     var old = Path.Combine(temp, "oldplugin");
-    string Hints() => string.Join("|", new ClaudeSource(old).Look(NOW).All.Select(s => $"{s.Text}>{s.Copy}"));
+    string Hints() => string.Join("|", Limits.Hint(old, () => "claude").Select(s => $"{s.Text}>{s.Copy}"));
     void Installed(object plugins) => Write("oldplugin/plugins/installed_plugins.json", new { version = 2, plugins });
     Directory.CreateDirectory(Path.Combine(old, "projects"));
     Same("", Hints(), "no plugin");
     var update = "claude plugin marketplace update my.shop-1; claude plugin update live-status@my.shop-1";
     Installed(new Dictionary<string, object> { ["other@x"] = new[] { new { version = "1.0.0" } }, ["live-status@my.shop-1"] = new[] { new { version = "1.12.1" }, new { version = "?" } } });
-    Same($"Usage limits need the plugin 1.15.0, here is 1.12.1>{update}|Click to copy the update, then run it in a terminal>{update}", Hints());
+    Same($"Usage limits need the plugin 1.15.0, here is 1.12.1>{update}|Click to copy the update, then run it in PowerShell>{update}", Hints());
+    Same(2, new ClaudeSource(old).Look(NOW).All.Count, "they stand in the list");
     Same("", string.Join("|", new ClaudeSource(home).Look(NOW).All.Where(s => s.Copy != "").Select(s => s.Text)), "limits are known");
     foreach (var (key, version) in new[] { ("live-status@a", "1.15.0"), ("live-status@a", "2.0"), ("live-status@a", "new"), ("live-status@a; calc", "1.0.0"), ("live-status@a\n", "1.0.0"), ("live-status@-x", "1.0.0"), ("live-statusx@a", "1.0.0") })
     {
         Installed(new Dictionary<string, object> { [key] = new[] { new { version } } });
         Same("", Hints(), key + version);
     }
+    // Where a terminal does not know the word, the copy that came with the desktop app or VS Code is named; the newest one counts.
+    var pc = Path.Combine(temp, "o'pc"); string At(params string[] p) => Path.Combine([pc, .. p]);
+    string Program(string path = "") => Limits.ProgramIn(path, At("home"), At("roaming"), At("local"));
+    string Put(int age, params string[] p) { var f = At(p); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, ""); File.SetLastWriteTimeUtc(f, NOW.UtcDateTime.AddDays(-age)); return $"& '{f.Replace("'", "''")}'"; }
+    Same("claude", Program(), "found nowhere");
+    Same(Put(9, "home", ".vscode", "extensions", "anthropic.claude-code-2.1.3-win32-x64", "resources", "native-binary", "claude.exe"), Program());
+    Same(Put(7, "roaming", "Claude", "claude-code", "2.1.4", "claude.exe"), Program());
+    Same(Put(5, "roaming", "Claude", "claude-code", "2.1.5", "ab12", "claude.exe"), Program());
+    Same(Put(3, "local", "Packages", "Claude_x", "LocalCache", "Roaming", "Claude", "claude-code", "2.1.6", "ab12", "claude.exe"), Program());
+    Put(1, "home", ".vscode", "extensions", "other.tool-1", "resources", "native-binary", "claude.exe"); Same(true, Program().Contains("2.1.6"));
+    Put(0, "bin", "claude.cmd"); Same("claude", Program($"{At("none")};; {At("bin")}"));
+
     Installed(7); Same("", Hints());
     File.WriteAllText(Path.Combine(old, "plugins/installed_plugins.json"), "{"); Same("", Hints(), "torn");
 
@@ -1929,7 +1964,7 @@ Test("setup: the hub's page asks, this computer does it once and tells how it we
     hub.Tell(Shown());
     bool At(double sec) => hub.Send(NOW.AddSeconds(sec), default).Result;
     JsonElement Last() => JsonDocument.Parse(reports[^1]).RootElement.GetProperty("setup");
-    At(0); Same("{\"may\":true,\"docs\":false,\"tools\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":false},{\"id\":\"cursor\",\"name\":\"Cursor\",\"on\":false}],\"did\":\"\",\"done\":[]}", Last().GetRawText());
+    At(0); Same("{\"may\":true,\"docs\":false,\"tools\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":false},{\"id\":\"cursor\",\"name\":\"Cursor\",\"on\":false}],\"history\":\"off\",\"did\":\"\",\"done\":[]}", Last().GetRawText());
     ask = "{\"setup\":{\"id\":\"w1\",\"tools\":[\"cursor\",3],\"docs\":true,\"off\":false}}"; At(16);
     Same("Cursor: connected.\nDocs with each prompt: on in Claude Code.", told.Single()); Same((true, 1), (settings.Docs, DocsHook.On(docs).Length));
     Same(true, At(17), "it tells at once"); Same(("w1", true, "false true", "connected"), (Last().Text("did"), Last().IsTrue("docs"), string.Join(" ", Last().GetProperty("tools").EnumerateArray().Select(x => x.IsTrue("on") ? "true" : "false")), Last().GetProperty("done")[0].Text("word")));
@@ -2095,6 +2130,176 @@ Test("on Linux the program is found by /proc", () =>
 });
 
 Directory.Delete(temp, true);
+// --- conversation history ---
+Talks.Places TalkPlaces(string home) => new(Path.Combine(home, "claude"), Path.Combine(home, "codex"), Path.Combine(home, "gemini"), Path.Combine(home, "copilot"), [Path.Combine(home, "Code")], Path.Combine(home, "cursor"),
+    Path.Combine(home, "opencode.db"), Path.Combine(home, "kilo.db"), Path.Combine(home, "cline"), [(Path.Combine(home, "roo"), "Roo Code"), (Path.Combine(home, "oldcline"), "Cline")], [Path.Combine(home, "hermes")]);
+Talk[] TalksIn(string home, params string[] off) => [.. Talks.All(TalkPlaces(Path.Combine(temp, home)), off)];
+string Told(Piece? p) => p is null ? "none" : string.Join("|", p.All.Select(m => (m.IsPerson ? "P:" : "A:") + m.Text));
+
+Test("history: what a person and Claude wrote, and nothing else", () =>
+{
+    var log = Write("talk1/claude/projects/p/s1.jsonl",
+        new { type = "mode", cwd = @"C:\work\shop" }, Row("user", 9, "Round the total"), Row("assistant", 8, new object[] { new { type = "thinking", thinking = "hm" }, new { type = "text", text = "Half up." }, new { type = "tool_use", id = "t", name = "Bash", input = new { command = "text secret-cmd" } } }),
+        Row("user", 7, new object[] { new { type = "tool_result", tool_use_id = "t", content = new[] { new { type = "text", text = "file text" } } } }), Row("user", 6, "side", side: true), Row("user", 6, "meta", meta: true), Row("assistant", 6, Say("API failed"), error: true),
+        new { type = "user", isCompactSummary = true, timestamp = Ago(5), message = new { role = "user", content = "summary" } },
+        Row("user", 5, "<system-reminder>x</system-reminder>Go on\n<pasted_content id=\"1\">mine</pasted_content id=\"1\"><task-notification>y</task-notification>"), Row("user", 5, "<command-name>/clear</command-name>"), new { type = "ai-title", aiTitle = "Cart total" });
+    File.AppendAllText(log, "{broken \"user\"\n");
+    var t = TalksIn("talk1").Single(); var p = t.Read(0)!;
+    Same(("claude", "Claude Code", "s1", true), (t.Tool, t.Name, t.Session, t.HasTimes));
+    Same("P:Round the total|A:Half up.|P:Go on\n<pasted_content id=\"1\">mine</pasted_content id=\"1\">", Told(p)); Same(("Cart total", "shop", false), (p.Title, p.Project, p.IsMore)); Same(NOW.AddMinutes(-9), p.All[0].At);
+    // Only what was added is read, a line that is not finished waits, and numbers stay.
+    File.AppendAllText(log, J(Row("user", 1, "And tax?")) + "\n{\"type\":\"user\""); var more = t.Read(p.At)!; Same(("P:And tax?", "", "shop"), (Told(more), more.Title, more.Project)); Same(more.All[0].N, t.Read(0)!.All[^1].N);
+    Same("", Told(t.Read(more.At))); Same(0, TalksIn("talk1", "claude").Length);
+    File.WriteAllText(log, J(Row("user", 1, "new")) + "\n"); Same("P:new", Told(t.Read(more.At)), "written anew");
+});
+Test("history: a log is read in parts, and a line too long is passed over", () =>
+{
+    var path = Path.Combine(temp, "lines.txt"); File.WriteAllText(path, "aa\n\nbbb\n" + new string('c', 50) + "\ndd\ne");
+    var (one, at, isMore) = Talks.Lines(path, 0, 9); Same(("0:aa 4:bbb", 8L, true), (string.Join(" ", one.Select(l => $"{l.N}:{l.Text}")), at, isMore));
+    (one, at, isMore) = Talks.Lines(path, at, 9); Same((0, 59L, true), (one.Count, at, isMore));
+    (one, at, isMore) = Talks.Lines(path, at, 9); Same(("dd", 62L, false), (one.Single().Text, at, isMore));
+    File.WriteAllText(path, new string('x', 40)); Same((0L, false), (Talks.Lines(path, 0, 9) is var r ? (r.At, r.IsMore) : default), "its end is not there yet");
+});
+Test("history: Codex, Copilot, Antigravity and Gemini CLI", () =>
+{
+    Write("talk2/codex/sessions/2026/12/29/rollout-a.jsonl", CodexMeta("A", "cli", "cli"), Ev(5, "event_msg", new { type = "user_message", message = "Fix it" }), Ev(4, "event_msg", new { type = "agent_message", message = "Fixed." }), Ev(4, "event_msg", new { type = "user_message_x", message = "no" }), Ev(4, "response_item", new { type = "agent_message", message = "no" }));
+    Write("talk2/codex/sessions/2026/12/29/rollout-b.jsonl", CodexMeta("B", "cli", new { subagent = "review" }), Ev(5, "event_msg", new { type = "user_message", message = "for an agent" }));
+    object D(string type, object data) => new { type, timestamp = Ago(2), data };
+    Write("talk2/copilot/session-state/c1/events.jsonl", D("session.start", new { context = new { cwd = @"C:\demo" } }), D("user.message", new { content = "Hi" }), D("assistant.message", new { content = "Hello" }), D("assistant.message", new { content = "inner", parentToolCallId = "x" }), new { type = "user.message" });
+    Write("talk2/gemini/antigravity/brain/g1/.system_generated/logs/transcript.jsonl", new { type = "USER_INPUT", created_at = Ago(3), content = "<USER_REQUEST>\nPlan it\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>" }, new { type = "PLANNER_RESPONSE", created_at = Ago(2), content = "Done" }, new { type = "OTHER", content = "PLANNER_RESPONSE" });
+    Write("talk2/gemini/tmp/web/chats/session-1.jsonl", new { kind = "main", sessionId = "1" }, new { id = "m1", type = "user", timestamp = Ago(3), content = new[] { new { text = "Ask" } } }, new { id = "m2", type = "gemini", timestamp = Ago(2), content = "Ans" }, new { id = "m2", type = "gemini", timestamp = Ago(2), content = "Answer" }, new Dictionary<string, object> { ["$set"] = new { summary = "Topic" } });
+    Write($"talk2/gemini/tmp/{new string('a', 64)}/chats/session-2.json", new { kind = "main", messages = new object[] { new { type = "user", content = "Old" }, new { type = "info", content = "no" }, new { type = "gemini", content = new object[] { new { text = "thought", thought = true }, new { text = "Way" } } } } });
+    Write("talk2/gemini/tmp/web/chats/session-3.jsonl", new { kind = "subagent" }, new { id = "m1", type = "user", content = "agent's" });
+    var all = TalksIn("talk2").ToDictionary(t => $"{t.Name}/{t.Session}", t => t.Read(0));
+    Same("P:Fix it|A:Fixed.", Told(all["Codex/rollout-a"])); Same("shop", all["Codex/rollout-a"]!.Project); Same("none", Told(all["Codex/rollout-b"]));
+    Same(("P:Hi|A:Hello", "demo"), (Told(all["GitHub Copilot/c1"]), all["GitHub Copilot/c1"]!.Project)); Same("P:Plan it|A:Done", Told(all["Antigravity/g1"]));
+    Same(("P:Ask|A:Answer", "Topic", "web"), (Told(all["Gemini CLI/session-1"]), all["Gemini CLI/session-1"]!.Title, all["Gemini CLI/session-1"]!.Project)); Same(("P:Old|A:Way", ""), (Told(all["Gemini CLI/session-2"]), all["Gemini CLI/session-2"]!.Project)); Same("none", Told(all["Gemini CLI/session-3"]));
+});
+Test("history: Cursor, Cline, Roo Code and the chat in VS Code", () =>
+{
+    object Msg(string role, string text) => new { role, message = new { content = new[] { new { type = "text", text } } } };
+    Write("talk3/cursor/projects/c-work-shop/agent-transcripts/t1/t1.jsonl", Msg("user", "<user_query>\nWhy?\n</user_query>"), Msg("assistant", "Because."), Msg("tool", "no"), Msg("user", ""));
+    Write("talk3/cline/s1/s1.messages.json", new { messages = new object[] { new { role = "user", content = "Do" }, new { role = "assistant", content = new object[] { new { type = "text", text = "Ok" }, new { type = "tool_use", name = "x" } }, ts = NOW.ToUnixTimeMilliseconds() }, new { role = "system", content = "no" } } });
+    Write("talk3/cline/s1/s1.json", new { cwd = "/home/me/api", metadata = new { title = "Task" } });
+    Write("talk3/roo/r1/ui_messages.json", (object)new object[] { new { ts = 1.0e12, type = "say", say = "text", text = "First" }, new { ts = 1.0e12, say = "text", text = "Said" }, new { say = "text", text = "half", partial = true }, new { say = "reasoning", text = "no" }, new { say = "user_feedback", text = "More" }, new { say = "completion_result", text = "End" } }); Write("talk3/oldcline/o1/ui_messages.json", new { no = "list" });
+    Write("talk3/Code/workspaceStorage/w/chatSessions/v1.jsonl",
+        new { kind = 0, v = new { customTitle = "Chat", requests = new object[] { new { message = new { text = "One" }, timestamp = 1.0e12, response = new object[] { new { value = "Yes" }, new { kind = "thinking", value = "no" }, new { kind = "markdownContent", content = new { value = "!" } } } } } } },
+        new { kind = 2, k = new object[] { "requests" }, v = new object[] { new { message = "Two", response = Array.Empty<object>() }, new { message = "hidden", isHidden = true } } }, new { kind = 2, k = new object[] { "requests", 1, "response" }, v = new object[] { new { value = "a" }, new { value = "b" } } },
+        new { kind = 2, k = new object[] { "requests", 1, "response" }, i = 1, v = new object[] { new { value = "c" } } }, new { kind = 1, k = new object[] { "customTitle" }, v = "Named" }, new { kind = 1, k = new object[] { "requests", 1, "response", 2 }, v = new { value = "d" } },
+        new { kind = 2, k = new object[] { "extra" }, v = new object[] { 1 } }, new { kind = 3, k = new object[] { "extra" } }, new { kind = 1, k = new object[] { "none", "x" }, v = 1 }, new { kind = 1, v = 1 });
+    File.AppendAllText(Path.Combine(temp, "talk3/Code/workspaceStorage/w/chatSessions/v1.jsonl"), "{half");
+    var all = TalksIn("talk3").ToDictionary(t => $"{t.Name}/{t.Session}");
+    Same(("P:Why?|A:Because.", false), (Told(all["Cursor/t1"].Read(0)), all["Cursor/t1"].HasTimes)); var c = all["Cline/s1"].Read(0)!; Same(("P:Do|A:Ok", "Task", "api", true), (Told(c), c.Title, c.Project, c.All[0].At is null && c.All[1].At == NOW));
+    Same("P:First|A:Said|P:More|A:End", Told(all["Roo Code/r1"].Read(0))); Same("", Told(all["Cline/o1"].Read(0)));
+    var v = all["VS Code chat/v1"].Read(0)!; Same(("P:One|A:Yes!|P:Two|A:acd", "Named", 4L), (Told(v), v.Title, v.At)); Same("P:Two|A:acd", Told(all["VS Code chat/v1"].Read(4)), "the last ones may have grown");
+});
+Test("history: OpenCode, Kilo Code and Hermes from their databases", () =>
+{
+    Directory.CreateDirectory(Path.Combine(temp, "talk4/hermes")); var ms = NOW.ToUnixTimeMilliseconds();
+    using (var db = new Db(Path.Combine(temp, "talk4/opencode.db"))) db.Do($$"""
+        CREATE TABLE session_v2 (id TEXT, title TEXT, directory TEXT, parent_id TEXT, time_created INT, time_updated INT); CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INT, time_created INT, time_updated INT, data TEXT); CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INT, type TEXT, time_created INT, data TEXT);
+        INSERT INTO session_v2 VALUES ('o''1', 'Name', 'C:\work\shop', NULL, {{ms}}, {{ms}}), ('sub', 's', '', 'o''1', {{ms}}, {{ms}});
+        INSERT INTO session_message VALUES ('m1', 'o''1', 'user', 1, {{ms}}, {{ms}}, '{"text":"Ask"}'), ('m2', 'o''1', 'assistant', 2, {{ms}}, {{ms + 5}}, '{}');
+        INSERT INTO session_part VALUES ('m2', 'o''1', 0, 'reasoning', {{ms}}, '{"text":"no"}'), ('m2', 'o''1', 1, 'text', {{ms}}, '{"text":"Answer"}');
+        """);
+    using (var db = new Db(Path.Combine(temp, "talk4/kilo.db"))) db.Do($$"""
+        CREATE TABLE session (id TEXT, title TEXT, directory TEXT, parent_id TEXT, time_created INT, time_updated INT); CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, time_updated INT, data TEXT); CREATE TABLE part (id TEXT, message_id TEXT, data TEXT);
+        INSERT INTO session VALUES ('k1', NULL, '/w/api', NULL, {{ms}}, {{ms}}); INSERT INTO message VALUES ('m1', 'k1', {{ms}}, {{ms}}, '{"role":"user"}'), ('m2', 'k1', {{ms + 1}}, {{ms}}, '{"role":"assistant"}');
+        INSERT INTO part VALUES ('p1', 'm1', '{"type":"text","text":"Q"}'), ('p2', 'm1', '{"type":"text","text":"added","synthetic":true}'), ('p3', 'm2', '{"type":"tool"}'), ('p4', 'm2', '{"type":"text","text":"R"}');
+        """);
+    using (var db = new Db(Path.Combine(temp, "talk4/hermes/state.db"))) db.Do($$"""
+        CREATE TABLE sessions (id TEXT, title TEXT, parent_session_id TEXT); CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL);
+        INSERT INTO sessions VALUES ('h1', 'Trip', NULL), ('h2', '', 'h1'); INSERT INTO messages (session_id, role, content, timestamp) VALUES ('h1', 'user', '[{"type":"text","text":"Where"},{"type":"image_url"}]', {{ms / 1000}}), ('h1', 'tool', 'no', {{ms / 1000}}), ('h1', 'assistant', '[{There', {{ms / 1000}}), ('h2', 'user', 'agent', 1);
+        """);
+    var all = TalksIn("talk4").ToDictionary(t => t.Name); Same(3, all.Count);
+    var o = all["OpenCode"].Read(0)!; Same(("P:Ask|A:Answer", "Name", "shop", NOW), (Told(o), o.Title, o.Project, o.All[0].At)); Same($"{ms + 5}", all["OpenCode"].Mark);
+    var k = all["Kilo Code"].Read(0)!; Same(("P:Q|A:R", "", "api", 3L), (Told(k), k.Title, k.Project, k.At)); var h = all["Hermes"].Read(0)!; Same(("P:Where|A:[{There", "Trip", NOW), (Told(h), h.Title, h.All[0].At));
+    // Others of that name, older ones and no database at all.
+    Directory.CreateDirectory(Path.Combine(temp, "talk5/hermes/profiles/a")); using (var db = new Db(Path.Combine(temp, "talk5/opencode.db"))) db.Do("CREATE TABLE x (y)"); using (var db = new Db(Path.Combine(temp, "talk5/hermes/state.db"))) db.Do("CREATE TABLE sessions (id TEXT); CREATE TABLE messages (id INT, session_id TEXT, role TEXT)");
+    using (var db = new Db(Path.Combine(temp, "talk5/hermes/profiles/a/state.db"))) db.Do("CREATE TABLE sessions (id TEXT); CREATE TABLE messages (id INTEGER, session_id TEXT, role TEXT, content TEXT, timestamp REAL); INSERT INTO sessions VALUES ('p'); INSERT INTO messages VALUES (1, 'p', 'user', 'Old', 5)");
+    File.WriteAllText(Path.Combine(temp, "talk5/kilo.db"), "this is no database, only text that is long enough to be looked at as one"); Same("P:Old", Told(TalksIn("talk5").Single().Read(0)));
+});
+Test("history: passwords and keys are taken out before anything is sent", () =>
+{
+    const string x = "A1b2C3d4E5f6G7h8I9j0";
+    foreach (var (text, want) in new[] { ($"use sk-ant-api03-{x} now", "use [secret] now"), ($"ej_0123456789ab_{x}", "[secret]"), ($"Authorization: Bearer {x}", "Authorization: Bearer [secret]"), ("postgres://me:hunter2@db/x", "postgres://me:[secret]@db/x"), ("DB_PASSWORD=hunter22", "DB_PASSWORD=[secret]"),
+        ("my password is hunter22", "my password is [secret]"), ("-----BEGIN PRIVATE KEY-----\nabc", "[secret]"), ("the token is missing", "the token is missing"), ("tokens are counted: 5", "tokens are counted: 5") }) Same(want, History.Mask(text));
+});
+
+const string HubAt = "http://192.168.7.9:8420";
+Settings Keeping(string what, DateTimeOffset at) { var s = new Settings { HubUrl = HubAt, HubToken = KeyOf('a') }; History.Set(s, what, at); return s; }
+(Stub Web, List<JsonElement> Got) HistoryHub(Func<bool>? isOurs = null, Func<HttpStatusCode>? code = null)
+{
+    var got = new List<JsonElement>();
+    return (new Stub(q =>
+    {
+        var body = q.Content!.ReadAsStringAsync().Result; using var doc = JsonDocument.Parse(body);
+        if (q.RequestUri!.AbsolutePath == "/api/prove") return new(HttpStatusCode.OK) { Content = new StringContent(J(new { proof = isOurs?.Invoke() == false ? "no" : Finder.Proof(new string('a', 32), doc.RootElement.Text("nonce"), "192.168.7.9:8420") })) };
+        if (code?.Invoke() is { } c && c != HttpStatusCode.OK) return new(c);
+        Same("/api/history", q.RequestUri.AbsolutePath); Same("Bearer " + KeyOf('a'), q.Headers.Authorization!.ToString()); got.Add(doc.RootElement.GetProperty("talks")[0].Clone());
+        return new(HttpStatusCode.OK) { Content = new StringContent("{}") };
+    }), got);
+}
+string Sent(IEnumerable<JsonElement> got) => string.Join("|", got.SelectMany(t => t.GetProperty("messages").EnumerateArray()).Select(m => m.Text("text")));
+
+Test("history: off, not paired or not connected, nothing is read or sent", () =>
+{
+    var (web, got) = HistoryHub(); var reads = 0; var isOn = false; Talk[] none = []; var kept = Path.Combine(temp, "h0.json");
+    int Go(Settings s) => new History(s, () => { reads++; return none; }, kept, () => isOn, web).Look(default).Result;
+    Go(new() { HubUrl = HubAt, HubToken = KeyOf('a') }); Go(Keeping(History.All, NOW)); isOn = true; Go(new() { History = true }); Same((0, 0), (reads, got.Count)); Go(Keeping(History.All, NOW)); Same(1, reads);
+    var s = new Settings(); Same(History.Off, History.Of(s)); History.Set(s, History.New, NOW); Same((History.New, NOW), (History.Of(s), s.HistoryFrom)); History.Set(s, History.New, NOW.AddDays(1)); Same(NOW, s.HistoryFrom, "it began then"); History.Set(s, History.All, NOW); Same((History.All, null), (History.Of(s), s.HistoryFrom)); History.Set(s, History.Off, NOW); Same((false, null), (s.History, s.HistoryFrom));
+});
+Test("history: all of it once, then only what is new, also after a restart", () =>
+{
+    var log = Write("talk6/claude/projects/p/s1.jsonl", new { cwd = "/w/shop" }, Row("user", 9, $"my key sk-ant-api03-{new string('a', 12)}12345678"), Row("assistant", 8, Say(new string('é', 30_000)))); var kept = Path.Combine(temp, "h6.json");
+    var (web, got) = HistoryHub(); var s = Keeping(History.All, NOW); History New() => new(s, () => TalksIn("talk6"), kept, () => true, web); var h = New();
+    Same(2, h.Look(default).Result); Same("Up to date.", h.Word); var m = got.Single().GetProperty("messages"); Same(("claude", "s1", "shop", "user", "my key [secret]", 20_000), (got[0].Text("tool"), got[0].Text("session"), got[0].Text("project"), m[0].Text("role"), m[0].Text("text"), m[1].Text("text").Length)); Same(NOW.AddMinutes(-9).ToUnixTimeMilliseconds(), m[0].GetProperty("at").GetInt64());
+    Same(0, h.Look(default).Result); Same(0, New().Look(default).Result); got.Clear(); File.AppendAllText(log, J(Row("user", 1, "next")) + "\n"); Same(1, New().Look(default).Result); Same("next", Sent(got));
+    got.Clear(); File.AppendAllText(log, J(new { type = "ai-title", aiTitle = "Named" }) + "\n"); h = New(); Same((0, "Named", 0), (h.Look(default).Result, got[0].Text("title"), got[0].GetProperty("messages").GetArrayLength()));
+    // Another hub gets all of it, as does this one if what is kept here is lost.
+    File.WriteAllText(kept, "x"); got.Clear(); Same(3, New().Look(default).Result); File.Delete(log); Same(0, h.Look(default).Result); Same(false, File.ReadAllText(kept).Contains(KeyOf('a')[16..]), "no key in it");
+});
+Test("history: from now on means nothing older, also where a tool tells no times", () =>
+{
+    var from = DateTimeOffset.UtcNow; var said = new List<Said> { new(0, true, null, "old1"), new(1, false, null, "old2") }; var mark = 0; var timed = new List<Said> { new(0, true, from.AddHours(-1), "before"), new(5, false, null, "when?") };
+    Talk[] All() => [new("cursor", "Cursor", "c", $"{mark}", from.AddMinutes(-5), from.AddDays(-1), false, at => new("Old title", "", [.. said.Where(m => m.N >= at - 2)], said.Count)), new("codex", "Codex", "x", $"{mark}", from.AddMinutes(mark), from.AddDays(-1), true, at => new("", "", timed, 9))];
+    var (web, got) = HistoryHub(); var h = new History(Keeping(History.New, from), All, Path.Combine(temp, "h7.json"), () => true, web);
+    Same(0, h.Look(default).Result); Same(0, got.Count); said.Add(new(2, true, null, "fresh")); timed.Add(new(9, true, from.AddMinutes(1), "after")); mark = 2;
+    Same(2, h.Look(default).Result); Same("after|fresh", Sent(got)); got.Clear(); said.Add(new(3, true, null, "more")); mark = 3; h.Look(default).Wait(); Same("after|fresh|more", Sent(got), "the last ones again, never the old ones");
+    // One that began after that has only new ones.
+    said.Clear(); said.Add(new(0, true, null, "begun")); var (web2, got2) = HistoryHub(); new History(Keeping(History.New, from), () => [new("cursor", "Cursor", "d", "1", from.AddMinutes(1), from.AddMinutes(1), false, _ => new("", "", said, 1))], Path.Combine(temp, "h7b.json"), () => true, web2).Look(default).Wait(); Same("begun", Sent(got2));
+});
+Test("history: it goes only to the hub that proves itself, and stops where the hub or the person says so", () =>
+{
+    var (ours, code) = (false, HttpStatusCode.OK); var s = Keeping(History.All, NOW); var reads = 0; Action onRead = () => { }; var (web, got) = HistoryHub(() => ours, () => code);
+    Talk Of(string id) => new("codex", "Codex", id, "1", NOW, NOW, true, at => { reads++; onRead(); return at > 0 ? new("", "", [new(1, true, null, id + "2")], 2) : new("", "", [new(0, true, null, id)], 1, true); });
+    Talk[] all = [Of("a"), new("codex", "Codex", "bad", "1", NOW, NOW, true, _ => throw new IOException()), new("codex", "Codex", "agent", "1", NOW, NOW, true, _ => null), Of("b")]; History New(string kept) => new(s, () => all, Path.Combine(temp, kept), () => true, web);
+    var h = New("h8.json"); Same(0, h.Look(default).Result); Same((0, true), (got.Count, h.Word.Contains("could not prove"))); ours = true;
+    code = HttpStatusCode.NotFound; h.Look(default).Wait(); Same(true, h.Word.Contains("too old")); code = HttpStatusCode.BadGateway; h.Look(default).Wait(); Same("The hub answered with an error (502).", h.Word); code = HttpStatusCode.OK;
+    Same(4, h.Look(default).Result); Same("a|a2|b|b2", Sent(got)); got.Clear();
+    onRead = () => History.Set(s, History.Off, NOW); Same(1, New("h9.json").Look(default).Result); Same("a", Sent(got), "switched off while at work");
+    onRead = () => { }; History.Set(s, History.All, NOW); var gone = new History(s, () => [Of("a")], Path.Combine(temp, "h10.json"), () => true, new FakeWeb { Fails = true }); gone.Look(default).Wait(); Same(true, gone.Word.Contains("could not prove"));
+    s.HubUrl = "http://jar.lan"; gone.Look(default).Wait(); Same(true, gone.Word.Contains("can't be reached"));
+    // Much at once goes in parts, and a sign of two halves stays whole.
+    var (web2, got2) = HistoryHub(); s.HubUrl = HubAt; new History(s, () => [new("codex", "Codex", "big", "1", NOW, NOW, true, _ => new("", "p", [.. Enumerable.Range(0, 50).Select(n => new Said(n, true, null, "x" + string.Concat(Enumerable.Repeat("😀", 10_000))))], 50))], Path.Combine(temp, "no/such/h.json"), () => true, web2).Look(default).Wait();
+    Same((3, 50, 19_999), (got2.Count, got2.Sum(t => t.GetProperty("messages").GetArrayLength()), got2[0].GetProperty("messages")[0].Text("text").Length));
+    using var stop = new CancellationTokenSource(200); Same(true, new Hub(new(), "t", web) { History = new(new(), () => [], "x", () => true, web) }.Run(stop.Token).Wait(5000), "it ends with the hub's");
+});
+Test("history: the hub's page switches it, and may be kept from that", () =>
+{
+    var home = SetupHome("keep"); var s = Paired(); s.HubConnects = true; var told = new List<string>(); var setup = new Setup(s, ToolsIn(home), [], "x", new FakeWeb()) { Did = d => told.Add(ToolSetup.Words(d)) };
+    var n = 0; bool Ask(string keep) => setup.Do(JsonDocument.Parse($"{{\"setup\":{{\"id\":\"h{n++}\",\"tools\":[],\"history\":\"{keep}\"}}}}").RootElement).Result; string State() => JsonSerializer.SerializeToElement(setup.State(NOW)).Text("history");
+    Same("off", State()); Ask("new"); Same(("new", true, "Conversation history: sent to your hub from now on."), (State(), s.HistoryFrom is not null, told[0])); Ask("all"); Same(("all", "Conversation history: sent to your hub, also earlier ones."), (State(), told[1])); Ask("what"); Same("all", State());
+    s.HubConnects = false; Ask("off"); Same("off", State()); Ask("all"); Same("off", State()); Same(true, told[^1].Contains("do not let"));
+});
+Test("the settings window switches the history, and forgets it with the hub", () => Picture.OnScreen(() =>
+{
+    var s = new Settings(); using (var none = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false }) { none.Show(); Same((false, 0), (none.Talk.Enabled, none.Talk.SelectedIndex)); }
+    s = Paired(); using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false }; w.Show();
+    w.Talk.SelectedIndex = 1; Same(History.New, History.Of(s)); w.Talk.SelectedIndex = 2; Same(History.All, History.Of(s));
+    Picture.All(w).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((History.Off, "", false), (History.Of(s), s.HubUrl, w.Talk.Enabled));
+}));
+
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 

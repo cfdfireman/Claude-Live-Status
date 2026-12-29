@@ -66,6 +66,8 @@ public sealed class SettingsWindow : Form
         AddTools(all, hub);
         all.Controls.Add(new Label { Text = "On by itself once the hub is connected. Name a library your project uses, and docs that fit go\nalong with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI.\nEach prompt goes to your hub for this search only and is not kept. Disconnect the hub, or switch\nthis off, before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
 
+        AddHistory(all, hub);
+
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on, "Shows a Windows notification."),
             Box("Play a tone when done or needed", settings.Sound, on => { if (settings.Sound = on) Tone.Play(false); }, "One tone for done, another for needs you. You hear one when you switch it on."),
@@ -117,7 +119,7 @@ public sealed class SettingsWindow : Form
     void AddTools(TableLayoutPanel all, Hub hub)
     {
         var connect = new Button { Name = "HubTools", Text = "Connect my AI tools", AutoSize = true, MinimumSize = new(88, 28), Margin = new(0, 8, 0, 0), Enabled = hub.Setup is not null && _settings.HubUrl != "" };
-        var word = new Label { Name = "HubToolsWord", AutoSize = true, MaximumSize = new(500, 0), Margin = new(0, 4, 0, 0), Text = "Gives each AI tool found here the hub's address and a key of its own, so that it can search\nyour docs. All else in its settings stays, and a copy of them is kept." };
+        var word = new Label { Name = "HubToolsWord", AutoSize = true, MaximumSize = new(500, 0), Margin = new(0, 4, 0, 0), Text = "Gives each AI tool found here the hub's address and a key of its own, so that it can search your docs and the conversation history. All else in its settings stays, and a copy of them is kept." };
         Tips.SetToolTip(connect, "Finds the AI tools on this PC and connects each with your hub.");
         connect.Click += async (_, _) =>
         {
@@ -130,7 +132,29 @@ public sealed class SettingsWindow : Form
         _paired += isPaired => connect.Enabled = isPaired && hub.Setup is not null;
         all.Controls.Add(connect);
         all.Controls.Add(word);
-        Grid(all, [Box("Let the hub's page connect AI tools here", _settings.HubConnects, on => _settings.HubConnects = on, "Off, the hub's page can show this PC but not change its AI tools' settings.")]);
+        Grid(all, [Box("Let the hub's page set this PC up", _settings.HubConnects, on => _settings.HubConnects = on, "The page can then connect AI tools here and switch docs and conversation history. Off, it only shows this PC.")]);
+    }
+
+    /// <summary>What is said with the AI tools, by the hub.</summary>
+    public ComboBox Talk { get; } = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Margin = new(0, 2, 0, 0), AccessibleName = "Conversation history" };
+    static readonly string[] Ways = [History.Off, History.New, History.All];
+
+    void AddHistory(TableLayoutPanel all, Hub hub)
+    {
+        Head(all, "Conversation history", "Sends what you and your AI tools write to each other here to your hub, so that all your tools can\nsearch it. Not sent: commands, their results, files and thinking. What looks like a password or key\nis taken out first, but not every one can be recognized. Whoever has a key of your hub can search it.");
+        Talk.Items.AddRange(["Off", "From now on", "Earlier ones too"]);
+        Talk.SelectedIndex = Array.IndexOf(Ways, History.Of(_settings));
+        Tips.SetToolTip(Talk, "Off by itself. What was sent stays on the hub until you delete it on its History page.");
+        Talk.SelectedIndexChanged += (_, _) => Saving.Try(() => { History.Set(_settings, Ways[Talk.SelectedIndex], DateTimeOffset.UtcNow); _settings.Save(); });
+        var word = new Label { Name = "HistoryWord", AutoSize = false, Size = new(500, 20), Margin = new(0, 4, 0, 0) };
+        Grid(all, [new Label { Text = "Keep conversations on my hub", AutoSize = true, Margin = new(0, 6, 12, 3) }, Talk]);
+        all.Controls.Add(word);
+        var look = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };
+        // The hub's page may have switched it meanwhile.
+        look.Tick += (_, _) => { word.Text = hub.History?.Word ?? ""; if (!Talk.DroppedDown && Array.IndexOf(Ways, History.Of(_settings)) is var now && now != Talk.SelectedIndex) Talk.SelectedIndex = now; };
+        Disposed += (_, _) => look.Dispose();
+        _paired += isPaired => Talk.Enabled = isPaired;
+        Talk.Enabled = _settings.HubUrl != "";
     }
 
     Action<bool> _paired = _ => { };
@@ -182,7 +206,7 @@ public sealed class SettingsWindow : Form
             (url.ReadOnly, code.Visible, code.Text, act.Text) = (isPaired, !isPaired, "", isPaired ? "Disconnect" : "Connect");
             if (isPaired) url.Text = _settings.HubUrl;
             word.Text = isPaired ? hub.Word : "";
-            Tips.SetToolTip(act, isPaired ? "Ends the connection and docs for each prompt. AI tools keep their own connection." : "Pairs this PC with the hub.");
+            Tips.SetToolTip(act, isPaired ? "Ends the connection, docs for each prompt and the history. AI tools keep their own connection." : "Pairs this PC with the hub.");
             Tips.SetToolTip(open, Hub.Page(_settings));
             open.Text = isPaired ? "Open the hub in your browser" : "What it is and how to set it up";
             find.Visible = !isPaired;
@@ -196,6 +220,8 @@ public sealed class SettingsWindow : Form
             {
                 // Without a hub there is nothing to look in. That is not the person's own "off": with the next hub it is on again.
                 if (Docs.Checked) { Docs.Checked = false; _settings.Docs = null; }
+                // It was said for this hub only.
+                Talk.SelectedIndex = 0;
                 Saving.Try(() => { (_settings.HubUrl, _settings.HubToken) = ("", ""); _settings.Save(); });
                 Show();
                 return;

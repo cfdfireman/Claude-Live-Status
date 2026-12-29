@@ -33,7 +33,8 @@ sealed class Tray : ApplicationContext
         Figures.AreOn = _settings.Figures;
         _popup = new(_settings);
         _watcher = new(_providers, _settings);
-        _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!) { Did = Connected } : null };
+        _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!) { Did = Connected } : null,
+            History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null };
         var menu = Menu();
         _island = new(_settings, menu);
         _hub.IsWatched = () => _popup.Visible || _island.IsOpen;
