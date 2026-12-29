@@ -32,7 +32,8 @@ const engine = (
   store.language ??= 'de'
   on('clock.every', () => ({ value: undefined }))
   on('clock.now', () => ({ value: clock.at }))
-  on('store.get', (_: unknown, e: { key: string }) => ({ value: store[e.key] }))
+  // The project picture is off by itself; most tests here want it on.
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'pictures' && !('pictures' in store) ? true : store[e.key] }))
   on('store.set', (_: unknown, e: { key: string; value: unknown }) => {
     store[e.key] = e.value
     return { value: undefined }
@@ -876,6 +877,38 @@ test('on a Mac the picture card stands without a picture, and the home folder is
   await $.session.start({ cwd: '/Users/me', surface: 'desktop', isInteractive: true })
   expect(await shown($, 'desktop')).toMatch(/No picture found yet|Noch kein Bild gefunden/)
   expect(started).toBe(0)
+})
+
+test('the project picture shows only where it is switched on, and else nothing is looked for', async ($, on) => {
+  const store: Record<string, unknown> = { pictures: undefined }
+  engine(on, undefined, [], { at: 1000 }, store)
+  on('session.cwd', () => ({ value: 'D:\\Notes' }))
+  on('session.info', () => ({ value: { platform: 'windows' } }) as any)
+  on('env.get', () => ({ value: 'C:\\Users\\Me' }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_ROOT: 'C:/mod' } }))
+  on('tool.call', () => ({ result: {} }))
+  let started = 0
+  on('process.spawn', async function* () {
+    started++
+    yield { stream: 'stdout', text: 'BILD\tD:/a.png\t2\t1920\t1080\t/9j/AAAA\nLISTE\tD:/a.png|2\n' }
+    return { value: { code: 0, signal: null } }
+  } as any)
+  const say = async (args: string): Promise<string> => (await ($ as any).command.run({ command: 'live-status', args })).text
+  await $.session.start({ cwd: 'D:\\Notes', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(await shown($, 'desktop')).not.toContain('card-photo')
+  expect(started).toBe(0)
+
+  expect(await say('picture')).toContain('nicht angezeigt. Möglich sind')
+  expect(await say('picture on')).toBe('Das Projektbild wird angezeigt.')
+  expect(store.pictures).toBe(true)
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  expect(started).toBeGreaterThan(0)
+  expect(await shown($, 'desktop')).toContain('card-photo')
+
+  expect(await say('pictures OFF')).toBe('Das Projektbild wird nicht angezeigt.')
+  expect(store.pictures).toBe(false)
+  expect(await shown($, 'desktop')).not.toContain('card-photo')
 })
 
 test('on Windows every folder is searched, but not the home folder or a whole drive', async ($, on) => {

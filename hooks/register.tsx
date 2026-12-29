@@ -15,7 +15,7 @@ import { chooseLanguage, loadLanguage, percentText, tr } from './lang'
 import { apart } from './parts'
 import { BELL_W, QUICK, bellSvg, chime, chimesOn, loadChimes, toggleChimes } from './chime'
 import { GAP, roomOf, shareOut } from './layout'
-import { ARROW_W, EMPTY_H, arrowSvg, emptySvg, heightOf, leaf, openPhoto, photoNow, photoSvg, watchPhotos } from './photo'
+import { ARROW_W, EMPTY_H, arrowSvg, emptySvg, heightOf, leaf, loadPhotos, openPhoto, photoNow, photoSvg, photosOn, setPhotos, watchPhotos } from './photo'
 import { EVERY, NAME, loadOthers, lookAgain, lookAround, otherAlt, otherHeight, otherSvg, othersNow, setOthers } from './others/index'
 import { SHIFT_W, arranged, loadOrder, resetOrder, shift, shiftArrows } from './order'
 import { SUB_H, SUB_MARK, subSvg, subsOf, withTask } from './tasks'
@@ -310,7 +310,7 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'live-status',
       description: tr('Show or hide the live status panel; en, de or auto sets its language, reset puts the cards back in order; gemini and hermes set their cards', 'Live-Status-Panel ein- oder ausblenden; en, de oder auto stellt die Sprache ein, reset die Reihenfolge der Karten zurück; gemini und hermes stellen ihre Karten ein'),
-      argumentHint: '[en|de|auto|reset|gemini …|hermes …]',
+      argumentHint: '[en|de|auto|reset|picture on|off|gemini …|hermes …]',
     })
     await measure($)
     const learned = durationsIn(await $.store.get(DURATIONS))
@@ -318,6 +318,7 @@ export const register: Register = (on, options) => {
     // Version 0.4 kept what each session did under these keys.
     for (const key of await $.store.keys()) if (key.startsWith('session:')) await $.store.delete(key)
     void openOnce($)
+    await loadPhotos($)
     void watchPhotos($)
     void readRoadmap($)
     void settleAgents($).catch(() => undefined)
@@ -367,7 +368,7 @@ export const register: Register = (on, options) => {
       await resetOrder($)
       return { text: tr('The cards are back in their first order.', 'Die Karten stehen wieder in der ursprünglichen Reihenfolge.') }
     }
-    const answer = await setOthers($, e.args)
+    const answer = (await setPhotos($, e.args)) ?? (await setOthers($, e.args))
     if (answer !== undefined) return { text: answer }
     if (e.args.trim())
       return {
@@ -751,7 +752,7 @@ export const register: Register = (on, options) => {
       const ways = way ? tellings.map(telling => wayCard(W, way, telling)) : []
       const full = picture ? heightOf(picture, W) : 0
       // On a Mac and on Windows the picture's card always stands, with a word where there is none.
-      const isEmpty = !picture && (platform === 'macos' || isWindows)
+      const isEmpty = !picture && (await photosOn($)) && (platform === 'macos' || isWindows)
       const rows = (isFolded ? 1 : 0) + behind.length
       const isNoted = crew.some(d => d.id === chosen) || behind.some(x => x.agentId !== undefined && x.agentId === chosen)
       const noted = isNoted ? noteOf(chosen, { up: true, down: true }) : null

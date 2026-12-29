@@ -12,6 +12,32 @@ const photos = atom({ plugin: 'live-status', key: 'photos' } as const, [] as Pho
 // The one leafed to; empty while the newest shows.
 const leafed = atom({ plugin: 'live-status', key: 'leafed' } as const, '')
 
+// Off unless the person wants them: then nothing is looked for either.
+const isOn = atom({ plugin: 'live-status', key: 'isPictured' } as const, false)
+const KEY = 'pictures'
+
+export async function loadPhotos($: EngineInterface): Promise<void> {
+  const wanted = (await $.store.get(KEY)) === true
+  await update($, isOn, () => wanted)
+}
+export async function photosOn($: EngineInterface): Promise<boolean> {
+  return await read($, isOn)
+}
+
+/** `/live-status picture on` or `off`; none of its business otherwise. */
+export async function setPhotos($: EngineInterface, args: string): Promise<string | undefined> {
+  const [, wish] = /^pictures?(?:\s+(.*))?$/is.exec(args.trim()) ?? []
+  if (!/^pictures?\b/i.test(args.trim())) return undefined
+  const mode = wish?.trim().toLowerCase()
+  if (mode === 'on' || mode === 'off') {
+    await $.store.set(KEY, mode === 'on')
+    await update($, isOn, () => mode === 'on')
+    void watchPhotos($)
+  }
+  const text = (await read($, isOn)) ? tr('The project picture is shown.', 'Das Projektbild wird angezeigt.') : tr('The project picture is not shown.', 'Das Projektbild wird nicht angezeigt.')
+  return mode === 'on' || mode === 'off' ? text : `${text} ${tr('Possible are', 'Möglich sind')}: /live-status picture on, /live-status picture off`
+}
+
 // A drawing holds at most 131072 characters, the picture and what is drawn around it together.
 const MOST = 128_000
 
@@ -35,6 +61,7 @@ export type Shown = Photo & { data: string; index: number; count: number }
 
 /** The picture to draw now, and where it stands among the others; none while its bytes are not here. */
 export async function photoNow($: EngineInterface): Promise<Shown | null> {
+  if (!(await read($, isOn))) return null
   const all = (await read($, photos)).filter(p => bytes.has(keyOf(p)))
   const at = await read($, leafed)
   const index = Math.max(0, all.findIndex(p => keyOf(p) === at))
@@ -108,6 +135,11 @@ export const emptySvg = (W: number): string =>
 /** Starts looking in the session's folder; called again, it only acts where the folder changed or the child is gone. */
 export async function watchPhotos($: EngineInterface): Promise<void> {
   try {
+    if (!(await read($, isOn))) {
+      watcher?.stop()
+      watcher = null
+      return
+    }
     const root = await $.session.cwd()
     if (watcher?.root === root) return
     if (watcher) {

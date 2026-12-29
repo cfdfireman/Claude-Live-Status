@@ -26,7 +26,11 @@ claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 
 Then start a new session.
 
-## What's new in 1.13
+## What's new in 1.14
+
+- **The project picture is off by default.** `/live-status picture on` brings it back.
+
+Since 1.13:
 
 - **Subtasks:** each agent's own steps, and the agents it started, stand beneath it.
 - **[Live Status Tray](tray/README.md):** a separate small Windows app that shows the same from the taskbar, or on a floating island, also for Codex, Copilot, Cursor, OpenCode and others.
@@ -51,7 +55,7 @@ claude plugin update live-status@live-status-gemini-hermes
 - **Steps** of the current task: done, running and still to come. An agent's own steps stand beneath it, and so do the agents it started.
 - **Gemini** and **Hermes Agent**, each only where it is set up: state, model, last activity and the tokens of the latest session.
 - **Suggestions** the agents had along the way. Pick some and they go into your prompt box; you send them yourself.
-- **The newest picture** of your project. Leaf through the last twelve, or click one to open it in full size.
+- **The newest picture** of your project, if you switch it on with `/live-status picture on`. Leaf through the last twelve, or click one to open it in full size.
 - **Road map** of the whole project, with the hours still ahead. When a phase waits for your approval, a card with a button shows up.
 
 A short tone sounds when Claude is done or needs you. The bell beside "Agents" turns it off.
@@ -65,6 +69,7 @@ The two small arrows at the top right of each card move it up or down. The order
 | `/live-status` | shows or hides the panel; `/reload-plugins` brings it back too |
 | `/live-status en`, `de`, `auto` | sets the language |
 | `/live-status reset` | puts the cards back in their first order |
+| `/live-status picture on`, `off` | shows the newest picture of your project, or not (`off`, the default) |
 | `/live-status gemini on`, `off`, `auto` | shows the Gemini card always, never, or where Gemini is set up (`auto`, the default) |
 | `/live-status hermes on`, `off`, `auto` | the same for the Hermes card |
 | `/live-status hermes folder <path>`, `hermes folder auto` | says where Hermes keeps its data, or lets the panel find it |
@@ -104,7 +109,7 @@ Violet stands for Gemini, green for Hermes, and coral for Claude once one of the
 ## Good to know
 
 - It runs in the **desktop app on Windows and on a Mac**, with full support for both. Elsewhere the panel may look different; terminals and other surfaces show the same content as text, without the arrows for the order.
-- **Project pictures** are found on Windows and on a Mac in every folder but your home folder and whole drives. A small script that runs along (PowerShell on Windows, zsh on a Mac) looks for them in your project folder. The pictures stay on your computer.
+- **Project pictures** are off until you switch them on. They are found on Windows and on a Mac in every folder but your home folder and whole drives. A small script that runs along (PowerShell on Windows, zsh on a Mac) looks for them in your project folder. The pictures stay on your computer.
 - **Agents are asked to report.** The plugin adds a short note to each subagent's task, asking for a progress line and optional suggestions. That is where the percentages come from, and it costs a few extra tokens for each agent.
 - The time left is an estimate.
 

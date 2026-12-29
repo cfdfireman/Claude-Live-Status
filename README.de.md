@@ -26,10 +26,14 @@ claude plugin install live-status --marketplace cfdfireman/Claude-Live-Status
 
 Danach eine neue Sitzung starten.
 
-## Neu in 1.13
+## Neu in 1.14
+
+- **Das Projektbild ist standardmäßig aus.** `/live-status picture on` holt es zurück.
+
+Seit 1.13:
 
 - **Unteraufgaben:** Die Schritte jedes Agenten und die Agenten, die er gestartet hat, stehen unter ihm.
-- **[Live Status Tray](tray/README.md):** eine eigene kleine Windows-App, die dasselbe in der Taskleiste oder auf einer schwebenden Insel zeigt, auch fÃ¼r Codex, Copilot, Cursor, OpenCode und andere.
+- **[Live Status Tray](tray/README.md):** eine eigene kleine Windows-App, die dasselbe in der Taskleiste oder auf einer schwebenden Insel zeigt, auch für Codex, Copilot, Cursor, OpenCode und andere.
 
 Seit 1.12:
 
@@ -51,7 +55,7 @@ claude plugin update live-status@live-status-gemini-hermes
 - **Schritte** der Aufgabe: geschafft, in Arbeit und noch offen. Die eigenen Schritte eines Agenten stehen unter ihm, ebenso die Agenten, die er gestartet hat.
 - **Gemini** und **Hermes Agent**, jeweils nur, wo sie eingerichtet sind: Zustand, Modell, letzte Aktivität und die Tokens der neuesten Sitzung.
 - **Vorschläge**, die den Agenten unterwegs kamen. Was du auswählst, kommt ins Eingabefeld; abschicken musst du es selbst.
-- **Das neueste Bild** aus deinem Projekt. Du kannst durch die letzten zwölf blättern, ein Klick öffnet ein Bild groß.
+- **Das neueste Bild** aus deinem Projekt, wenn du es mit `/live-status picture on` einschaltest. Du kannst durch die letzten zwölf blättern, ein Klick öffnet ein Bild groß.
 - **Fahrplan** für das ganze Projekt mit den Stunden, die noch kommen. Wartet eine Phase auf deine Abnahme, erscheint eine Karte mit Knopf.
 
 Ein kurzer Ton erklingt, wenn Claude fertig ist oder dich braucht. Die Glocke neben „Agenten“ schaltet ihn aus.
@@ -65,6 +69,7 @@ Die zwei kleinen Pfeile rechts oben an jeder Karte schieben sie nach oben oder u
 | `/live-status` | blendet das Panel ein oder aus; auch `/reload-plugins` holt es zurück |
 | `/live-status de`, `en`, `auto` | stellt die Sprache ein |
 | `/live-status reset` | stellt die ursprüngliche Reihenfolge wieder her |
+| `/live-status picture on`, `off` | zeigt das neueste Bild deines Projekts oder nicht (`off`, die Voreinstellung) |
 | `/live-status gemini on`, `off`, `auto` | zeigt die Gemini-Karte immer, nie oder dort, wo Gemini eingerichtet ist (`auto`, der Standard) |
 | `/live-status hermes on`, `off`, `auto` | dasselbe für die Hermes-Karte |
 | `/live-status hermes folder <Pfad>`, `hermes folder auto` | sagt, wo Hermes seine Daten hat, oder lässt das Panel selbst suchen |
@@ -85,7 +90,7 @@ Violett steht für Gemini, Grün für Hermes und Koralle für Claude, sobald ein
 ## Gut zu wissen
 
 - Es läuft in der **Desktop-App unter Windows und auf dem Mac**, beide werden voll unterstützt. Anderswo kann das Panel anders aussehen; Terminal und andere Oberflächen zeigen denselben Inhalt als Text, ohne die Pfeile für die Reihenfolge.
-- **Projektbilder** findet es unter Windows und auf dem Mac in jedem Ordner außer deinem Benutzerordner und ganzen Laufwerken. Ein mitlaufendes Skript (PowerShell unter Windows, zsh auf dem Mac) sucht sie in deinem Projektordner. Die Bilder bleiben auf deinem Rechner.
+- **Projektbilder** sind aus, bis du sie einschaltest. Es findet sie unter Windows und auf dem Mac in jedem Ordner außer deinem Benutzerordner und ganzen Laufwerken. Ein mitlaufendes Skript (PowerShell unter Windows, zsh auf dem Mac) sucht sie in deinem Projektordner. Die Bilder bleiben auf deinem Rechner.
 - **Agenten werden um Auskunft gebeten.** Das Plugin hängt an jeden Auftrag eines Unteragenten eine kurze Notiz mit der Bitte um eine Fortschrittszeile und mögliche Vorschläge. Daher kommen die Prozente, und das kostet je Agent ein paar zusätzliche Tokens.
 - Die Restzeit ist eine Schätzung.
 

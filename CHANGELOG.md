@@ -2,6 +2,10 @@
 
 [Deutsch](#deutsch)
 
+## 1.14.0 (2026-12-29)
+
+- **Changed:** the project picture is off by default, and then no folder is searched for one. `/live-status picture on` brings it back.
+
 ## 1.13.0 (2026-12-28)
 
 - **New:** the steps an agent sets itself stand beneath it, and an agent another agent started stands beneath that one, marked with ↳. A click on an agent that is done lists all its steps.
@@ -63,6 +67,10 @@ The plugin now has full Mac support.
 ---
 
 ## Deutsch
+
+### 1.14.0 (29.12.2026)
+
+- **Geändert:** Das Projektbild ist von Haus aus aus, und dann wird auch kein Ordner danach durchsucht. `/live-status picture on` holt es zurück.
 
 ### 1.13.0 (28.12.2026)
 
