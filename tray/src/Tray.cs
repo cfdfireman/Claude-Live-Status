@@ -13,6 +13,9 @@ sealed class Tray : ApplicationContext
     readonly Watcher _watcher;
     readonly Island _island;
     readonly Hub _hub;
+    readonly Vault _vault;
+    readonly Runner _runner;
+    VaultWindow? _credentials;
     // Only the installed copy updates itself.
     readonly Updater? _updater = Updater.IsInstalled(Environment.ProcessPath!) ? new(Environment.ProcessPath!, Updater.Current) : null;
     bool _isAsking;
@@ -35,6 +38,8 @@ sealed class Tray : ApplicationContext
         _watcher = new(_providers, _settings);
         _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!, null, Advice.Places(), ToolSetup.Others()) { Did = Connected, Told = Advised } : null,
             History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null };
+        _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
+        _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
         var menu = Menu();
         _island = new(_settings, menu);
         _hub.IsWatched = () => _popup.Visible || _island.IsOpen;
@@ -49,6 +54,8 @@ sealed class Tray : ApplicationContext
         // Made now, so that the watcher has a window to hand its findings to.
         var window = _popup.Handle;
         _ = Task.Run(() => _hub.Run(_stop.Token));
+        if (Settings.IsOwn) { _runner.Start(); if (_vault.IsIn) VaultChanged(); }
+        Microsoft.Win32.SystemEvents.SessionSwitch += Locked;
         _ = Task.Run(() => _watcher.Run(cards =>
         {
             // The sample agents are nobody's work.
@@ -122,6 +129,7 @@ sealed class Tray : ApplicationContext
         "Notify me when a tool is done or needs me" => "Shows a Windows notification.",
         "Start with Windows" => "Starts this app when you sign in to Windows.",
         "Settings..." => "What to watch, the island, your hub, colors and updates.",
+        "Credentials..." => "Tokens and keys your AI tools may use with your permission, without seeing them.",
         "About Emberjar hub..." => "The hub's page, or how to set one up.",
         "Test with sample agents" => "Plays about a minute and a half of made-up work. No AI is used.",
         "Check for updates now" => "Looks for a new version and installs it.",
@@ -154,6 +162,9 @@ sealed class Tray : ApplicationContext
         menu.Items.Add(start);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Settings...", null, (_, _) => Open());
+        var vault = new ToolStripMenuItem("Credentials...") { Name = "Vault" };
+        vault.Click += (_, _) => Credentials();
+        menu.Items.Add(vault);
         var hub = new ToolStripMenuItem("About Emberjar hub...") { Name = "Hub" };
         hub.Click += (_, _) => Saving.Browse(Hub.Page(_settings));
         menu.Opening += (_, _) => hub.Text = _settings.HubUrl == "" ? "About Emberjar hub..." : "Open Emberjar hub";
@@ -172,6 +183,31 @@ sealed class Tray : ApplicationContext
         menu.Items.Add("Quit", null, (_, _) => ExitThread());
         foreach (var item in menu.Items.OfType<ToolStripMenuItem>()) item.ToolTipText = TipOf(item.Text!);
         return menu;
+    }
+
+    /// <summary>The credentials, while they are open.</summary>
+    public VaultWindow? CredentialsWindow => _credentials;
+    public void Credentials()
+    {
+        if (_credentials is null)
+        {
+            _credentials = new(_vault, VaultChanged);
+            _credentials.FormClosed += (_, _) => { _credentials.Dispose(); _credentials = null; };
+            _credentials.Show();
+        }
+        _credentials.Activate();
+    }
+    // The emberjar program is there as long as there is a vault to use it with.
+    void VaultChanged()
+    {
+        _runner.Forget();
+        if (Settings.IsOwn) Saving.Try(() => { if (_vault.IsIn) Cli.Install(Cli.Folder()); else Cli.Remove(Cli.Folder()); });
+    }
+    void Locked(object? from, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason != Microsoft.Win32.SessionSwitchReason.SessionLock) return;
+        _runner.Forget();
+        try { _popup.BeginInvoke(() => _credentials?.Close()); } catch (InvalidOperationException) { }
     }
 
     public void Open(Point? at = null)
@@ -290,6 +326,9 @@ sealed class Tray : ApplicationContext
     protected override void ExitThreadCore()
     {
         _stop.Cancel();
+        Microsoft.Win32.SystemEvents.SessionSwitch -= Locked;
+        _runner.Dispose();
+        _credentials?.Dispose();
         _watcher.Demo?.Dispose();
         _turning.Dispose();
         _icon.Visible = false;

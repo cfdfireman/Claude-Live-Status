@@ -163,6 +163,19 @@ a password or key is replaced by `[secret]` before anything is sent; **the commo
 address of numbers has to prove each time that it is yours. How far each conversation was sent stands beside the settings, in a file that ends
 in `.history.json`. "Disconnect" ends it; what was sent stays on the hub until you delete it there. Needs Emberjar 0.1.8.
 
+**Credentials**, for tokens and keys your AI tools and scripts may use without seeing them: right-click the icon and choose "Credentials...".
+You pick a passphrase for this PC and get a recovery code; a master password is optional. An AI tool then runs, for example,
+`emberjar run --with github-token --why "Newest release" -- gh release list`. A window shows you that command, its folder and the reason, and you
+allow it once, for an hour, or not. This app runs it with the credential in an environment variable and hides the credential in what it prints:
+the plain form and the common others (Base64, hex, for web addresses, for JSON, UTF-16), not every one. The `emberjar` program lies in
+`%LOCALAPPDATA%\LiveStatusTray\bin`, which is added to your PATH while this PC is in the vault.
+
+Credentials are locked here with AES-256-GCM before they go to your hub, which can't open them. The key to them is on each PC, locked with its
+passphrase (PBKDF2), and on the hub, locked with the recovery code and the master password. After a new Windows either of these two brings
+all back; without them and with no PC left in the vault, nobody can. It protects from AI tools that are careless or were tricked, not from
+harmful software that runs under your name on this PC, nor from the command you allow. Use tokens you can replace, not your main passwords.
+Needs Emberjar 0.1.14. Not on Linux yet, nor in the background program.
+
 If your router gives the hub another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
 looks only among the 254 addresses around the old one, only while this computer is in that same network, and the hub has to prove that
 it is the one this computer was paired with before anything is sent to it. A hub in another part of the network, or with a name for an

@@ -1,0 +1,12 @@
+<Project>
+  <!-- The emberjar program for the command line, 10 KB, built with the compiler that comes with every Windows and carried within the tray app. -->
+  <Target Name="EmberjarCli" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <OldCompiler>$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\csc.exe</OldCompiler>
+      <CliAt>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)emberjar.exe'))</CliAt>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="&quot;$(OldCompiler)&quot; /nologo /optimize /platform:x64 /target:exe /out:&quot;$(CliAt)&quot; &quot;$(MSBuildThisFileDirectory)emberjar.cs&quot;" />
+    <ItemGroup><EmbeddedResource Include="$(CliAt)" LogicalName="emberjar.exe" /></ItemGroup>
+  </Target>
+</Project>

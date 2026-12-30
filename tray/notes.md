@@ -6,6 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.15.0:
+
+- **Credentials your AI tools can use without seeing them:** right-click the icon and choose "Credentials...". Tokens and keys are locked on this PC before they go to your hub, which can't open them. An AI tool asks with `emberjar run --with <name> -- <command>`; you see the exact command and allow it once, for an hour, or not. The app runs it and hides the credential in the output.
+- **Ways back in:** a recovery code, and a master password if you like, open the vault again after a new Windows or with the passphrase forgotten. Another PC gets in by a code.
+- Needs Emberjar 0.1.14. For tokens you can replace, not for your main passwords.
+
 New in 0.14.0:
 
 - **Where your AI tools looked things up:** a session in Claude Code, Codex or Gemini CLI now has a row "Looked up on the internet". Click it to see what was looked up, where and why. That stays on this PC, unless you ask for it on the Activity page of your hub.

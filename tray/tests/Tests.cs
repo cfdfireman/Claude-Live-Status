@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 // dotnet run --project tray/tests -- watch codex 60  tells each change of one tool for 60 seconds
 // dotnet run --project tray/tests -- desktop x  shows the real island for some seconds, clicks it and measures it
 // dotnet run --project tray/tests -- pinned x   shows the island on the real taskbar and opened by it, pictures into folder x
+// dotnet run --project tray/tests -- vault x <hub> <key> <pipe> 60  a vault on a real hub, with the real windows; says yes to what emberjar asks for 60 seconds
 // dotnet run --project tray/tests -- settings x <hub> <code>  pairs with a real hub in the real settings window, pictures into folder x
 using System.Drawing.Imaging;
 using System.Net;
@@ -44,6 +45,8 @@ if (args is ["watch", var id, var secs])
 }
 // For the test below: reads a Hermes folder in a process of its own.
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
+if (args is ["vault", var pics, var hubUrl, var hubKey, var pipe, var secs2]) { VaultTests.Real(pics, hubUrl, hubKey, pipe, double.Parse(secs2)); return 0; }
+if (args is ["child", .. var deed]) return VaultTests.Child(deed);
 if (args is ["cost"]) { Picture.Cost(); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
 if (args is ["long", var mb])
@@ -2245,7 +2248,7 @@ Test("every setting and every entry of the menu says what it does", () => Pictur
     var source = File.ReadAllText(Path.Combine(at.FullName, "src", "Tray.cs"));
     var menu = source[source.IndexOf("ContextMenuStrip Menu()")..source.IndexOf("return menu;")];
     var names = System.Text.RegularExpressions.Regex.Matches(menu, "(?:Items\\.Add|new ToolStripMenuItem)\\(\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
-    Same(11, names.Length);
+    Same(12, names.Length);
     Same("", string.Join(", ", names.Where(n => Tray.TipOf(n) == "")));
 }));
 Test("the settings window: refused, connected, disconnected", () => Picture.OnScreen(() =>
@@ -2544,6 +2547,8 @@ Test("the settings window switches the history, and forgets it with the hub", ()
     w.Talk.SelectedIndex = 1; Same(History.New, History.Of(s)); w.Talk.SelectedIndex = 2; Same(History.All, History.Of(s));
     Picture.All(w).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((History.Off, "", false), (History.Of(s), s.HubUrl, w.Talk.Enabled));
 }));
+
+VaultTests.All(Test, temp);
 
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
