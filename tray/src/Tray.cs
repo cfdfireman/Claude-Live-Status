@@ -23,7 +23,7 @@ sealed class Tray : ApplicationContext
     /// <summary>The settings, while they are open.</summary>
     public SettingsWindow? Window => _window;
     public ContextMenuStrip Shortcuts => _icon.ContextMenuStrip!;
-    Card[] _cards = [];
+    Card[] _cards = [], _shown = [];
     State _state = State.None;
     int _step;
 
@@ -48,7 +48,7 @@ sealed class Tray : ApplicationContext
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
         _icon.BalloonTipClicked += (_, _) => Toggle();
         Pace();
-        _turning.Tick += (_, _) => { _step++; Draw(); _island.Turn(_step); };
+        _turning.Tick += (_, _) => { _step++; if (IsAtWork(_cards)) Draw(); _island.Turn(_step); _turning.Enabled = Turns(_shown, _island.IsOpen, DateTimeOffset.UtcNow); };
         Draw();
         _icon.Visible = true;
         // Made now, so that the watcher has a window to hand its findings to.
@@ -293,19 +293,24 @@ sealed class Tray : ApplicationContext
         if (Settings.IsOwn && DocsHook.ByDefault(_settings, _hub.IsConnected, DocsHook.Places(), Environment.ProcessPath!) is { Length: > 0 } on)
             _icon.ShowBalloonTip(8000, "Docs for each prompt is on", $"Your hub now looks up docs for your prompts in {string.Join(", ", on)}. You can switch it off in the settings.", ToolTipIcon.None);
         if (_settings.Notify && news.Count > 0) _icon.ShowBalloonTip(5000, "Live status", string.Join("\n", news), ToolTipIcon.None);
-        _turning.Enabled = cards.Any(c => c.State == State.Working);
         var state = cards.Length == 0 ? State.None : cards.Max(c => c.State);
         if (state == _state) return;
         _state = state;
         Draw();
     }
 
+    static bool IsAtWork(Card[] cards) => cards.Any(c => c.State == State.Working);
+    /// <summary>Something has to move: a tool at work, or data on its way in the open island, which comes from other computers too.</summary>
+    public static bool Turns(Card[] cards, bool isOpen, DateTimeOffset now) => IsAtWork(cards) || isOpen && cards.Any(c => c.Flow?.IsMoving(now) == true);
+
     // The sample agents have nothing to do with the real data.
     void Show()
     {
         Card[] all = _watcher.Demo is null && Flow.Row(_hub.IsConnected, _hub.Lanes, _cards, DateTimeOffset.UtcNow) is { } row ? [row, .. _cards] : _cards;
+        _shown = all;
         _popup.Tell(all);
         _island.Tell(all);
+        _turning.Enabled = Turns(all, _island.IsOpen, DateTimeOffset.UtcNow);
     }
 
     /// <summary>Windows takes 127 letters at most.</summary>

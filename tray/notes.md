@@ -12,6 +12,10 @@ New in 0.15.0:
 - **Ways back in:** a recovery code, and a master password if you like, open the vault again after a new Windows or with the passphrase forgotten. Another PC gets in by a code.
 - Needs Emberjar 0.1.14. For tokens you can replace, not for your main passwords.
 
+New in 0.14.1:
+
+- **The lines in "your data" move whenever data flows:** until now the dots on the floating island stood still while no AI tool was at work on this PC, even though the line was lit, for example when another computer used the hub.
+
 New in 0.14.0:
 
 - **Where your AI tools looked things up:** a session in Claude Code, Codex or Gemini CLI now has a row "Looked up on the internet". Click it to see what was looked up, where and why. That stays on this PC, unless you ask for it on the Activity page of your hub.
