@@ -293,6 +293,19 @@ static class VaultTests
             var pid = int.Parse(File.ReadAllText(file)); Picture.Wait(5000, () => !Host.IsAlive(pid)); Same(false, Host.IsAlive(pid), "the command still runs");
         });
 
+        test("emberjar: the line belongs to the person and nobody else, also where the app runs as administrator", () =>
+        {
+            var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!; var sid = typeof(System.Security.Principal.SecurityIdentifier);
+            void Mine(System.IO.Pipes.PipeSecurity s) { Same(me, s.GetOwner(sid)); Same(me.Value, string.Join(',', s.GetAccessRules(true, true, sid).Cast<System.Security.AccessControl.AuthorizationRule>().Select(r => r.IdentityReference.Value))); }
+            Mine(Runner.Access());
+            var (_, _, _, pipe) = Ready((_, _, _) => Task.FromResult(new Verdict(null)), out var runner); using var _ = runner;
+            using var line = new System.IO.Pipes.NamedPipeClientStream(".", pipe); line.Connect(3000); Mine(System.IO.Pipes.PipesAclExtensions.GetAccessControl(line));
+            // Shut to this program, as it is from below when the app runs as administrator.
+            var others = Runner.Access(); others.AddAccessRule(new(new System.Security.Principal.SecurityIdentifier("S-1-5-18"), System.IO.Pipes.PipeAccessRights.FullControl, System.Security.AccessControl.AccessControlType.Allow)); others.RemoveAccessRuleSpecific(new(me, System.IO.Pipes.PipeAccessRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+            using var shut = System.IO.Pipes.NamedPipeServerStreamAcl.Create("shut-" + pipe, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.None, 0, 0, others);
+            var r = Emberjar("shut-" + pipe, ["list"]); Same((Runner.Refused, true), (r.Code, r.Err.Contains("started as administrator")), r.Err);
+        });
+
         test("emberjar: when the app closes, a command does not run on, and what it does not understand it says", () =>
         {
             var (_, _, _, pipe) = Ready((w, v, _) => Task.FromResult(new Verdict(v.Unlock(Pass))), out var runner); var file = Path.Combine(temp, "closes.txt");

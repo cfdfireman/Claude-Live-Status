@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 
@@ -37,6 +38,14 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
     int _waiting;
 
     public static string PipeName() => "emberjar-" + WindowsIdentity.GetCurrent().User!.Value;
+    /// <summary>Only for programs of the same person on this PC. Said outright, as Windows would name the administrators where the app was started as one, and emberjar takes only the person's own.</summary>
+    public static PipeSecurity Access()
+    {
+        var (me, access) = (WindowsIdentity.GetCurrent().User!, new PipeSecurity());
+        access.SetOwner(me);
+        access.AddAccessRule(new(me, PipeAccessRights.FullControl, AccessControlType.Allow));
+        return access;
+    }
     DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
 
     public void Start() => _ = Task.Run(async () =>
@@ -46,8 +55,7 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
             NamedPipeServerStream? pipe = null;
             try
             {
-                // Only for programs of the same person on this PC.
-                pipe = new(name ?? PipeName(), PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                pipe = NamedPipeServerStreamAcl.Create(name ?? PipeName(), PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, Access());
                 await pipe.WaitForConnectionAsync(_end.Token).ConfigureAwait(false);
                 var own = pipe;
                 _ = Task.Run(() => Serve(own));
