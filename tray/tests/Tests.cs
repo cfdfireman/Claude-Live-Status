@@ -1575,6 +1575,53 @@ Test("web lookups: when a tool last asked and got something, and how much, by it
     Same((NOW.AddMinutes(-6).ToUnixTimeMilliseconds(), NOW.AddMinutes(-5).ToUnixTimeMilliseconds(), 50004L, "web page"), (sent[0]!.Value.Get("asked")!.Value.GetInt64(), sent[0]!.Value.Get("got")!.Value.GetInt64(), sent[0]!.Value.Get("bytes")!.Value.GetInt64(), sent[0]!.Value.Text("what")));
     Same(true, sent[1] is null or { ValueKind: JsonValueKind.Null });
 });
+Test("lookups past the hub: what for, where to and why, from searches, pages and commands", () =>
+{
+    string Of(string tool, object input) { using var d = JsonDocument.Parse(JsonSerializer.Serialize(input)); return Lookup.Of("x", NOW, tool, d.RootElement) is { } l ? $"{l.What} | {l.Where} | {l.Why}" : "none"; }
+    Same("newest bun | web search | ", Of("WebSearch", new { query = "newest bun" }));
+    Same("https://docs.example.com/a | docs.example.com | How forms work", Of("WebFetch", new { url = "https://me:pw@docs.example.com/a?key=1#x", prompt = "How forms work" }));
+    Same("https://x.example/p | x.example | Read https://x.example/p for me", Of("web_fetch", new { prompt = "Read https://x.example/p for me" }));
+    Same("none", Of("web_fetch", new { prompt = "Read it" })); Same("none", Of("WebFetch", new { url = "file:///c:/x" }));
+    // As in the picture that brought this about.
+    Same("https://api.github.com/repos/a/b/releases/latest | api.github.com | Look up the latest release", Of("Bash", new { command = "curl -s https://api.github.com/repos/a/b/releases/latest | head", description = "Look up the latest release" }));
+    Same("https://a.example/, https://b.example/x | a.example, b.example | ", Of("shell", new { command = new[] { "bash", "-lc", "wget https://a.example/ && curl 'https://b.example/x?t=1' http://192.168.1.5/y" } }));
+    Same("npm view bun version | registry.npmjs.org | ", Of("Bash", new { command = "npm view bun version" })); Same("gh api repos/a/b | github.com | ", Of("exec_command", new { cmd = "gh api repos/a/b" }));
+    Same("pip index versions httpx | pypi.org | ", Of("PowerShell", new { command = "pip index versions httpx" }));
+    foreach (var no in new[] { "echo https://x.example", "curl http://localhost:8420/healthz", "curl http://jar.lan/x", "dotnet build", "", "cat fetch.txt" }) Same("none", Of("Bash", new { command = no }), no);
+    Same(true, Of("WebSearch", new { query = "why does sk-abcdefghij0123456789 fail" }).Contains("[secret]")); Same(300, Of("WebSearch", new { query = new string('a', 900) }).Split(" | ")[0].Length);
+    using var q = JsonDocument.Parse("""{"query":"q"}"""); Same(null, Lookup.Of("x", null, "WebSearch", q.RootElement));
+    // Each once, and only the newest.
+    List<Lookup> all = []; for (var i = 0; i < 25; i++) Lookup.Add(all, new($"{i}", NOW.AddMinutes(-i), "w", "h", "")); Lookup.Add(all, all[^1]); Lookup.Add(all, null);
+    Same((20, "5"), (all.Count, all[0].Id)); Same("9 5", $"{Lookup.Recent(all, NOW.AddMinutes(20)).First().Id} {Lookup.Recent(all, NOW.AddMinutes(20)).Last().Id}");
+});
+Test("lookups past the hub: read from each tool's log, shown here, and sent only when the hub asks", () =>
+{
+    object Call(string name, object input) => Row("assistant", 8, new[] { new { type = "tool_use", id = name, name, input } }, "tool_use");
+    var claude = Read(new ClaudeReader(false), Row("user", 9, "x"), Call("WebSearch", new { query = "forms" }), Call("Bash", new { command = "curl https://x.example/v", description = "the version" }), Call("Read", new { file_path = "a" }));
+    Same("forms, https://x.example/v", string.Join(", ", claude.Lookups.Select(l => l.What)));
+    var codex = Read(new CodexReader(), Ev(4, "response_item", new { type = "web_search_call", id = "w", status = "completed", action = new { type = "search", query = "rust" } }),
+        Ev(3, "response_item", new { type = "function_call", call_id = "c", name = "exec_command", arguments = """{"cmd":"curl https://y.example/"}""" }), Ev(2, "response_item", new { type = "function_call", call_id = "d", name = "exec_command", arguments = "no json" }));
+    Same("rust, https://y.example/", string.Join(", ", codex.Lookups.Select(l => l.What)));
+    object Gem(string status) => new { id = "m", type = "gemini", timestamp = Ago(9), toolCalls = new[] { new { id = "g", name = "google_web_search", status, timestamp = Ago(4), args = new { query = "go" } } } };
+    Same("go", string.Join(", ", Read(new GeminiCliReader(), Gem("executing"), Gem("success")).Lookups.Select(l => l.What)));
+    Card CardOf() => new Found(true, [new("Terminal", "m", Turn.Running, NOW) { Id = "s", Folder = "shop", Lookups = claude.Lookups }]).Card("Claude", NOW);
+    var card = CardOf(); Same("Looked up on the internet · 2", card.All.Single(s => s.Key.EndsWith("|webs")).Text); Same(true, card.All.Any(s => s.Text == "because: the version") && card.All.Any(s => s.Text == "at x.example"));
+    Same(2, card.Lookups.Count);
+    bool wants = false; List<string> got = [];
+    var hub = new Hub(Paired(), "t", new Stub(q => { got.Add(q.Content!.ReadAsStringAsync().Result); var a = new HttpResponseMessage(HttpStatusCode.NoContent); if (wants) a.Headers.TryAddWithoutValidation("Emberjar-Wants", "webs"); return a; }));
+    hub.Tell([card]); hub.Send(NOW, default).Wait(); Same(false, got[0].Contains("x.example") || got[0].Contains("forms") || got[0].Contains("Looked up"), "nothing of it until it is asked for");
+    wants = true; hub.Send(NOW.AddSeconds(16), default).Wait(); Same(false, got[1].Contains("x.example")); hub.Send(NOW.AddSeconds(17), default).Wait();
+    using var doc = JsonDocument.Parse(got[2]); var web = doc.RootElement.Items("webs").Last(); Same("Claude|https://x.example/v|x.example|the version", string.Join('|', new[] { "by", "what", "to", "why" }.Select(k => web.Text(k))));
+    wants = false; hub.Send(NOW.AddSeconds(40), default).Wait(); hub.Send(NOW.AddSeconds(41), default).Wait(); Same(false, got[^1].Contains("x.example"), "no longer asked for");
+});
+Test("system resources: measured here, and read from Linux's own books", () =>
+{
+    var machine = new Machine(); Thread.Sleep(60); var load = machine.Look();
+    Same(true, load.Used > 0 && load.Used < load.Memory && load.Filled > 0 && load.Filled <= load.Disk && load.Cpu is null or >= 0 and <= 100);
+    Same((90UL, 200UL), Machine.Stat("cpu  50 10 40 70 20 0 5 5 9 9\ncpu0 1 2 3")!.Value); Same(null, Machine.Stat("")); Same(null, Machine.Stat("intr 1 2 3 4 5"));
+    Same((3072L, 4096L), Machine.Info("MemTotal: 4 kB\nMemFree: 0 kB\nMemAvailable:   1 kB\n")); Same((null, null), Machine.Info("MemTotal: x kB"));
+    using var doc = JsonDocument.Parse(Hub.Body([], "t", load: new(7, 1, 2, 3, 4))); Same("7 1 2 3 4", string.Join(' ', new[] { "cpu", "used", "memory", "filled", "disk" }.Select(k => doc.RootElement.Get("pc")!.Value.GetProperty(k))));
+});
 Test("data flow: which ways are in use, and the newest in words", () =>
 {
     Lane L(string link, bool isDown, string what, double sec) => new(link, isDown, what, NOW.AddSeconds(-sec));

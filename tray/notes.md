@@ -6,6 +6,11 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.14.0:
+
+- **Where your AI tools looked things up:** a session in Claude Code, Codex or Gemini CLI now has a row "Looked up on the internet". Click it to see what was looked up, where and why. That stays on this PC, unless you ask for it on the Activity page of your hub.
+- **System resources:** the Live page of your hub can show how much of this PC's processor, memory and disk is in use. Both need Emberjar 0.1.13.
+
 New in 0.13.0:
 
 - **Your AI tools look in Emberjar first:** each connected tool now gets a few marked lines in its own instructions: search the conversation history and the docs first, whichever AI tool the conversation was held with. The app tells you when it adds them, a copy of each file is kept, and "Tell my AI tools to look in Emberjar first" in the settings takes them out again. An AI still decides itself what it calls.

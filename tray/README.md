@@ -29,6 +29,7 @@ A session without a list of steps shows a rough guess from how long your earlier
   With an older one the list says so, and a click copies the line that updates it.
 - **Tokens** a session has used so far, without what came from the cache: Claude, Codex, Gemini and Hermes.
 - **Suggestions** that Claude's agents made on the way. One line opens the list, and a click on one copies it, to paste into your prompt.
+- **Looked up on the internet:** what Claude Code, Codex and Gemini CLI searched, opened or fetched by themselves, also with a command such as `curl`: what for, where and why. One line opens the list.
 - **Road map:** where the project's folder has a `docs/roadmap.json`, how far it is, about how long it still takes, and at once what waits
   for your approval. A click on that copies the words of approval.
 
@@ -174,7 +175,7 @@ net for is a newer version of itself, and your own network for a hub when you pr
 Kept are the model, the time and whether the turn is over, the count of tokens, the usage limits, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
-Suggestions never go to a hub. Of a project's own files only its road map is read, from its folder.
+Suggestions never go to a hub. What a tool looked up on the internet goes there only if you switch that on under Activity on the hub's page. With each report goes how much of the processor, memory and disk is in use. Of a project's own files only its road map is read, from its folder.
 
 - **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), and the limits the plugin keeps in `~/.claude/plugins/store`
 - **Codex:** `~/.codex/sessions` (or `CODEX_HOME`)
