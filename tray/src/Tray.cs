@@ -37,7 +37,8 @@ sealed class Tray : ApplicationContext
         _popup = new(_settings);
         _watcher = new(_providers, _settings);
         _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!, null, Advice.Places(), ToolSetup.Others()) { Did = Connected, Told = Advised } : null,
-            History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null };
+            History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null,
+            Costs = Settings.IsOwn ? new(_settings, new(Talks.Places.Default(), Ollama.Here.Has, () => _settings.OffTools), () => _hub!.IsConnected) : null };
         _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
         _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
         var menu = Menu();
@@ -307,7 +308,7 @@ sealed class Tray : ApplicationContext
     // The sample agents have nothing to do with the real data.
     void Show()
     {
-        Card[] all = _watcher.Demo is null && Flow.Row(_hub.IsConnected, _hub.Lanes, _cards, DateTimeOffset.UtcNow) is { } row ? [row, .. _cards] : _cards;
+        Card[] all = _watcher.Demo is null && Flow.Row(_hub.IsConnected, _hub.Lanes, _cards, DateTimeOffset.UtcNow, _hub.Costs?.Spent) is { } row ? [row, .. _cards] : _cards;
         _shown = all;
         _popup.Tell(all);
         _island.Tell(all);

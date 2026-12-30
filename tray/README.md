@@ -80,6 +80,11 @@ Right-click it for:
 | Kilo Code | yes | as OpenCode | yes |
 | Cline, Roo Code | yes | in older Cline and Roo | no |
 | Hermes Agent | yes | no | no |
+| LM Studio, Jan | yes | no | no |
+| Ollama | which model is loaded; it does not tell when one computes | no | no |
+
+**When a tool is stuck:** for Claude Code and Codex the list warns when the same command or change comes again and again, when a command has run far
+longer than such commands do, and when the tool's memory is nearly full, so that it will soon forget how the work began. These are guesses.
 
 **Android Studio:** Claude Code and Codex agents in it are seen by their own files. Whether a session runs in Android Studio is known
 for Claude Code; Codex may show under another name. The Gemini that is built into Android Studio writes nothing that can be read.
@@ -141,7 +146,7 @@ settings of each AI tool found here: Claude Code, Codex, Gemini CLI, Antigravity
 Hermes, Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Claude Desktop and Kiro can't reach a server
 in your own network by themselves, so they start this app for it, which carries their questions to your hub. All of them can then search your docs and the conversation history. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
 its end. A file with comments or in an unknown form is left alone. The hub's Connect page can start this too, and can take the entries out again;
-the app then tells you. Switch off "Let the hub's page set this PC up" to forbid it. Android Studio, the other JetBrains programs, LM Studio and Continue have to be connected by hand; the hub's Connect page has the steps. The ChatGPT
+the app then tells you. Switch off "Let the hub's page set this PC up" to forbid it. Android Studio, the other JetBrains programs, and Continue have to be connected by hand; LM Studio, Jan and AnythingLLM are connected like the others; the hub's Connect page has the steps. The ChatGPT
 desktop app uses the settings of Codex.
 
 **Look in Emberjar first**, on by itself for each connected tool, which the app tells you: a few lines among the tool's own instructions for all projects
@@ -166,6 +171,10 @@ folder and the time. Not sent are commands, their results, files the AI opened, 
 a password or key is replaced by `[secret]` before anything is sent; **the common kinds are recognized, not every one**. A hub at a plain
 address of numbers has to prove each time that it is yours. How far each conversation was sent stands beside the settings, in a file that ends
 in `.history.json`. "Disconnect" ends it; what was sent stays on the hub until you delete it there. Needs Emberjar 0.1.8.
+
+**Costs**, on by itself with a hub of version 0.2.0 or later: the app adds up the tokens that Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code,
+Hermes, LM Studio and AnythingLLM write into their own logs, and the hub's Costs page shows them by day, project, tool and computer, at the makers' API prices.
+On a subscription that is not your bill. Sent are numbers with the names of the tool, the model and the project's folder. "Count tokens and costs" in the settings switches it off.
 
 **Credentials**, for tokens and keys your AI tools and scripts may use without seeing them: right-click the icon and choose "Credentials...".
 You pick a passphrase for this PC and get a recovery code; a master password is optional. An AI tool then runs, for example,
@@ -201,6 +210,7 @@ Suggestions never go to a hub. What a tool looked up on the internet goes there 
 - **Cursor:** `~/.cursor/projects`
 - **OpenCode and Kilo Code:** `opencode.db` and `kilo.db` in `~/.local/share`
 - **Cline and Roo Code:** `~/.cline/data/sessions` and their folders in VS Code's `globalStorage`
+- **LM Studio, Jan, AnythingLLM and Ollama:** `~/.lmstudio`, their data folders, and Ollama itself at its address on this PC
 - **Hermes Agent:** `state.db` in `%LOCALAPPDATA%\hermes` or `~/.hermes` (or `HERMES_HOME`)
 
 ## Good to know

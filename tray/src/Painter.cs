@@ -53,7 +53,7 @@ public static class Painter
     static (List<(Sub Sub, int Y, int High, bool IsIn)> Lines, List<(int Y, int High, State State)> Blocks, int Tall) Lay(Card c, int dpi)
     {
         List<(Sub, int, int, bool)> lines = [];
-        if (c.Flow is not null) return (lines, [], Px(Stream, dpi));
+        if (c.Flow is not null) return (lines, [], Px(Stream + (c.Spent == "" ? 0 : SubRow), dpi));
         List<(int, int, State)> blocks = [];
         var y = Px(Row - 4, dpi);
         (int Y, State State)? open = null;
@@ -95,7 +95,13 @@ public static class Painter
             var (lines, blocks, tall) = Lay(c, dpi);
             if (top + tall < 0 || top > end) { top += tall; continue; }
             if (i > 0) g.DrawLine(line, P(Edge), top, wide - P(Edge), top);
-            if (c.Flow is { } flow) { Streams(flow, top); top += tall; continue; }
+            if (c.Flow is { } flow)
+            {
+                Streams(flow, top);
+                if (c.Spent != "") Pair(P(Edge), wide - P(Edge), small, c.Spent, theme.Soft, small, "", theme.Soft, top + P(Stream) - P(6), P(SubRow));
+                top += tall;
+                continue;
+            }
             var from = P(Edge + 28);
             if (Figures.Has(c.Tool))
             {
@@ -151,6 +157,16 @@ public static class Painter
                 g.FillPolygon(fill, s.IsOpen ? [new PointF(ax - 4 * u, ay - 2 * u), new(ax + 4 * u, ay - 2 * u), new(ax, ay + 3 * u)] : [new PointF(ax - 2 * u, ay - 4 * u), new(ax - 2 * u, ay + 4 * u), new(ax + 3 * u, ay)]);
                 x += P(16);
             }
+            else if (s.Mark == Mark.Warn)
+            {
+                var (ax, ay, u) = (x + P(5.5f), y + P(10), dpi / 96f);
+                using var fill = new SolidBrush(Look.Of(State.Waiting));
+                using var ink = new Pen(theme.Back, 1.6f * u);
+                g.FillPolygon(fill, [new PointF(ax, ay - 6.5f * u), new(ax + 6.5f * u, ay + 5.5f * u), new(ax - 6.5f * u, ay + 5.5f * u)]);
+                g.DrawLine(ink, ax, ay - 2.5f * u, ax, ay + 1.5f * u);
+                g.DrawLine(ink, ax, ay + 3 * u, ax, ay + 4.4f * u);
+                x += P(16);
+            }
             else if (!isAgent && s.Mark != Mark.Note)
             {
                 var dot = new RectangleF(x + P(1), y + P(5), P(9), P(9));
@@ -165,7 +181,7 @@ public static class Painter
                 }
                 x += P(16);
             }
-            Pair(x, to, small, s.Text, s.Mark == Mark.Now ? theme.Text : theme.Soft, small, s.Copy == "" || s.Mark == Mark.Note ? s.Time : s.Copy == _copied ? "copied" : "copy", theme.Soft, y, P(SubRow));
+            Pair(x, to, small, s.Text, s.Mark is Mark.Now or Mark.Warn ? theme.Text : theme.Soft, small, s.Copy == "" || s.Mark == Mark.Note ? s.Time : s.Copy == _copied ? "copied" : "copy", theme.Soft, y, P(SubRow));
             if (s.Share is not { } share) return;
             using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
             using var done = new SolidBrush(Look.Of(State.Working));

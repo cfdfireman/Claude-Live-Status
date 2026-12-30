@@ -150,6 +150,7 @@ public sealed class SettingsWindow : Form
 
     /// <summary>What is said with the AI tools, by the hub.</summary>
     public ComboBox Talk { get; } = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Margin = new(0, 2, 0, 0), AccessibleName = "Conversation history" };
+    public CheckBox? Counts { get; private set; }
     static readonly string[] Ways = [History.Off, History.New, History.All];
 
     void AddHistory(TableLayoutPanel all, Hub hub)
@@ -167,6 +168,8 @@ public sealed class SettingsWindow : Form
         look.Tick += (_, _) => { word.Text = hub.History?.Word ?? ""; if (!Talk.DroppedDown && Array.IndexOf(Ways, History.Of(_settings)) is var now && now != Talk.SelectedIndex) Talk.SelectedIndex = now; };
         Disposed += (_, _) => look.Dispose();
         _paired += isPaired => Talk.Enabled = isPaired;
+        Counts = Box("Count tokens and costs", _settings.Costs, on => _settings.Costs = on, "Tells your hub how many tokens each AI tool used, with the names of the model and the project. Nothing of what was said.");
+        Grid(all, [Counts]);
         Talk.Enabled = _settings.HubUrl != "";
     }
 

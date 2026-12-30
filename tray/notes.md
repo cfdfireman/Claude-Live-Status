@@ -6,6 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.17.0:
+
+- **It warns you when a tool is stuck:** Claude or Codex goes around in circles, a command hangs, or the tool's memory is nearly full. The warning stands in the list, on the island and, if you like, comes as a message.
+- **Your own models:** Ollama, LM Studio and Jan show in the list, and count as free. LM Studio, Jan and AnythingLLM are connected with your Emberjar server like the other tools.
+- **Costs:** with an Emberjar server of version 0.2.0, a line tells what today's tokens would cost by API. "Count tokens and costs" in the settings switches it off.
+
 New in 0.16.0:
 
 - **No more island over your games:** the floating island hides while a game, film or other program fills its screen, and comes back after. The app keeps running. You can switch this off in the settings.

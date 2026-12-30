@@ -47,6 +47,12 @@ if (args is ["watch", var id, var secs])
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
 if (args is ["vault", var pics, var hubUrl, var hubKey, var pipe, var secs2]) { VaultTests.Real(pics, hubUrl, hubKey, pipe, double.Parse(secs2)); return 0; }
 if (args is ["child", .. var deed]) return VaultTests.Child(deed);
+// Counts made-up logs and sends them to a real hub: Tests.exe usage <folder with claude/projects> <address> <key of a computer>
+if (args is ["usage", var logs, var countsTo, var pcKey])
+{
+    var sender = new UsageSender(new() { HubUrl = countsTo, HubToken = pcKey }, new(TalkPlaces(logs), _ => false, () => []), () => true);
+    Console.WriteLine($"{await sender.Look(DateTimeOffset.UtcNow, default)} sent. {sender.Spent?.Words}"); return 0;
+}
 if (args is ["cost"]) { Picture.Cost(); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
 if (args is ["long", var mb])
@@ -673,6 +679,12 @@ Test("docs for each prompt: what a project uses is read from its own files", () 
     File.WriteAllText(Path.Combine(root, "web", "package.json"), "{ not json");
     Same("18.0.0", DocsHook.DepsOf(inner).First(d => d.Name == "react").Version);
 });
+Test("docs for each prompt: a project goes by the name of its folder and of its repository", () =>
+{
+    var root = Path.Combine(temp, "projects", "shop"); var inner = Path.Combine(root, "web", "src"); Directory.CreateDirectory(inner); Directory.CreateDirectory(Path.Combine(root, ".git"));
+    Same(("src shop", "shop"), (string.Join(" ", DocsHook.ProjectOf(inner)), string.Join(" ", DocsHook.ProjectOf(root))));
+    foreach (var no in new[] { "", "web", @"\\server\share" }) Same(0, DocsHook.ProjectOf(no).Length);
+});
 Test("docs for each prompt: the hub is asked, and whatever goes wrong the prompt goes on", () =>
 {
     var root = Path.Combine(temp, "asks"); Directory.CreateDirectory(Path.Combine(root, ".git"));
@@ -690,7 +702,7 @@ Test("docs for each prompt: the hub is asked, and whatever goes wrong the prompt
     HttpResponseMessage Hub1(HttpRequestMessage q) { (asked, key) = (q.RequestUri + " " + q.Content!.ReadAsStringAsync().Result, q.Headers.Authorization!.ToString()); return Json("""{"text":"use “x”"}"""); }
     var said = Run(Prompt("draw with chartjs in Next.js"), Hub1);
     using (var doc = JsonDocument.Parse(said)) Same(("UserPromptSubmit", "use “x”"), (doc.RootElement.Get("hookSpecificOutput")!.Value.Text("hookEventName"), doc.RootElement.Get("hookSpecificOutput")!.Value.Text("additionalContext")));
-    Same(("""http://hub:1/api/lookup {"prompt":"draw with chartjs in Next.js","session":"s1","past":false,"deps":[{"name":"next","kind":"npm","version":"15.1.0"},{"name":"chart.js","kind":"npm","version":"4"}]}""", "Bearer ej_k"), (asked, key));
+    Same(("""http://hub:1/api/lookup {"prompt":"draw with chartjs in Next.js","session":"s1","project":["asks"],"past":false,"deps":[{"name":"next","kind":"npm","version":"15.1.0"},{"name":"chart.js","kind":"npm","version":"4"}]}""", "Bearer ej_k"), (asked, key));
     Run(Prompt("next"), Hub1, new() { HubUrl = "http://hub:1", HubToken = "ej_k", History = true }); Same(true, asked.Contains("\"past\":true"), "earlier conversations only where they are kept");
     Same(true, Run(Prompt("next", "BeforeAgent"), Hub1).Contains("BeforeAgent"));
     Run(Prompt(new string('x', 9000)), Hub1); Same(true, asked.Length < 8200);
@@ -1568,6 +1580,200 @@ Test("news comes once, and not for a short turn", () =>
     Same("", At(State.Idle, 32));
 });
 
+// --- warnings ------------------------------------------------------------------
+
+object Usage(double ago, string id, long cached, long output = 1000, string model = "claude-test-9", string? stop = null) => new { type = "assistant", isSidechain = false, timestamp = Ago(ago), message = new { id, role = "assistant", model, stop_reason = stop, usage = new { input_tokens = 10, cache_read_input_tokens = cached, output_tokens = output }, content = Say("x") } };
+object Cut(double ago, long before, long after, string trigger = "auto") => new { type = "system", subtype = "compact_boundary", isSidechain = false, timestamp = Ago(ago), compactMetadata = new { trigger, preTokens = before, postTokens = after } };
+object Back(double ago, string id, bool failed = false) => Row("user", ago, new[] { new { type = "tool_result", tool_use_id = id, is_error = failed } });
+Test("a session that goes around in circles is told of, one that gets on or waits is not", () =>
+{
+    string Of(params (string Tool, object Input, bool Failed)[] all) => Read(new ClaudeReader(false), [Row("user", 9, "do it"), .. all.SelectMany((c, i) => new[] { UseAt(8, $"c{i}", c.Tool, c.Input), Back(8, $"c{i}", c.Failed) })]).Loop?.Text ?? "";
+    (string, object, bool) Run(string command, bool failed = false, string about = "Run the tests") => ("Bash", new { command, description = about }, failed);
+    (string, object, bool) Edit(int n) => ("Edit", new { file_path = "/a/b.cs", n }, false);
+    Same("", Of(Run("make"), Run("make"), Run("make"), Run("make")));
+    Same("5 times the same step: Run it again", Of(Run("make", about: "a"), Run("make", about: "b"), Run("make"), Run("make"), Run("make", about: "Run it again")), "the words beside it may differ");
+    Same("12 or more times the same step: Run the tests", Of([.. Enumerable.Repeat(Run("make"), 14)]));
+    Same("", Of(Run("make"), Run("make"), Edit(1), Run("make"), Run("make"), Run("make")), "something in between");
+    // The tests fail, something is changed, they fail again: four times is worth a look, and it is over once they pass.
+    (string, object, bool)[] failing = [Run("make", true), Edit(1), Run("make", true), Edit(2), Run("make", true), Edit(3), Run("make", true)];
+    Same("Failed 4 times: Run the tests", Of(failing)); Same("", Of([.. failing, Edit(4)])); Same("", Of([.. failing[..6], Run("make")]));
+    Same("Two steps in turns, 4 times: Edit b.cs, Run the tests", Of([.. Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? Edit(1) : Run("make"))])); Same("", Of([.. Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? Edit(i) : Run("make"))]));
+    // Who waits asks the same again and again.
+    Same("", Of([.. Enumerable.Repeat(Run("sleep 30; gh run view 7"), 9)])); Same("", Of([.. Enumerable.Repeat(("TaskOutput", (object)new { id = 1 }, false), 9)])); Same("", Of([.. Enumerable.Repeat(("mcp__x__browser_batch", (object)new { a = 1 }, false), 9)]));
+    // A new wish begins anew, and what is over is no loop.
+    object[] five = [Row("user", 9, "do it"), .. Enumerable.Range(0, 5).SelectMany(i => new[] { UseAt(8, $"c{i}", "Read", new { file_path = "/a" }), Back(8, $"c{i}") })];
+    Same("5 times the same step: Read a", Read(new ClaudeReader(false), five).Loop?.Text); Same(null, Read(new ClaudeReader(false), [.. five, Row("user", 7, "something else")]).Loop); Same(null, Read(new ClaudeReader(false), [.. five, Row("assistant", 7, Say("done"), "end_turn")]).Loop);
+});
+Test("a call without an answer for ten minutes: only where its program still runs, and not before its own time is up", () =>
+{
+    var home = Path.Combine(temp, "hang"); Directory.CreateDirectory(Path.Combine(home, "sessions")); File.WriteAllText(Path.Combine(home, "sessions", "77.json"), "{\"sessionId\":\"s1\"}");
+    Card Of(object input, bool isAlive = true, double ago = 12) { Write("hang/projects/a/s1.jsonl", Row("user", 30, "x"), UseAt(ago, "t", "Bash", input)); return new ClaudeSource(home) { Since = _ => isAlive ? NOW.AddHours(-1) : null }.Look(NOW); }
+    var card = Of(new { command = "build", description = "Build it" });
+    Same((State.Maybe, "hang", "No answer for 12 min: Build it"), (card.State, card.Warns.Single().Is.Kind, card.Warns.Single().Is.Text));
+    Same("!No answer for 12 min: Build it", Lines(card).Split('|').First(x => x.Contains('!'))[..31]);
+    Same((State.Quiet, 0), (Of(new { command = "build" }, isAlive: false).State, Of(new { command = "build" }, isAlive: false).Warns.Count));
+    Same((State.Working, 0), (Of(new { command = "build" }, ago: 9).State, Of(new { command = "build" }, ago: 9).Warns.Count));
+    Same(0, Of(new { command = "build", timeout = 1_200_000 }).Warns.Count, "it may take twenty minutes");
+    Same(State.Quiet, Of(new { command = "build" }, ago: 31).State, "after half an hour nobody waits for it");
+});
+Test("a memory that is nearly full, as far as it is known how large it is", () =>
+{
+    Room.Forget(); string? Full(params object[] rows) => Read(new ClaudeReader(false), [Row("user", 90, "x"), .. rows]).Full?.Text;
+    Same(null, Full(Usage(80, "a", 900_000)), "nothing is known of this model");
+    Same(null, Full(Usage(70, "a", 300_000), Cut(69, 400_000, 30_000), Usage(60, "b", 40_000)), "shortened, there is room again");
+    Same("Memory 87 % full: a good time to hand over or start anew", Full(Usage(50, "c", 350_000)), "learned from another session"); Same("Memory full: older parts are about to be shortened", Full(Usage(50, "c", 400_000)));
+    Same(null, Full(Usage(50, "c", 350_000), Cut(49, 351_000, 20_000, "manual"))); Same(400_000L, Room.Of("claude-test-9"), "one the person asked for tells nothing");
+    // The last five count, each once, and of these the least.
+    foreach (var (i, size) in new[] { 100_000L, 500_000, 500_000, 390_000, 500_000, 500_000 }.Index()) { Room.Learn("claude-test-9", NOW.AddMinutes(-60 + i - (i == 0 ? 60 : 0)), size); Room.Learn("claude-test-9", NOW.AddMinutes(-60 + i - (i == 0 ? 60 : 0)), size); }
+    Same(390_000L, Room.Of("claude-test-9")); Room.Learn("", NOW, 1); Room.Learn("m", null, 100_000); Same(0L, Room.Of("m")); Room.Forget();
+});
+Test("Codex: the same warnings, from its own log", () =>
+{
+    Card Codex(params object[] more) { Write("warns/sessions/2026/12/28/rollout-a.jsonl", [CodexMeta("A", "codex-tui", "cli"), Ev(20, "event_msg", new { type = "task_started" }), Ev(20, "turn_context", new { model = "m", approval_policy = "never" }), .. more]); return new CodexSource(Path.Combine(temp, "warns")).Look(NOW); }
+    object Do(double ago, string id, string name = "exec_command", string args = "{\"cmd\":\"make\"}") => Ev(ago, "response_item", new { type = "function_call", name, call_id = id, arguments = args });
+    object Did(double ago, string id) => Ev(ago, "response_item", new { type = "function_call_output", call_id = id, output = "x" });
+    object Size(long used) => Ev(1, "event_msg", new { type = "token_count", info = new { total_token_usage = new { input_tokens = 9 }, last_token_usage = new { total_tokens = used }, model_context_window = 200_000 } });
+    Same("5 times the same step: Run a command", Codex([.. Enumerable.Range(0, 5).SelectMany(i => new[] { Do(2, $"c{i}"), Did(1, $"c{i}") })]).Warns.Single().Is.Text);
+    Same(0, Codex([.. Enumerable.Range(0, 9).SelectMany(i => new[] { Do(2, $"c{i}", "write_stdin", "{}"), Did(1, $"c{i}") })]).Warns.Count);
+    Same("No answer for 11 min: Run a command", Codex(Do(11, "c"), Size(5)).Warns.Single().Is.Text);
+    Same("Memory 90 % full: a good time to hand over or start anew", Codex(Size(180_000)).Warns.Single().Is.Text); Same(0, Codex(Size(150_000)).Warns.Count);
+    Same(0, Codex(Size(180_000), Ev(0, "event_msg", new { type = "task_complete" })).Warns.Count, "over");
+});
+Test("a warning is news once for each session, and again when it comes back after a while", () =>
+{
+    var news = new News(); Card C(params Warn[] all) => new("Claude", State.Working, "", "", "", NOW) { Warns = [.. all.Select(w => ("s1", w))] };
+    string At(double min, params Warn[] all) => string.Join("|", news.In([C(all)], NOW.AddMinutes(min))); Warn loop = new(Warn.Loop, "5 times the same step: Read a"), more = new(Warn.Loop, "6 times the same step: Read a");
+    Same("Claude may be going around in circles. 5 times the same step: Read a", At(0, loop)); Same("", At(1, more)); Same("", At(5)); Same("", At(20, loop)); Same("", At(51)); Same("Claude may be going around in circles. 5 times the same step: Read a", At(52, loop));
+    Same("Claude may be stuck. x|Claude has nearly filled its memory. y", At(53, loop, new(Warn.Hang, "x"), new(Warn.Full, "y")));
+    Same(true, Tone.IsAsking("Claude may be stuck. x")); Same(true, Tone.IsAsking("Claude may be going around in circles. x")); Same(false, Tone.IsAsking("Claude has nearly filled its memory. y"));
+});
+
+// --- AI on this computer itself, and costs ----------------------------------------
+
+Test("Ollama: its models are asked for on this computer only, and those of its cloud are not local", () =>
+{
+    Same("http://127.0.0.1:11434 http://127.0.0.1:11434 http://127.0.0.1:8000 http://[::1]:11434 http://127.0.0.1:11434", string.Join(" ", new[] { null, "0.0.0.0", "http://localhost:8000/", "[::1]", "\"127.0.0.1:x\"" }.Select(Ollama.AddressOf)));
+    Same("", Ollama.AddressOf("192.0.2.7:11434"), "another computer's"); Same(true, new Ollama(new Stub(_ => throw new HttpRequestException()), "").Look(NOW).IsCompleted);
+    var (asked, isUp) = (new List<string>(), true);
+    var o = new Ollama(new Stub(q => { asked.Add(q.RequestUri!.PathAndQuery); return !isUp ? throw new HttpRequestException("off") : new(HttpStatusCode.OK) { Content = new StringContent(q.RequestUri.AbsolutePath == "/api/ps"
+        ? "{\"models\":[{\"name\":\"qwen3:8b\",\"size\":6000000000,\"size_vram\":3000000000,\"context_length\":32768},{\"name\":\"a:1\",\"size\":10,\"size_vram\":10},{\"name\":\"b:1\",\"size\":500000000},{\"name\":\"c\"}]}"
+        : "{\"models\":[{\"name\":\"qwen3:8b\"},{\"name\":\"mistral:latest\"},{\"name\":\"big:cloud\",\"remote_model\":\"big\",\"remote_host\":\"https://ollama.com\"}]}") }; }), "http://127.0.0.1:1");
+    o.Look(NOW).Wait();
+    Same("qwen3:8b is loaded, 6.0 GB, 50 % on the graphics card, room for 32k tokens|a:1 is loaded, 0.0 GB, all on the graphics card|b:1 is loaded, 0.5 GB, on the processor|c is loaded", string.Join("|", o.Loaded.Select(m => m.Words)));
+    Same((true, true, true, false, false), (o.IsUp, o.Has("QWEN3:8b"), o.Has("mistral"), o.Has("big:cloud"), o.Has("")));
+    o.Look(NOW.AddSeconds(3)).Wait(); Same(2, asked.Count, "not so soon again"); o.Look(NOW.AddSeconds(7)).Wait(); Same("/api/ps /api/tags /api/ps", string.Join(" ", asked));
+    isUp = false; o.Look(NOW.AddSeconds(20)).Wait(); Same((false, 0, true), (o.IsUp, o.Loaded.Count, o.Has("mistral")), "switched off, its models are still here");
+    // Its own window: who spoke last, and whether an answer is being written.
+    var path = Path.Combine(temp, "ollama.db");
+    using (var db = new Db(path)) db.Do("""
+        CREATE TABLE chats (id TEXT, title TEXT, created_at TIMESTAMP); CREATE TABLE messages (id INTEGER PRIMARY KEY, chat_id TEXT, role TEXT, content TEXT, stream BOOLEAN, model_name TEXT, model_cloud BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP);
+        INSERT INTO chats VALUES ('c1', 'Tides', '2026-12-28 11:50:00.123456 +00:00'), ('c2', 'Now', '2026-12-28');
+        INSERT INTO messages VALUES (1,'c1','user','Why tides?',0,'qwen3:8b',0,'2026-12-28 11:50:00.1234567+00:00','2026-12-28 11:50:00+00:00'),(2,'c1','assistant','The moon.',0,'qwen3:8b',0,'2026-12-28 11:51:00+00:00','2026-12-28 11:51:30+00:00'),(3,'c2','assistant','Wri',1,'mistral',0,'2026-12-28 11:59:50+00:00','2026-12-28 11:59:58+00:00');
+        """);
+    var source = new OllamaSource(path, new(new Stub(_ => new(HttpStatusCode.OK) { Content = new StringContent("{\"models\":[{\"name\":\"mistral\"}]}") }), "http://127.0.0.1:1"));
+    source.Find(NOW); SpinWait.SpinUntil(() => source.Find(NOW).LimitsHint.Count > 0, 3000);
+    var card = source.Find(NOW).Card("Ollama", NOW); Same((State.Working, "mistral", "mistral is loaded"), (card.State, card.Main, card.All[0].Text)); Same(2, source.Find(NOW).Sessions.Count);
+    var talk = Talks.All(TalkPlaces(Path.Combine(temp, "none")) with { Ollama = path }, []).Single(); var said = talk.Read(0)!;
+    Same(("c1", "Tides", "P:Why tides?|A:The moon."), (talk.Session, said.Title, Told(said))); Same(DateTimeOffset.Parse("2026-12-28T11:50:00Z"), said.All[0].At, "one still being written waits");
+    var odd = Path.Combine(temp, "ollama-odd.db"); using (var db = new Db(odd)) db.Do("CREATE TABLE x (y)"); Same("Its chats can't be read", new OllamaSource(odd, new(null, "")).Find(NOW).Problem);
+    Same(0, new OllamaSource(Path.Combine(temp, "no.db"), new(null, "")).Find(NOW).Sessions.Count);
+});
+string LmChat(string file, params object[] messages) => Write($"lm/conversations/{file}.conversation.json", new { name = "Bread", createdAt = 1, lastUsedModel = new { identifier = "gemma-9b" }, messages });
+object LmUser(string text) => new { currentlySelected = 0, versions = new[] { new { type = "singleStep", role = "user", content = new[] { new { type = "text", text } } } } };
+object LmStep(DateTimeOffset at, string text, int sent = 0, int got = 0, string style = "") => new { type = "contentBlock", stepIdentifier = $"{at.ToUnixTimeMilliseconds()}-0.5", content = new[] { new { type = "text", text } }, style = style == "" ? null : new { type = style }, genInfo = got == 0 ? null : new { identifier = "gemma-9b", stats = new { promptTokensCount = sent, predictedTokensCount = got } } };
+object LmAnswer(int shown, params object[][] versions) => new { currentlySelected = shown, versions = versions.Select(steps => new { type = "multiStep", role = "assistant", steps }) };
+Test("LM Studio, Jan and AnythingLLM: who spoke last, and what was said, without thoughts", () =>
+{
+    var home = Path.Combine(temp, "lm"); var at = NOW.AddMinutes(-3);
+    LmChat("1", LmUser("How long?"), LmAnswer(1, [[LmStep(at, "Old")], [LmStep(at, "Let me think", style: "thinking"), LmStep(at, "An hour.", 20, 5), new { type = "debugInfoBlock", debugInfo = "x" }, LmStep(at, "Or two.", 30, 6)]]));
+    LmChat("deep/2", LmUser("Now?")); Write("lm/conversations/bad.conversation.json", "x"); Write("lm/conversations/none.conversation.json", new { messages = Array.Empty<int>() });
+    var source = new LmStudioSource(home); var card = source.Find(NOW).Card("LM Studio", NOW); Same((State.Working, "gemma-9b"), (card.State, card.Main)); Same(2, source.Find(NOW).Sessions.Count);
+    var all = Talks.All(TalkPlaces(Path.Combine(temp, "none")) with { LmStudio = home }, []).ToDictionary(t => t.Session); var one = all["1"].Read(0)!;
+    Same(("Bread", "P:How long?|A:An hour.\n\nOr two."), (one.Title, Told(one))); Same(at, one.All[1].At); Same("P:Now?", Told(all["2"].Read(0)));
+
+    object JanSaid(string role, double ago, params object[] content) => new { id = "m", role, content, created_at = NOW.AddMinutes(-ago).ToUnixTimeSeconds() };
+    object JanText(string value) => new { type = "text", text = new { value } };
+    Write("jan/threads/t1/messages.jsonl", JanSaid("user", 5, JanText("Hi")), JanSaid("assistant", 4, JanText("Hello"), new { type = "image" }, JanText("you"))); Write("jan/threads/t1/thread.json", new { title = "Greeting" }); Write("jan/threads/t2/messages.jsonl", JanSaid("user", 0, JanText("Go"))); Write("jan/threads/.deleting-x/messages.jsonl", JanSaid("user", 0, JanText("Gone"))); Write("jan/threads/t3/messages.jsonl", "[");
+    var jan = new JanSource(Path.Combine(temp, "jan")).Find(NOW); Same((2, State.Working), (jan.Sessions.Count, jan.Card("Jan", NOW).State));
+    var talks = Talks.All(TalkPlaces(Path.Combine(temp, "none")) with { Jan = Path.Combine(temp, "jan") }, []).ToDictionary(t => t.Session); var t1 = talks["t1"].Read(0)!; Same(("Greeting", "P:Hi|A:Hello\n\nyou", NOW.AddMinutes(-5)), (t1.Title, Told(t1), t1.All[0].At)); Same(false, talks.ContainsKey(".deleting-x"));
+
+    var path = Path.Combine(temp, "any.db"); var ms = NOW.ToUnixTimeMilliseconds();
+    using (var db = new Db(path)) db.Do($$$"""
+        CREATE TABLE workspaces (id INTEGER, name TEXT); CREATE TABLE workspace_chats (id INTEGER PRIMARY KEY, workspaceId INT, prompt TEXT, response TEXT, thread_id INT, api_session_id TEXT, createdAt);
+        INSERT INTO workspaces VALUES (1, 'Shop'); INSERT INTO workspace_chats VALUES (1,1,'Open?','{"text":"Till six.","metrics":{"model":"llama3","provider":"AnythingLLMOllama","prompt_tokens":100,"completion_tokens":7}}',NULL,NULL,{{{ms}}}),(2,1,'And Sunday?','no json',NULL,NULL,'2026-12-28 12:00:00'),(3,1,'api','{"text":"x"}',NULL,'s',{{{ms}}}),(4,1,'Thread','{"text":"Yes","metrics":{"model":"gpt-x","provider":"OpenAi","prompt_tokens":3,"completion_tokens":4}}',9,NULL,{{{ms}}});
+        """);
+    var any = Talks.All(TalkPlaces(Path.Combine(temp, "none")) with { AnythingLlm = path }, []).ToDictionary(t => t.Session); var w = any["1-0"].Read(0)!; Same((2, "Shop", "P:Open?|A:Till six.|P:And Sunday?"), (any.Count, w.Project, Told(w))); Same(true, w.All.All(m => m.At == DateTimeOffset.FromUnixTimeMilliseconds(ms)));
+});
+Test("local AI programs get the hub in their own form", () =>
+{
+    var home = Path.Combine(temp, "localsetup"); var (apps, isWindows) = (Path.Combine(home, "Roaming"), OperatingSystem.IsWindows());
+    foreach (var d in new[] { ".lmstudio", "Roaming/Jan/data", "Roaming/anythingllm-desktop/storage" }) Directory.CreateDirectory(Path.Combine(home, d));
+    File.WriteAllText(Path.Combine(home, ".lmstudio/mcp.json"), "{\n  \"mcpServers\": {}\n}"); File.WriteAllText(Path.Combine(apps, "Jan/data/mcp_config.json"), "{\"mcpServers\":{\"fetch\":{\"command\":\"uvx\",\"args\":[],\"active\":false}},\"mcpSettings\":{\"toolCallTimeoutSeconds\":30}}");
+    var places = ToolSetup.Places(home, apps, _ => null).Where(p => p.Id is "lmstudio" or "jan" or "anythingllm").ToList(); Same(3, places.Count(p => p.IsThere()));
+    foreach (var p in places) { ToolSetup.Set(p, "http://hub:1/mcp", "ej_k"); Same(("http://hub:1/mcp", "ej_k"), ToolSetup.Told(p), p.Id); }
+    JsonNode Of(string path, string name = "emberjar") => JsonNode.Parse(File.ReadAllText(Path.Combine(home, path)))!["mcpServers"]![name]!;
+    Same("Bearer ej_k", (string?)Of(".lmstudio/mcp.json")["headers"]!["Authorization"]); Same(("http", true, "", false), ((string?)Of("Roaming/Jan/data/mcp_config.json")["type"], (bool)Of("Roaming/Jan/data/mcp_config.json")["active"]!, (string?)Of("Roaming/Jan/data/mcp_config.json")["command"], (bool)Of("Roaming/Jan/data/mcp_config.json", "fetch")["active"]!));
+    Same("streamable", (string?)Of("Roaming/anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json")["type"]);
+    foreach (var p in places) { ToolSetup.Set(p, "", null); Same(("", ""), ToolSetup.Told(p), p.Id + " out"); }
+});
+Test("tokens: each answer counts once, by its day, model and price", () =>
+{
+    var home = Path.Combine(temp, "use"); var places = TalkPlaces(home) with { Qwen = Path.Combine(home, "qwen"), LmStudio = Path.Combine(home, "lm"), AnythingLlm = Path.Combine(home, "any.db") }; string[] off = [];
+    object Ans(string id, long sent, long read, long w5, long w1, long got, string model = "claude-opus-5-6", string speed = "standard", double ago = 60) => new { type = "assistant", sessionId = "s1", cwd = @"C:\work\shop", requestId = "r" + id, timestamp = Ago(ago), message = new { id, model, usage = new { input_tokens = sent, cache_read_input_tokens = read, cache_creation_input_tokens = w5 + w1, cache_creation = new { ephemeral_5m_input_tokens = w5, ephemeral_1h_input_tokens = w1 }, output_tokens = got, speed, inference_geo = speed == "fast" ? "us" : "global" }, content = "secret words" } };
+    string All(Usage u) => string.Join("\n", u.Take().Select(x => $"{x.Key.Tool} {x.Key.Model} [{x.Key.Kind}] {x.Key.Project} {x.Count.In} {x.Count.Read} {x.Count.Write} {x.Count.WriteLong} {x.Count.Out}{(u.IsLocal(x.Key) ? " local" : "")}").Order(StringComparer.Ordinal));
+    var log = Write("use/claude/projects/p/s1.jsonl", Ans("a", 10, 1000, 50, 5, 1), Ans("a", 10, 1000, 50, 5, 7), Ans("b", 1, 300_000, 0, 0, 2), Ans("c", 1, 0, 0, 0, 1, speed: "fast"), Ans("d", 5, 0, 0, 0, 5, "<synthetic>"), Ans("e", 5, 0, 0, 0, 5, ago: 60 * 24 * 40), Ans("f", 9, 0, 0, 0, 9, "qwen3:8b"), new { type = "user", note = "\"usage\"" }, "\"usage\" no json");
+    Write("use/claude/projects/p/s1/subagents/agent-1.jsonl", Ans("g", 3, 0, 0, 0, 4, "claude-haiku-5-5")); Write("use/claude/projects/p/s2.jsonl", Ans("a", 10, 1000, 50, 5, 7));
+    var usage = new Usage(places, m => m == "qwen3:8b", () => off);
+    usage.Look(NOW);
+    Same("claude claude-haiku-5-5 [] shop 3 0 0 0 4\nclaude claude-opus-5-6 [272k] shop 1 300000 0 0 2\nclaude claude-opus-5-6 [] shop 10 1000 50 5 7\nclaude claude-opus-5-6 [fast us] shop 1 0 0 0 1\nclaude qwen3:8b [] shop 9 0 0 0 9 local", All(usage));
+    usage.Look(NOW); Same("", All(usage), "nothing new");
+    // A line that is not finished yet is read once it is.
+    var line = J(Ans("h", 4, 0, 0, 0, 4)); File.AppendAllText(log, line[..40]); usage.Look(NOW); Same("", All(usage)); File.AppendAllText(log, line[40..] + "\n" + J(new { type = "assistant", pad = new string('x', 3 << 20) }) + "\n" + J(Ans("i", 1, 0, 0, 0, 1)) + "\n"); usage.Look(NOW); Same("claude claude-opus-5-6 [] shop 15 1000 50 5 12", All(usage));
+    var had = usage.Everything()[0].Key; usage.Again([had]); Same(1, usage.Take().Count);
+
+    // Codex writes down sums, and begins an agent's file with those of the one it came from.
+    object Sum(double ago, long sent, long read, long got, long s1, long r1, long g1) => Ev(ago, "event_msg", new { type = "token_count", info = new { total_token_usage = new { input_tokens = sent, cached_input_tokens = read, output_tokens = got }, last_token_usage = new { input_tokens = s1, cached_input_tokens = r1, output_tokens = g1 } } });
+    Write("use/codex/sessions/2026/12/28/rollout-a.jsonl", Ev(30, "session_meta", new { id = "A", cwd = "/home/me/app" }), Ev(29, "turn_context", new { model = "gpt-5.6" }), Sum(28, 100, 40, 10, 100, 40, 10), Sum(27, 100, 40, 10, 100, 40, 10), Sum(26, 250, 140, 30, 150, 100, 20), Sum(25, 50, 0, 5, 50, 0, 5));
+    Write("use/codex/sessions/2026/12/28/rollout-b.jsonl", Ev(20, "session_meta", new { id = "B", cwd = "/home/me/app" }), Ev(20, "turn_context", new { model = "gpt-5.6-mini" }), Sum(26, 250, 140, 30, 150, 100, 20), Sum(10, 260, 140, 31, 10, 0, 1)); Write("use/codex/sessions/2026/12/28/rollout-c.jsonl", Ev(20, "turn_context", new { model = "gpt-5.6-nano" }), Sum(10, 900, 0, 90, 5, 0, 2));
+    usage.Look(NOW); Same("codex gpt-5.6 [] app 160 140 0 0 35\ncodex gpt-5.6-mini [] app 10 0 0 0 1\ncodex gpt-5.6-nano []  5 0 0 0 2", All(usage));
+
+    Write("use/gemini/tmp/cart/chats/session-1.json", new { sessionId = "g", messages = new object[] { new { id = "m1", type = "gemini", model = "gemini-3.8-flash", timestamp = Ago(9), tokens = new { input = 100, output = 5, cached = 60, thoughts = 3, tool = 2, total = 110 } }, new { id = "m0", type = "user", timestamp = Ago(9) } } });
+    Write("use/gemini/tmp/cart/chats/session-2.jsonl", new { id = "m2", type = "gemini", model = "gemini-3.8-flash", timestamp = Ago(8), tokens = new { input = 1, output = 1 } }, new { id = "m2", type = "gemini", model = "gemini-3.8-flash", timestamp = Ago(8), tokens = new { input = 1, output = 4 } });
+    Write("use/qwen/projects/w/chats/q.jsonl", new { uuid = "u", cwd = "/w/web", model = "qwen3-max", timestamp = Ago(5), usageMetadata = new { promptTokenCount = 30, cachedContentTokenCount = 10, candidatesTokenCount = 4, thoughtsTokenCount = 1 } });
+    usage.Look(NOW); Same("gemini gemini-3.8-flash [] cart 1 0 0 0 4\ngemini gemini-3.8-flash [] cart 42 60 0 0 8\nqwen qwen3-max [] web 20 10 0 0 5", All(usage));
+
+    var ms = NOW.ToUnixTimeMilliseconds();
+    using (var db = new Db(places.OpenCode)) db.Do($$$$"""
+        CREATE TABLE session (id TEXT, directory TEXT); INSERT INTO session VALUES ('o', '/w/site'); CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, data TEXT);
+        INSERT INTO message VALUES ('m1','o',{{{{ms}}}},'{"role":"assistant","modelID":"qwen3-coder","providerID":"ollama","tokens":{"input":9,"output":2,"reasoning":1,"cache":{"read":3,"write":4}}}'),('m2','o',{{{{ms}}}},'{"role":"user"}'),('m3','o',5,'{"modelID":"old","tokens":{"input":1,"output":1}}');
+        """);
+    Directory.CreateDirectory(Path.Combine(home, "hermes")); using (var db = new Db(Path.Combine(home, "hermes/state.db"))) db.Do($"CREATE TABLE sessions (id TEXT, started_at REAL, model TEXT, input_tokens INT, output_tokens INT, cache_read_tokens INT, billing_provider TEXT); INSERT INTO sessions VALUES ('h', {ms / 1000}, 'kimi', 50, 6, 7, 'openrouter'), ('h2', {ms / 1000}, 'own', 1, 1, 0, 'ollama'), ('h3', 5, 'old', 1, 1, 0, '')");
+    using (var db = new Db(places.AnythingLlm)) db.Do($$$"""CREATE TABLE workspaces (id INT, name TEXT); INSERT INTO workspaces VALUES (1,'Docs'); CREATE TABLE workspace_chats (id INT, workspaceId INT, response TEXT, thread_id INT, createdAt INT); INSERT INTO workspace_chats VALUES (1,1,'{"metrics":{"model":"llama3","provider":"ollama","prompt_tokens":100,"completion_tokens":7}}',NULL,{{{ms}}}),(2,1,'{}',NULL,{{{ms}}})""");
+    Write("use/lm/conversations/1.conversation.json", new { messages = new[] { LmAnswer(0, [[LmStep(NOW, "x", 20, 5), LmStep(NOW.AddMinutes(-1), "y"), LmStep(NOW.AddDays(-50), "z", 9, 9)]]) } });
+    usage.Look(NOW); Same("anythingllm llama3 [here] Docs 100 0 0 0 7 local\nhermes kimi []  50 7 0 0 6\nhermes own [here]  1 0 0 0 1 local\nlmstudio gemma-9b [here]  20 0 0 0 5 local\nopencode qwen3-coder [here] site 9 3 4 0 3 local", All(usage));
+    off = ["claude", "codex", "gemini", "qwen", "opencode", "hermes", "lmstudio", "anythingllm"]; File.AppendAllText(log, J(Ans("z", 1, 1, 1, 1, 1)) + "\n"); usage.Look(NOW); Same("", All(usage), "what is off is not read");
+    // Written anew and shorter: from its beginning, and what was in it before still counts once.
+    off = []; File.WriteAllText(log, J(Ans("a", 10, 1000, 50, 5, 7)) + "\n" + J(Ans("y", 2, 0, 0, 0, 2)) + "\n"); usage.Look(NOW); Same("claude claude-opus-5-6 [] shop 17 1000 50 5 14", All(usage)); Same(false, usage.Everything().Any(x => $"{x.Key}".Contains("secret") || $"{x.Key}".Contains("s1")));
+    using var stop = new CancellationTokenSource(); stop.Cancel(); try { usage.Look(NOW, stop.Token); Same("stopped", "went on"); } catch (OperationCanceledException) { }
+    new Usage(new("", "", "", "", [], "", "", "", "", [], []), _ => false, () => []).Look(NOW);
+});
+Test("costs: only numbers and names go to the hub, what fails goes again, and what it answers is shown", () =>
+{
+    Write("sum/claude/projects/p/s1.jsonl", [.. Enumerable.Range(0, 2100).Select(i => (object)new { type = "assistant", sessionId = $"s{i}", cwd = "/w/shop", timestamp = Ago(60), message = new { id = $"m{i}", model = "claude-opus-5-6", usage = new { input_tokens = 1, output_tokens = 2 }, content = "secret words" } })]);
+    var web = new FakeWeb { Answer = "{\"today\":4.104,\"week\":1234.5,\"tokens\":9,\"local\":2500000}" }; var settings = new Settings { HubUrl = "http://hub:1", HubToken = "ej_k" }; var isOn = true;
+    var sender = new UsageSender(settings, new(TalkPlaces(Path.Combine(temp, "sum")), _ => false, () => []), () => isOn, web); int Go(double min = 0) => sender.Look(NOW.AddMinutes(min), default).Result;
+    Same(2100, Go()); Same(2, web.Asked.Count); Same(("http://hub:1/api/usage", "Bearer ej_k"), (web.Asked[0].Url, web.Asked[0].Key)); Same(false, web.Asked.Any(a => a.Body.Contains("secret")));
+    Same(true, web.Asked[0].Body.StartsWith("{\"v\":1,\"day\":\"2026-12-28\",\"rows\":[{\"tool\":\"claude\",\"session\":\"")); Same(true, web.Asked[0].Body.Contains("\"kind\":\"\",\"local\":false,\"project\":\"shop\",\"n\":[1,0,0,0,2]}"));
+    Same("Today $4.10, in 7 days $1,235 at API prices, and 2.5 million tokens free on your own computers today", sender.Spent!.Words); Same("Today under $0.01, in 7 days $0.00 at API prices, and 5k tokens free on your own computers today", new Spent(0.001, 0, 0, 5000).Words); Same("Today $0.00, in 7 days $0.00 at API prices, and 7 tokens free on your own computers today", new Spent(0, 0, 0, 7).Words); Same("Today $1.00, in 7 days $2.00 at API prices", new Spent(1, 2, 3, 0).Words);
+    // With nothing new it still asks how much it is by now.
+    Same(0, Go(1)); Same(3, web.Asked.Count);
+    settings.HubToken = "ej_other"; web.Fails = true; Same(0, Go(2)); web.Fails = false; Same(2100, Go(3), "another hub gets all of it");
+    settings.HubToken = "ej_third"; web.Code = HttpStatusCode.NotFound; Go(4); var count = web.Asked.Count; web.Code = HttpStatusCode.OK; Go(20); Same(count, web.Asked.Count, "an older hub is left alone for a while"); Same(2100, Go(40));
+    isOn = false; Same(0, Go(50)); Same(null, sender.Spent); isOn = true; settings.Costs = false; count = web.Asked.Count; Go(60); Same(count, web.Asked.Count, "switched off");
+    using var stop = new CancellationTokenSource(50); sender.Run(stop.Token).Wait();
+    var row = Flow.Row(true, [], [], NOW, new(1, 2, 3, 0)); Same("Today $1.00, in 7 days $2.00 at API prices", row!.Spent); Same("", Flow.Row(true, [], [], NOW)!.Spent);
+});
+
 // --- the hub -------------------------------------------------------------------
 
 Card[] Shown(string word = "working") => [new("Claude", State.Working, word, "Opus 5.6", "Terminal", NOW)
@@ -1776,7 +1982,8 @@ Test("data flow: the hub is asked while somebody looks, and an older one is left
 Test("the island opens by itself when work begins, if asked to, and closes when all rest", () => Picture.OnScreen(() =>
 {
     var (now, pointer) = (NOW, new Point(-5000, -5000));
-    var settings = new Settings { Island = true, IslandHides = true };
+    // A test that runs beside this one may fill the screen with a window.
+    var settings = new Settings { Island = true, IslandHides = true, IslandYields = false };
     using var island = new Island(settings, null) { Now = () => now, Pointer = () => pointer };
     Card[] In(State state) => [new("Claude", state, "", "", "", NOW)];
     (bool, bool) After(double sec, State state) { now = now.AddSeconds(sec); island.Tell(In(state)); return (island.Visible, island.IsOpen); }
@@ -2000,7 +2207,7 @@ Test("setup: each AI tool gets the hub in its own form, in its own file, and it 
     Same(places.Count, places.Select(p => p.Id).Distinct().Count());
     foreach (var d in new[] { ".claude", ".codex", ".gemini/config", ".copilot", ".cursor", ".config/opencode", ".config/kilo", ".cline/data", "Roaming/Code/User/globalStorage/rooveterinaryinc.roo-cline", "Roaming/Code - Insiders/User/globalStorage/rooveterinaryinc.roo-cline" }) Directory.CreateDirectory(Path.Combine(home, d));
     Put(Path.Combine(home, ".gemini/settings.json"), ""); Put(Path.Combine(home, ".hermes/config.yaml"), "");
-    foreach (var d in new[] { "Roaming/Claude", "Roaming/Zed", "Roaming/Block/goose/config", ".junie", ".qwen", ".factory", ".kiro", "Roaming/devin", ".config/amp", ".warp" }) Directory.CreateDirectory(Path.Combine(home, d));
+    foreach (var d in new[] { "Roaming/Claude", "Roaming/Zed", "Roaming/Block/goose/config", ".junie", ".qwen", ".factory", ".kiro", "Roaming/devin", ".config/amp", ".warp", ".lmstudio", "Roaming/Jan/data", "Roaming/anythingllm-desktop/storage" }) Directory.CreateDirectory(Path.Combine(home, d));
     places = ToolsIn(home);
     foreach (var p in places)
     {
@@ -2040,8 +2247,8 @@ Test("setup: each AI tool gets the hub in its own form, in its own file, and it 
     var local = Path.Combine(home, "Local"); Directory.CreateDirectory(Path.Combine(local, "Packages/Claude_x1/LocalCache/Roaming/Claude"));
     Same(true, ToolSetup.Places(home, Path.Combine(home, "Roaming"), _ => null, local).Single(p => p.Id == "claude-desktop").Path.Contains("Claude_x1"));
     Same("", string.Join(" ", ToolSetup.Others(home, Path.Combine(home, "Roaming"), local)));
-    foreach (var d in new[] { "Local/Google/AndroidStudio2026.1", "Roaming/JetBrains/IntelliJIdea2026.2", ".lmstudio", ".continue", "Local/Packages/OpenAI.ChatGPT-Desktop_1" }) Directory.CreateDirectory(Path.Combine(home, d));
-    Same("android-studio jetbrains lmstudio continue chatgpt", string.Join(" ", ToolSetup.Others(home, Path.Combine(home, "Roaming"), local)));
+    foreach (var d in new[] { "Local/Google/AndroidStudio2026.1", "Roaming/JetBrains/IntelliJIdea2026.2", ".continue", "Local/Packages/OpenAI.ChatGPT-Desktop_1" }) Directory.CreateDirectory(Path.Combine(home, d));
+    Same("android-studio jetbrains continue chatgpt", string.Join(" ", ToolSetup.Others(home, Path.Combine(home, "Roaming"), local)));
     Same(true, ToolSetup.Others().Length >= 0, "for this computer");
 });
 Test("setup: all else in a tool's settings stays, and a copy of them is kept", () =>
@@ -2161,6 +2368,7 @@ Test("the settings window connects the AI tools", () => Picture.OnScreen(() =>
         Same(true, button.Enabled); button.PerformClick(); Picture.Wait(5000, () => button.Enabled);
         Same("Cursor: connected.\nStart a new chat in them to use it.", word.Text);
         var box = Picture.All(window).OfType<CheckBox>().Single(b => b.Text.StartsWith("Let the hub's page")); Same(true, box.Checked); box.Checked = false; Same(false, settings.HubConnects);
+        Same((true, true), (window.Counts!.Checked, settings.Costs)); window.Counts.Checked = false; Same(false, settings.Costs);
         Picture.HubRow(window).Item3.PerformClick(); Same(false, button.Enabled, "disconnected");
     }
 }));
@@ -2715,7 +2923,7 @@ static partial class Picture
             popup.DrawToBitmap(image, new(Point.Empty, popup.Size));
             image.Save(Path.Combine(into, "popup.png"), ImageFormat.Png);
             // All figures in all moods, on dark and light.
-            using (var sheet = new Bitmap(5 * 150 + 10, 9 * 108 + 10))
+            using (var sheet = new Bitmap(5 * 150 + 10, Figures.Tools.Count() * 108 + 10))
             using (var g = Graphics.FromImage(sheet))
             {
                 g.Clear(Look.Dark.Back);

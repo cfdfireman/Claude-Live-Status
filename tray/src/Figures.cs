@@ -39,6 +39,12 @@ public static class Figures
         ["kilo"] = new("e0b13a", "16 4 12 2 7d8799;16 4 2 7 7d8799;26 4 2 7 7d8799;14 9 16 3 e0b13a;12 11 20 14 e0b13a;10 20 24 5 c4952a", "", Ink, 7, 34),
         // A messenger with wings on the helmet.
         ["hermes"] = new("5fbf8f", "12 11 20 14 5fbf8f", $"13 8 18 4 {Gold};17 6 10 2 {Gold};12 11 20 1 d99c22;5 3 6 2 {Paper};6 5 6 2 {Paper};8 7 5 2 {Paper};33 3 6 2 {Paper};32 5 6 2 {Paper};31 7 5 2 {Paper}"),
+        // A snail: its house is always with it.
+        ["ollama"] = new("a9b7a0", "12 11 20 14 a9b7a0;15 4 2 7 a9b7a0;27 4 2 7 a9b7a0;14 2 4 3 8b9b82;26 2 4 3 8b9b82", "34 10 9 13 c58b62;36 8 5 2 c58b62;36 13 5 7 9a6846;38 15 2 3 e6b48c", Ink, 9, 31),
+        // A house with a chimney.
+        ["lmstudio"] = new("7c86d9", "12 11 20 14 7c86d9;10 9 24 3 4d55a8;14 6 16 3 4d55a8;18 3 8 3 4d55a8;27 2 3 5 8d94a3", $"19 21 6 4 {Gold}", Paper),
+        // A lantern.
+        ["jan"] = new("e2a74c", "12 11 20 14 e2a74c;14 8 16 3 5b4a3a;17 6 10 2 5b4a3a;13 23 18 2 5b4a3a", "17 1 10 2 8d94a3;16 2 2 5 8d94a3;26 2 2 5 8d94a3"),
     };
 
     public static bool Has(string tool) => AreOn && All.ContainsKey(tool);
