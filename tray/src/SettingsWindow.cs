@@ -246,7 +246,7 @@ public sealed class SettingsWindow : Form
                 if (Docs.Checked) { Docs.Checked = false; _settings.Docs = null; }
                 // It was said for this hub only.
                 Talk.SelectedIndex = 0;
-                Saving.Try(() => { (_settings.HubUrl, _settings.HubToken) = ("", ""); _settings.Save(); });
+                Saving.Try(() => { (_settings.HubUrl, _settings.HubToken, _settings.HubPlain) = ("", "", ""); _settings.Save(); });
                 // Nor is there one to look in first. With the next hub it is on again, unless the person switched it off.
                 if (hub.Setup is { } setup) { if (_settings.First == true) _settings.First = null; setup.Advise(); }
                 Show();

@@ -349,6 +349,13 @@ Test("Claude: an agent shows its trade, what it does, how long it may need and h
     // The hub gets what it does as a line of its own, and it is read out.
     using (var doc = JsonDocument.Parse(Hub.Body([card], "t")))
         Same("Just getting started|≈ 3 min left", string.Join("|", doc.RootElement.Items("tools").Single().Items("lines").Where(l => l.Text("text") == "Just getting started").Select(l => $"{l.Text("text")}|{l.Text("time")}").Take(1)));
+    // With all that its bar and its trade need, and none of it in the comparison by which a report is new.
+    using (var doc = JsonDocument.Parse(Hub.Body([card], "t")))
+    {
+        var line = doc.RootElement.Items("tools").Single().Items("lines").First(l => l.Get("crew") is { ValueKind: JsonValueKind.Object });
+        Same("Just getting started|suche|Researcher|25", $"{line.Text("text")}|{line.Get("crew")!.Value.Text("trade")}|{line.Get("crew")!.Value.Text("name").Replace(" 2", "")}|{line.GetProperty("share").GetInt32()}");
+    }
+    Same(false, Hub.Body([card], "t", hasTimes: false).Contains("\"share\":25"));
     Same(true, Painter.InWords([card]).Contains("Just getting started, ≈ 3 min left"));
     // Its row is higher than a line.
     Card Bare(Sub s) => new("Claude", State.Working, "", "", "", NOW) { Subs = [s] };
@@ -2147,6 +2154,41 @@ Test("the hub got another address: it is followed, but only once it has proved i
     for (var s = 100; s < 100 + 660; s++) hub.Send(NOW.AddSeconds(s), default).Wait();
     Same((2, "http://192.168.1.96:8420"), (looks, settings.HubUrl));
 });
+Test("https: the computer moves over once the hub has proved the name, and back where it was switched off", () =>
+{
+    const string token = "ej_0123456789ab_se_cret", plain = "http://192.168.1.90:8420", safe = "https://jar.duckdns.org:8420";
+    string Of(string nonce, string of) => Finder.Proof("se_cret", nonce, of);
+    var settings = new Settings { HubUrl = plain, HubToken = token };
+    var lan = new Lan { ["192.168.1.90:8420"] = Lan.Health, ["jar.duckdns.org:8420"] = Lan.Health };
+    var isPlain = true; var claims = safe;
+    lan.Prove = (_, nonce) => JsonSerializer.Serialize(new { proof = Of(nonce, "192.168.1.90:8420"), https = Of(nonce, claims), plain = isPlain ? Of(nonce, "192.168.1.90:8420 plain") : "" });
+    lan.Dress = (at, answer) => { if (at == "192.168.1.90:8420") answer.Headers.TryAddWithoutValidation("Emberjar-Https", safe); };
+    var hub = new Hub(settings, "test 1", lan, new Finder(lan, (ip, port, _) => Task.FromResult(lan.ContainsKey($"{ip}:{port}")), () => [new(IPAddress.Parse("192.168.1.20"), true)]));
+    hub.Tell(Shown());
+
+    // Somebody on the way who names an address of their own: the hub never said that one.
+    claims = "https://evil.example"; Same(true, hub.Send(NOW, default).Result); Same(plain, settings.HubUrl);
+    claims = safe; hub.Send(NOW.AddSeconds(20), default).Wait(); Same(plain, settings.HubUrl, "not tried all the time");
+    hub.Send(NOW.AddMinutes(11), default).Wait();
+    Same((safe, plain, safe), (settings.HubUrl, settings.HubPlain, Settings.Load().HubUrl));
+    Same((true, "Connected"), (hub.Send(NOW.AddMinutes(12), default).Result, hub.Word)); Same(safe, settings.HubUrl, "and stays there");
+
+    // Out of reach by name. As long as the hub wants https, nothing goes out without it.
+    void Vain(int minute) { foreach (var s in new[] { 0, 5, 15 }) hub.Send(NOW.AddMinutes(minute).AddSeconds(s), default).Wait(); }
+    lan.Remove("jar.duckdns.org:8420"); isPlain = false; Vain(20); Same(safe, settings.HubUrl);
+    isPlain = true; Vain(40); Same((plain, ""), (settings.HubUrl, settings.HubPlain));
+    // Switched off, and the hub has another address by now.
+    (settings.HubUrl, settings.HubPlain) = (safe, "http://192.168.1.70:8420"); Vain(60); Same(plain, settings.HubUrl);
+    (settings.HubUrl, settings.HubPlain) = (safe, "http://192.168.1.70:8420"); lan.Prove = (_, _) => null; Vain(80); Same(safe, settings.HubUrl, "another hub is not followed");
+    settings.HubPlain = ""; Vain(100); Same(safe, settings.HubUrl);
+
+    // Only by https: the refusal names the address, and what can't be reached is said.
+    (settings.HubUrl, settings.HubPlain) = (plain, ""); lan.Code = HttpStatusCode.UpgradeRequired;
+    Same(false, hub.Send(NOW.AddMinutes(120), default).Result); Same(true, hub.Word.Contains("only https")); Same(plain, settings.HubUrl);
+    lan["jar.duckdns.org:8420"] = Lan.Health; lan.Prove = (_, nonce) => JsonSerializer.Serialize(new { https = Of(nonce, safe) });
+    hub.Send(NOW.AddMinutes(140), default).Wait(); Same((safe, plain), (settings.HubUrl, settings.HubPlain));
+    lan.Code = HttpStatusCode.NoContent; Same((true, "Connected"), (hub.Send(NOW.AddMinutes(141), default).Result, hub.Word));
+});
 Test("the settings window on a small screen: it scrolls down to its last button", () => Picture.OnScreen(() =>
 {
     using var window = new SettingsWindow(new(), Tools.All(), () => { }, new Hub(new(), "tray 1")) { Opacity = 0, ShowInTaskbar = false };
@@ -2854,6 +2896,9 @@ sealed class Lan : HttpMessageHandler
     public string this[string at] { set => _at[at] = value; }
     public bool ContainsKey(string at) => _at.ContainsKey(at);
     public void Clear() => _at.Clear();
+    public void Remove(string at) => _at.TryRemove(at, out _);
+    public HttpStatusCode Code { get; set; } = HttpStatusCode.NoContent;
+    public Action<string, HttpResponseMessage> Dress { get; set; } = (_, _) => { };
     public IEnumerable<string> Keys(string at) => _asked.Where(a => a.At == at).Select(a => a.Key);
     public Func<string, string, string?> Prove { get; set; } = (_, _) => null;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage ask, CancellationToken stop)
@@ -2862,7 +2907,7 @@ sealed class Lan : HttpMessageHandler
         _asked.Enqueue((at, ask.Headers.Authorization?.ToString() ?? ""));
         if (!_at.TryGetValue(at, out var health)) throw new HttpRequestException("no route");
         if (ask.RequestUri.AbsolutePath == "/healthz") return new(HttpStatusCode.OK) { Content = new StringContent(health) };
-        if (ask.RequestUri.AbsolutePath != "/api/prove") return new(HttpStatusCode.NoContent);
+        if (ask.RequestUri.AbsolutePath != "/api/prove") { var answer = new HttpResponseMessage(at.StartsWith("192.") ? Code : HttpStatusCode.NoContent); Dress(at, answer); return answer; }
         using var doc = JsonDocument.Parse(await ask.Content!.ReadAsStringAsync(stop));
         return Prove(doc.RootElement.Text("id"), doc.RootElement.Text("nonce")) is { } proof ? new(HttpStatusCode.OK) { Content = new StringContent(proof) } : new(HttpStatusCode.NotFound);
     }

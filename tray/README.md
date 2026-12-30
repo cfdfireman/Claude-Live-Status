@@ -137,6 +137,9 @@ the AI tools of all your computers on one page, and shared docs for them. To add
 "Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
 From then on "Open Emberjar hub" in the icon's menu brings you to it.
 
+Once the hub has a certificate for https (Emberjar 0.3.0 or later), the app moves over to the encrypted address by itself, with the AI tools it connected. The hub has to
+prove first that the address is its own. If https is switched off again, the app goes back, but only when the hub proves that it wants that.
+
 Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).
 "Disconnect" ends it. The app looks once a second and sends a report only when something changed, or else every 15 seconds, so that the hub knows this computer is there; with
 Emberjar 0.1.9 or later a clock that merely runs on is no change. The settings show how many went out in the last minute and why, and "Show the last report" shows the last one word for word.

@@ -6,6 +6,11 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.18.0:
+
+- **https by itself:** when your Emberjar server gets a certificate, the tray app moves over to the encrypted address, and takes the AI tools it connected along. The server has to prove first that the address is its own. If https is switched off again, it finds its way back.
+- **Agents on the server's page** now show what each one does, how far it is and about how long it still needs, as in the tray app.
+
 New in 0.17.0:
 
 - **It warns you when a tool is stuck:** Claude or Codex goes around in circles, a command hangs, or the tool's memory is nearly full. The warning stands in the list, on the island and, if you like, comes as a message.
