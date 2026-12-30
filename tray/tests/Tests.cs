@@ -1361,6 +1361,63 @@ Test("the open island and the popup: dragged by an edge, let go, double-clicked"
     Same((before.Size, 0, 0), (popup.Size, own.ListWide, own.ListHigh));
     Picture.Mouse(popup, "DoubleClick", new(100, 100), 2);
 }));
+Test("the island: always on top, only for work, or until another window is clicked", () => Picture.OnScreen(() =>
+{
+    // Two windows of its own, one of them "in use"; whether another window lies before the island is asked of Windows.
+    Form Plain(int x) { var f = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Bounds = new(x, 200, 60, 60) }; f.Show(); return f; }
+    using var work = Plain(200); using var dialog = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Bounds = new(210, 210, 30, 30) }; dialog.Show(work);
+    var settings = new Settings { Island = true, IslandX = 230, IslandY = 200, IslandYields = false };
+    using var island = new Island(settings, null) { Pointer = () => new(-5000, -5000), InUse = () => dialog.Handle };
+    Card[] In(State state) => [new("Claude", state, "", "", "", NOW)];
+    (bool, bool) Now() => (Layer.IsAbove(island.Handle), Picture.IsBefore(island.Handle, work.Handle));
+    island.Tell(In(State.Idle)); Same((true, true), Now(), "always, as before");
+    settings.IslandAbove = "busy"; island.Tell(In(State.Idle)); Same((false, false), Now(), "behind the window in use, and its dialog"); Same(true, Picture.IsBefore(dialog.Handle, island.Handle));
+    island.Tell(In(State.Working)); Same((true, true), Now()); island.Tell(In(State.Waiting)); Same((true, true), Now());
+    island.Tell(In(State.Idle)); Same((false, false), Now());
+    island.Click(5); island.Tell(In(State.Idle)); Same((true, true), Now(), "its open list is read"); island.Click(5); island.Tell(In(State.Idle)); Same((false, false), Now());
+    settings.IslandAbove = "click"; island.Tell(In(State.Working)); Same((false, false), Now());
+    island.ComeForward(); Same((false, true), Now(), "in front, not above"); island.Tell(In(State.Working)); Same((false, true), Now(), "it stays there until another is clicked");
+    Layer.Front(work.Handle); island.Tell(In(State.Working)); Same((false, false), Now(), "covered");
+    Picture.Mouse(island, "Down", new(20, 10)); Same((false, true), Now()); Picture.Mouse(island, "Up", new(20, 10)); Same((false, true, true), (Now().Item1, Now().Item2, island.IsOpen));
+    // What comes back is seen once.
+    Layer.Front(work.Handle); settings.Island = false; island.Tell(In(State.Working)); settings.Island = true; island.Tell(In(State.Working)); Same((false, true), Now());
+    if (Taskbar.Find() is { } bar && !Taskbar.IsFull(bar.Screen)) { settings.IslandDocked = true; island.Tell(In(State.Idle)); Same(true, Layer.IsAbove(island.Handle), "on the taskbar it has to be"); settings.IslandDocked = false; }
+    settings.IslandAbove = "always"; island.Tell(In(State.Idle)); Same((true, true), Now());
+    // The desktop, or a window that is above all, is nothing to go behind.
+    foreach (var odd in new[] { IntPtr.Zero, Picture.Desktop(), island.Handle }) { Layer.Above(island.Handle); Layer.Behind(island.Handle, odd); Same((false, true), Now()); }
+    Same(("always", "busy", "always"), (new Settings { IslandAbove = "x" }.IslandAbove, new Settings { IslandAbove = "busy" }.IslandAbove, new Settings().IslandAbove));
+}));
+Test("the island stays away while a game fills its screen", () => Picture.OnScreen(() =>
+{
+    // A small window and a "screen" of just its size: the real one is left alone.
+    using var game = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Bounds = new(200, 200, 300, 200) }; game.Show();
+    using var chat = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Bounds = new(600, 200, 200, 200) }; chat.Show();
+    var (screen, none) = (game.Bounds, IntPtr.Zero);
+    Same((game.Handle, none, none), (Layer.Filling(screen, game.Handle, none), Layer.Filling(screen, chat.Handle, none), Layer.Filling(screen, none, none)));
+    Same(game.Handle, Layer.Filling(screen, chat.Handle, game.Handle), "at work on another screen, the game is still there");
+    chat.Left = 400; Same(none, Layer.Filling(screen, chat.Handle, game.Handle), "another window over it: the person has left the game");
+    chat.Left = 600; game.Hide(); Same(none, Layer.Filling(screen, chat.Handle, game.Handle)); Same(none, Layer.Filling(screen, Picture.Desktop(), none));
+    // A window made large where the taskbar hides itself is no game.
+    using (var large = new Form { ShowInTaskbar = false, Opacity = 0, WindowState = FormWindowState.Maximized }) { large.Show(); Same(none, Layer.Filling(large.Bounds, large.Handle, none)); }
+
+    var (filling, seen) = (none, new List<Rectangle>()); var settings = new Settings { Island = true, IslandHides = true, IslandOpens = true };
+    using var island = new Island(settings, null) { Pointer = () => new(-5000, -5000), InUse = () => chat.Handle, Filling = (at, _, _) => { seen.Add(at); return filling; } };
+    Card[] In(State state) => [new("Claude", state, "", "", "", NOW)];
+    island.Tell(In(State.Working)); Same(true, island.Visible); Same(Screen.PrimaryScreen!.Bounds, seen[0]);
+    filling = (IntPtr)1; Picture.Wait(1500, () => !island.Visible); Same(false, island.Visible, "the game begins");
+    island.Tell(In(State.Idle)); island.Tell(In(State.Working)); Same(false, island.Visible, "work that begins meanwhile does not show it");
+    filling = none; Picture.Wait(1500, () => island.Visible); Same(true, island.Visible, "the game is over");
+    filling = (IntPtr)1; Picture.Wait(1500, () => !island.Visible); settings.IslandYields = false; island.Tell(In(State.Working)); Same(true, island.Visible, "switched off: as it was");
+    settings.IslandYields = true; settings.Island = false; island.Tell(In(State.Working)); Same(false, island.Visible); settings.Island = true; island.Tell(In(State.Working)); Same(false, island.Visible, "not for a moment, either");
+    // A window as large as the real screen, which cannot be seen and lets every click through.
+    using (var real = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, Opacity = 0, StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen!.Bounds })
+    {
+        using var own = new Island(settings, null) { Pointer = () => new(-5000, -5000), InUse = () => real.IsDisposed || !real.Visible ? chat.Handle : real.Handle };
+        own.Tell(In(State.Working)); Same(true, own.Visible);
+        real.Show(); real.Bounds = Screen.PrimaryScreen!.Bounds; Picture.Wait(1500, () => !own.Visible); Same(false, own.Visible, "a real full screen");
+        real.Hide(); Picture.Wait(1500, () => own.Visible); Same(true, own.Visible, "and after it");
+    }
+}));
 Test("the menu pins the island and gives the list its size back", () => Picture.OnScreen(() =>
 {
     new Settings { ListWide = 600 }.Save();
@@ -1763,8 +1820,12 @@ Test("the settings window: the island compact or expanded, only where there is o
     var how = Picture.All(window).OfType<ComboBox>().Single(c => c.AccessibleName == "When a tool starts working");
     var shows = Picture.All(window).OfType<CheckBox>().Single(c => c.Text == "Show it on the desktop");
     Same(("Compact,Expanded", 1, false), (string.Join(",", how.Items.Cast<string>()), how.SelectedIndex, how.Enabled));
+    var above = Picture.All(window).OfType<ComboBox>().Single(c => c.AccessibleName == "On top of other windows"); CheckBox Tick(string text) => Picture.All(window).OfType<CheckBox>().Single(c => c.Text == text);
+    Same(("Always,While a tool works or needs me,Only when I click it", 0, false), (string.Join(",", above.Items.Cast<string>()), above.SelectedIndex, above.Enabled));
     shows.Checked = true;
-    Same(true, how.Enabled);
+    Same((true, true), (how.Enabled, above.Enabled));
+    above.SelectedIndex = 2; Same("click", Settings.Load().IslandAbove); Tick("Hide it during games and full screens").Checked = false; Same(false, Settings.Load().IslandYields);
+    Tick("Pin it to the taskbar").Checked = true; Same((false, false), (above.Enabled, Tick("Hide it during games and full screens").Enabled), "the taskbar decides"); Tick("Pin it to the taskbar").Checked = false; Same(true, above.Enabled);
     changed = 0;
     how.SelectedIndex = 0;
     Same((false, 1, false), (settings.IslandOpens, changed, Settings.Load().IslandOpens));

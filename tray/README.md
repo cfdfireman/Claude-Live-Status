@@ -48,9 +48,13 @@ icon and the island move is set there too, from 1 to 5 (2 at first): less often 
 
 Right-click it for:
 
-- **Floating island:** a small pill above all other windows with the tool at work and its step. Click it for the full list, drag
+- **Floating island:** a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full list, drag
   it anywhere, or onto the taskbar to pin it there (also in the menu and in the settings). It never takes the keyboard from the
-  window you work in.
+  window you work in, unless you set it to be on top only when you click it.
+- **On top of other windows:** in the settings, "Always", "While a tool works or needs me" (at rest it goes behind the window you use) or
+  "Only when I click it" (the next window you click can cover it; a click on the tray icon brings it back). Pinned to the taskbar it is always on top.
+- **Games and full screens:** the island hides while a game, film or other program fills its screen, and comes back after. The app keeps
+  running meanwhile. This can be switched off in the settings. A game in a window that does not fill the screen is not noticed: use "Only when I click it" there.
 - **Compact or expanded:** in the settings, "When a tool starts working" lets the island open to the full list by itself. It closes again
   8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins.
 - **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,

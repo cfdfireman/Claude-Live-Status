@@ -264,6 +264,7 @@ sealed class Tray : ApplicationContext
         // The click on the icon has just closed it.
         if (_popup.Visible || DateTime.UtcNow - _popup.ClosedAt < TimeSpan.FromMilliseconds(300)) { _popup.Hide(); return; }
         _popup.ShowAt(Cursor.Position);
+        _island.ComeForward();
     }
 
     // Asked for on the hub's page: the person at this computer sees what was changed here.

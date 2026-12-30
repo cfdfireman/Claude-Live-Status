@@ -6,6 +6,11 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.16.0:
+
+- **No more island over your games:** the floating island hides while a game, film or other program fills its screen, and comes back after. The app keeps running. You can switch this off in the settings.
+- **You choose when it is on top:** always, while a tool works or needs you, or only when you click it. See "On top of other windows" in the settings, under "Floating island".
+
 New in 0.15.0:
 
 - **Credentials your AI tools can use without seeing them:** right-click the icon and choose "Credentials...". Tokens and keys are locked on this PC before they go to your hub, which can't open them. An AI tool asks with `emberjar run --with <name> -- <command>`; you see the exact command and allow it once, for an hour, or not. The app runs it and hides the credential in the output.

@@ -10,6 +10,15 @@ static partial class Picture
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr window, int what, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int what);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point at);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, int which);
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    public static IntPtr Desktop() => GetShellWindow();
+    /// <summary>Whether one window lies before another, as Windows has them.</summary>
+    public static bool IsBefore(IntPtr one, IntPtr other)
+    {
+        for (var i = 0; i < 2000 && (other = GetWindow(other, 3)) != IntPtr.Zero; i++) if (other == one) return true;
+        return false;
+    }
 
     static Control? _screen;
     /// <summary>

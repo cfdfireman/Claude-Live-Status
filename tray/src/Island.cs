@@ -5,8 +5,9 @@ using System.Runtime.InteropServices;
 namespace LiveStatus;
 
 /// <summary>
-/// A small pill that floats above all windows: who is at work, and at what. A click opens it to the full list, dragging
-/// moves it, and dropped on the taskbar it stays there. Opened, its edges can be dragged too. It never takes the keyboard from the window a person works in.
+/// A small pill that floats above other windows: who is at work, and at what. A click opens it to the full list, dragging
+/// moves it, and dropped on the taskbar it stays there. Opened, its edges can be dragged too. It does not take the keyboard from the window a
+/// person works in, except where it was asked to be on top only once it is clicked: then a click makes it the window in use, as with any other.
 /// </summary>
 public sealed class Island : Form
 {
@@ -31,6 +32,12 @@ public sealed class Island : Form
     bool _isPressed, _isFull;
     /// <summary>Where the mouse is, on the screen.</summary>
     public Func<Point> Pointer = () => Cursor.Position;
+    /// <summary>The window in use, and which one fills a screen: that one, or the one that did so last.</summary>
+    public Func<IntPtr> InUse = Layer.InUse;
+    public Func<Rectangle, IntPtr, IntPtr, IntPtr> Filling = Layer.Filling;
+    IntPtr _filling;
+    // As Windows has it now.
+    bool _isAbove = true;
     Edges _held;
     Rectangle _before;
     // Where it stands while an edge is dragged.
@@ -65,8 +72,10 @@ public sealed class Island : Form
     {
         _cards = Painter.Shown(_all = cards);
         AccessibleDescription = Painter.InWords(_cards);
-        _watch.Enabled = _settings.Island && _settings.IslandDocked;
+        _watch.Enabled = IsWatched;
         if (!_watch.Enabled) _isFull = false;
+        // Before it would show itself over a game.
+        else if (!_isFull && !Visible && !_settings.IslandDocked) _isFull = IsFilled();
         React(_cards.Any(c => c.State >= State.Working));
         Show(_cards);
     }
@@ -86,15 +95,41 @@ public sealed class Island : Form
     void Show(Card[] cards)
     {
         var isWanted = _settings.Island && !_isFull && (!_settings.IslandHides || _isOpen || cards.Any(c => c.State >= State.Working));
-        if (isWanted && !Visible) { Draw(); Show(); Draw(); }
+        if (isWanted && !Visible) { Draw(); Show(); Draw(); Stack(true); }
         else if (!isWanted && Visible) { _isOpen = false; Hide(); }
-        else if (Visible) Draw();
+        else if (Visible) { Draw(); Stack(); }
     }
+
+    bool IsWatched => _settings.Island && (_settings.IslandDocked || _settings.IslandYields);
+    bool IsFilled() => (_filling = Filling(Home.Bounds, InUse(), _filling)) != IntPtr.Zero;
+    Screen Home => Screen.FromPoint(_settings.IslandX is { } x && _settings.IslandY is { } y ? new(x, y) : Screen.PrimaryScreen!.Bounds.Location);
+
+    /// <summary>On the taskbar it has to be above, as the taskbar is. An open list is being read.</summary>
+    bool WantsAbove => _settings.IslandDocked || _settings.IslandAbove switch { "click" => false, "busy" => _isOpen || _cards.Any(c => c.State >= State.Working), _ => true };
+    void Stack(bool isNew = false)
+    {
+        if (!Visible || _isPressed) return;
+        var isAbove = WantsAbove;
+        if (isAbove) { if (!_isAbove || isNew) Layer.Above(Handle); }
+        // What just came is seen once. What has nothing more to say goes out of the way.
+        else if (isNew) Layer.Front(Handle);
+        else if (_isAbove) Layer.Behind(Handle, InUse());
+        _isAbove = isAbove;
+    }
+    /// <summary>Where it may lie behind other windows, this gets it out again.</summary>
+    public void ComeForward() { if (Visible && !WantsAbove) Layer.Front(Handle); }
 
     // On the taskbar: before it, along with it, and out of the way of a full screen.
     void Follow()
     {
-        if (_isPressed || _cards.Length == 0 || Taskbar.Find() is not { } bar) return;
+        if (_isPressed || _cards.Length == 0) return;
+        if (!_settings.IslandDocked)
+        {
+            var isFilled = _settings.IslandYields && IsFilled();
+            if (isFilled != _isFull) { _isFull = isFilled; Show(_cards); }
+            return;
+        }
+        if (Taskbar.Find() is not { } bar) return;
         var isFull = Taskbar.IsFull(bar.Screen);
         if (isFull != _isFull) { _isFull = isFull; Show(_cards); }
         if (!Visible) return;
@@ -280,6 +315,8 @@ public sealed class Island : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        ComeForward();
+        if (_settings is { IslandAbove: "click", IslandDocked: false }) Activate();
         if (e.Button != MouseButtons.Left) return;
         (_isPressed, _isMoved, _pressed, _from, _before) = (true, false, Pointer(), Location, Bounds);
         _held = EdgesAt(e.Location);
@@ -315,6 +352,7 @@ public sealed class Island : Form
         else if (_held == Edges.None) Click(e.Y);
         _held = Edges.None;
         Draw();
+        Stack();
     }
 
     /// <summary>Where it was let go: on the taskbar it stays on it, pulled off it floats again.</summary>
@@ -325,7 +363,7 @@ public sealed class Island : Form
         var isOn = bar is not null && (_held != Edges.None ? _settings.IslandDocked : Taskbar.Holds(bar, at, _settings.IslandDocked, Painter.Px(40, DeviceDpi)));
         if (isOn) (_settings.IslandDocked, _settings.IslandDockX) = (true, at.X + at.Width / 2);
         else (_settings.IslandDocked, _settings.IslandX, _settings.IslandY) = (false, at.X + at.Width / 2, at.Y);
-        _watch.Enabled = _settings.Island && isOn;
+        _watch.Enabled = IsWatched;
         Saving.Try(_settings.Save);
     }
 
@@ -339,7 +377,8 @@ public sealed class Island : Form
         Draw();
     }
 
-    // Layered, above all, not in Alt+Tab, never active.
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); _isAbove = true; }
+    // Layered, above all at first, not in Alt+Tab, not active by itself.
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x8 | 0x80 | 0x8000000; return p; } }
     protected override bool ShowWithoutActivation => true;
     protected override void WndProc(ref Message m)

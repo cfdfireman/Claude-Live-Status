@@ -51,9 +51,18 @@ public sealed class SettingsWindow : Form
         opens.Items.AddRange(["Compact", "Expanded"]);
         opens.SelectedIndex = settings.IslandOpens ? 1 : 0;
         opens.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.IslandOpens = opens.SelectedIndex == 1; settings.Save(); }); _changed(); };
-        opens.Enabled = docks.Enabled = hides.Enabled = settings.Island;
-        Grid(all, [Box("Show it on the desktop", settings.Island, on => opens.Enabled = docks.Enabled = hides.Enabled = settings.Island = on, "A small pill above all other windows, with the tool at work and its step."), hides, docks]);
-        Grid(all, [new Label { Text = "When a tool starts working", AutoSize = true, Margin = new(0, 6, 12, 3) }, opens]);
+        string[] when = ["always", "busy", "click"];
+        var above = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Margin = new(0, 2, 0, 0), AccessibleName = "On top of other windows" };
+        Tips.SetToolTip(above, "Only when I click it: any window you click next can cover it. A click on the tray icon brings it back. Pinned to the taskbar it is always on top.");
+        above.Items.AddRange(["Always", "While a tool works or needs me", "Only when I click it"]);
+        above.SelectedIndex = Array.IndexOf(when, settings.IslandAbove);
+        above.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.IslandAbove = when[above.SelectedIndex]; settings.Save(); }); _changed(); };
+        var yields = Box("Hide it during games and full screens", settings.IslandYields, on => settings.IslandYields = on, "It stays away while a game, film or other program fills its screen, and comes back after. The app keeps running.");
+        void Allow() => (opens.Enabled, docks.Enabled, hides.Enabled, yields.Enabled, above.Enabled) = (settings.Island, settings.Island, settings.Island, settings.Island && !settings.IslandDocked, settings.Island && !settings.IslandDocked);
+        docks.CheckedChanged += (_, _) => Allow();
+        Allow();
+        Grid(all, [Box("Show it on the desktop", settings.Island, on => { settings.Island = on; Allow(); }, "A small pill with the tool at work and its step."), hides, docks, yields]);
+        Grid(all, [new Label { Text = "When a tool starts working", AutoSize = true, Margin = new(0, 6, 12, 3) }, opens, new Label { Text = "On top of other windows", AutoSize = true, Margin = new(0, 6, 12, 3) }, above]);
 
         Head(all, "Cursor", "Adds two hooks to Cursor's own hooks.json, for the model and the exact start and end.\nSwitch it off before you remove this app.");
         var cursor = Box("Exact status by hooks", CursorHooks.AreOn(CursorSource.DefaultHome()), on => CursorHooks.Set(CursorSource.DefaultHome(), on, Environment.ProcessPath!), "Cursor then tells this app when a prompt is sent and when a turn ends.");
