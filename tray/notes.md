@@ -6,6 +6,10 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.14.1:
+
+- **The lines in "your data" move whenever data flows:** until now the dots on the floating island stood still while no AI tool was at work on this PC, even though the line was lit, for example when another computer used the hub.
+
 New in 0.14.0:
 
 - **Where your AI tools looked things up:** a session in Claude Code, Codex or Gemini CLI now has a row "Looked up on the internet". Click it to see what was looked up, where and why. That stays on this PC, unless you ask for it on the Activity page of your hub.

@@ -1637,6 +1637,9 @@ Test("data flow: which ways are in use, and the newest in words", () =>
     Same("this PC → Internet: Claude, AI model|now", Words(talk, L(Flow.Net, true, "react docs", 20)), "but only for some seconds");
     var f = new Flow([L(Flow.Net, true, "x", 4), L(Flow.Pc, true, "x", 6)], true);
     Same((true, false, false), (f.IsOn(Flow.Net, true, NOW), f.IsOn(Flow.Net, false, NOW), f.IsOn(Flow.Pc, true, NOW)));
+    // The dots run with no tool at work, for as long as a line is in color and somebody can see it.
+    Card[] Data(State tool) => [Flow.Row(true, f.Lanes, [], NOW)!, new("Claude", tool, "", "", "", null)];
+    Same((true, false, false, true), (Tray.Turns(Data(State.Idle), true, NOW), Tray.Turns(Data(State.Idle), true, NOW.AddSeconds(2)), Tray.Turns(Data(State.Idle), false, NOW), Tray.Turns(Data(State.Working), false, NOW)));
 
     // What the hub says is taken only as far as it is known.
     using var said = JsonDocument.Parse("""{"lanes":[{"link":"net","way":"down","what":"a\nb","ago":2000},{"link":"pc","way":"up","what":"x","ago":-5},{"link":"web","way":"up","what":"x","ago":1},{"link":"net","way":"left","what":"x","ago":1},{"link":"net","way":"up","what":"x","ago":"1"},7]}""");
