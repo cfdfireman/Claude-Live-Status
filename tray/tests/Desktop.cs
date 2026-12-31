@@ -29,6 +29,8 @@ static partial class Picture
     {
         if (_screen is null)
         {
+            // As the app runs: each screen with its own scaling.
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             using var isReady = new ManualResetEventSlim();
             var thread = new Thread(() =>
             {
@@ -53,10 +55,21 @@ static partial class Picture
     public static void Mouse(Control on, string what, Point at, int clicks = 1) =>
         on.GetType().GetMethod("OnMouse" + what, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(on, [new MouseEventArgs(MouseButtons.Left, clicks, at.X, at.Y, 0)]);
     public static void Click(LinkLabel link) => typeof(LinkLabel).GetMethod("OnLinkClicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(link, [new LinkLabelLinkClickedEventArgs(link.Links[0])]);
+    [StructLayout(LayoutKind.Sequential)] struct Area { public int Left, Top, Right, Bottom; }
+    /// <summary>What Windows tells a window that comes onto a screen with another scaling.</summary>
+    public static void ScaleTo(Form window, int dpi)
+    {
+        var (wide, high) = (window.Width * dpi / window.DeviceDpi, window.Height * dpi / window.DeviceDpi);
+        var area = Marshal.AllocHGlobal(Marshal.SizeOf<Area>());
+        try { Marshal.StructureToPtr(new Area { Left = window.Left, Top = window.Top, Right = window.Left + wide, Bottom = window.Top + high }, area, false); SendMessageW(window.Handle, 0x2E0, dpi | dpi << 16, area); }
+        finally { Marshal.FreeHGlobal(area); }
+        Application.DoEvents();
+    }
     public static (TextBox Url, TextBox Code, Button Act) HubRow(Control window)
     {
+        (window as SettingsWindow)?.Go(SettingsWindow.Server);
         TextBox Named(string name) => All(window).OfType<TextBox>().First(b => b.AccessibleName == name);
-        var url = Named("Hub address");
+        var url = Named("Server address");
         return (url, Named("Pairing code"), url.Parent!.Controls.OfType<Button>().Single());
     }
 
@@ -73,9 +86,10 @@ static partial class Picture
                 var hub = new Hub(settings, $"tray {Updater.Current}");
                 using var stop = new CancellationTokenSource();
                 using var window = new SettingsWindow(settings, Tools.All(), () => { }, hub) { ShowInTaskbar = false };
+                void Pages(string name) { foreach (var page in SettingsWindow.Pages) { window.Go(page); Shot($"{name}-{page.Replace(" ", "")}"); Console.WriteLine($"{name} {page}: {window.Size}"); } }
                 void Shot(string name) { Wait(150); using var image = new Bitmap(window.Width, window.Height); window.DrawToBitmap(image, new(Point.Empty, window.Size)); image.Save(Path.Combine(into, $"{name}{(isDark ? "-dark" : "")}.png"), ImageFormat.Png); }
                 window.Show();
-                Shot("settings-new");
+                Pages("new");
                 // As it is on the screen: hints in empty boxes are not drawn into a picture.
                 window.TopMost = true; window.Activate(); Wait(300);
                 using (var image = new Bitmap(window.Width, window.Height))
@@ -92,12 +106,14 @@ static partial class Picture
                     using (var pill = island.Picture(96)) pill.Save(Path.Combine(into, $"island{(isDark ? "-dark" : "")}.png"), ImageFormat.Png);
                     island.Opened(); using (var open = island.Picture(96)) open.Save(Path.Combine(into, $"island-open{(isDark ? "-dark" : "")}.png"), ImageFormat.Png);
                 }
-                if (isDark) return;
                 hub.Tell([.. new Watcher(Tools.All(), settings).Look(DateTimeOffset.UtcNow)]);
                 var run = Task.Run(() => hub.Run(stop.Token));
                 var (url, code, act) = HubRow(window);
                 (url.Text, code.Text) = (at, "AAAA-AAAA-AAAA"); act.PerformClick(); Wait(5000, () => act.Enabled); Shot("settings-refused");
-                code.Text = pairing; act.PerformClick(); Wait(5000, () => act.Enabled && act.Text == "Disconnect"); Wait(3000, () => hub.Word == "Connected"); Wait(1200); Shot("settings-connected");
+                code.Text = pairing.Split(',')[isDark ? 1 : 0]; act.PerformClick(); Wait(5000, () => act.Enabled && act.Text == "Disconnect"); Wait(3000, () => hub.Word == "Connected"); Wait(1200); Pages("connected");
+                window.Go(SettingsWindow.Server); window.Starts.Checked = true; Shot("connected-tasks"); Console.WriteLine($"with tasks: {window.Size}"); window.Starts.Checked = false;
+                window.Go(SettingsWindow.AiTools); if (window.Missing.Visible) { Click(window.Missing); Shot("unfolded"); }
+                ScaleTo(window, 144); Pages("large"); Console.WriteLine($"now at {window.DeviceDpi}"); ScaleTo(window, 96); window.Go(SettingsWindow.Server);
                 Console.WriteLine($"paired {settings.HubUrl}, {hub.Word}, window {window.Size}, screen {Screen.FromControl(window).WorkingArea.Size}, dpi {window.DeviceDpi}");
                 stop.Cancel(); run.Wait();
                 act.PerformClick(); Shot("settings-out");

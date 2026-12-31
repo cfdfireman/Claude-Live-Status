@@ -1459,10 +1459,10 @@ Test("what left the menu is in the settings: the usual size, the sample agents, 
     new Settings { Island = true, ListWide = 600 }.Save();
     using var tray = new Tray(); tray.Open(new Point(-20000, -20000)); var w = tray.Window!;
     CheckBox Tick(string text) => Picture.All(w).OfType<CheckBox>().Single(c => c.Text == text);
-    Same(true, w.Usual.Enabled); w.Usual.PerformClick(); Same((0, false), (Settings.Load().ListWide, w.Usual.Enabled));
+    w.Go(SettingsWindow.Floating); Same(true, w.Usual.Enabled); w.Usual.PerformClick(); Same((0, false), (Settings.Load().ListWide, w.Usual.Enabled));
     Tick("Pin it to the taskbar").Checked = true; Same(true, Settings.Load().IslandDocked); Tick("Pin it to the taskbar").Checked = false; Same(false, Settings.Load().IslandDocked, "it floats again");
     Tick("Notify me when done or needed").Checked = true; Same(true, Settings.Load().Notify);
-    Same("Test with sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Stop the sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Test with sample agents", w.Samples.Text);
+    w.Go(SettingsWindow.General); Same("Test with sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Stop the sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Test with sample agents", w.Samples.Text);
     Same(1, Picture.All(w).OfType<CheckBox>().Count(c => c.Text == "Start with Windows"));
     w.Close();
 }));
@@ -2207,19 +2207,92 @@ Test("https: the computer moves over once the hub has proved the name, and back 
     hub.Send(NOW.AddMinutes(140), default).Wait(); Same((safe, plain), (settings.HubUrl, settings.HubPlain));
     lan.Code = HttpStatusCode.NoContent; Same((true, "Connected"), (hub.Send(NOW.AddMinutes(141), default).Result, hub.Word));
 });
-Test("the settings window on a small screen: it scrolls down to its last button", () => Picture.OnScreen(() =>
+Test("the settings: four pages, each setting once, by mouse and by keyboard, and it opens where it was", () => Picture.OnScreen(() =>
 {
-    using var window = new SettingsWindow(new(), Tools.All(), () => { }, new Hub(new(), "tray 1")) { Opacity = 0, ShowInTaskbar = false };
+    var settings = new Settings();
+    SettingsWindow Open(Settings s, string? page = null) { var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb()), [], page) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return w; }
+    RadioButton[] Tabs(SettingsWindow w) => [.. Picture.All(w).OfType<RadioButton>()];
+    TableLayoutPanel[] Bodies(SettingsWindow w) => [.. Picture.All(w).OfType<TableLayoutPanel>().Where(p => p.AccessibleRole == AccessibleRole.PropertyPage)];
+    string Seen(SettingsWindow w) => string.Join(",", Bodies(w).Where(p => p.Visible).Select(p => p.AccessibleName));
+    using (var w = Open(settings))
+    {
+        Same("AI tools,Island,Emberjar,General", string.Join(",", Tabs(w).Select(t => t.Text)));
+        Same(("AI tools", "AI tools"), (w.Page, Seen(w)), "the first time");
+        foreach (var tab in Tabs(w).Reverse()) { tab.Checked = true; Same((tab.Text, tab.Text, 1, true), (w.Page, Seen(w), Tabs(w).Count(t => t.TabStop), tab.TabStop)); }
+        w.Turn(1); Same("Island", Seen(w)); w.Turn(-1); w.Turn(-1); Same("General", Seen(w), "around the end"); w.Turn(1); Same("AI tools", Seen(w));
+        w.Go("nothing like that"); Same("AI tools", w.Page);
+        w.Go(SettingsWindow.General); Same("General", Settings.Load().Page);
+        // The width stays, and so does the upper edge: only the lower edge moves.
+        var (wide, top) = (w.Width, w.Top); foreach (var p in SettingsWindow.Pages) { w.Go(p); Same((wide, false), (w.Width, Bodies(w).Single(b => b.Visible).Parent!.CanSelect)); }
+        // Each switch and each choice stands in one place only.
+        // Cursor is an AI tool, and an app that others run in.
+        var names = Picture.All(w).Where(c => c is CheckBox && c.Text != "Cursor").Select(c => c.Text).Concat(Picture.All(w).OfType<ComboBox>().Select(c => c.AccessibleName!)).Concat(Picture.All(w).OfType<Button>().Where(c => c is not null).Select(c => c.Text));
+        Same("", string.Join(", ", names.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key)), "twice");
+    }
+    using (var w = Open(settings)) Same("General", Seen(w), "where it was");
+    using (var w = Open(settings, SettingsWindow.Server)) { Same("Emberjar", Seen(w), "where it was asked for"); Same("General", settings.Page, "that is not the person's own choice"); }
+    Same(("", ""), (Settings.Read("{}").Page, Settings.Read("{\"Page\":null}").Page));
+}));
+Test("the settings: each explanation stands right below its own switch, and is read out with it", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings { HubUrl = "http://jar.lan:8420", HubToken = "k", Runs = true };
+    using var w = new SettingsWindow(settings, Tools.All(), () => { }, new Hub(settings, "t", new FakeWeb()), []) { Opacity = 0, ShowInTaskbar = false }; w.Show();
+    var told = Picture.All(w).OfType<CheckBox>().Where(b => b.AccessibleDescription is not null).ToArray();
+    Same(true, told.Length >= 7, told.Length.ToString());
+    foreach (var box in told) { var all = box.Parent!.Controls; var below = all[all.IndexOf(box) + 1]; Same((box.AccessibleDescription, true), (below.Text, below is Label), box.Text); }
+    Same(true, w.Docs.AccessibleDescription!.StartsWith("Each prompt goes to your server")); Same(true, w.First.AccessibleDescription!.StartsWith("Adds a few marked lines"));
+    // No text is cut off or longer than the window is wide.
+    foreach (var page in SettingsWindow.Pages) { w.Go(page); foreach (var l in Picture.All(w).OfType<Label>().Where(l => l.Visible && l.Text != "")) Same(true, w.RectangleToScreen(w.ClientRectangle) is var r && l.RectangleToScreen(l.ClientRectangle) is var at && at.Left >= r.Left && at.Right <= r.Right, l.Text); }
+}));
+Test("the settings: AI tools that are not here are folded away, and can still be switched", () => Picture.OnScreen(() =>
+{
+    Provider P(string id, bool isHere) => new(id, "Tool " + id, () => isHere, _ => null!);
+    var settings = new Settings { OffTools = ["c"] };
+    SettingsWindow Open(params Provider[] all) { var w = new SettingsWindow(settings, all, () => { }, new Hub(settings, "t", new FakeWeb()), [], SettingsWindow.AiTools) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return w; }
+    CheckBox Of(SettingsWindow w, string id) => Picture.All(w).OfType<CheckBox>().Single(b => b.Text == "Tool " + id);
+    using (var w = Open(P("a", true), P("b", false), P("c", false)))
+    {
+        Same((true, false, "Show those not found (2)"), (Of(w, "a").Visible, Of(w, "b").Visible, w.Missing.Text));
+        var high = w.Height; Picture.Click(w.Missing); Same((true, true, false, "Hide those not found"), (Of(w, "b").Visible, w.Height > high, Of(w, "c").Checked, w.Missing.Text));
+        Of(w, "c").Checked = true; Of(w, "b").Checked = false; Same("b", string.Join(",", Settings.Load().OffTools));
+        Picture.Click(w.Missing); Same((false, high), (Of(w, "b").Visible, w.Height));
+    }
+    using (var w = Open(P("a", true))) Same(false, w.Missing.Visible, "all are here");
+    using (var w = Open(P("b", false))) Same((true, true), (w.Missing.Visible, Of(w, "b").Visible), "none is here: there is nothing else to see");
+}));
+Test("the settings: without a server the page tells only how to connect one", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings();
+    SettingsWindow Open() { var w = new SettingsWindow(settings, Tools.All(), () => { }, new Hub(settings, "t", new FakeWeb { Answer = "{\"token\":\"n\"}" }), [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return w; }
+    using var w = Open(); (int Switches, bool Has) Seen() => (Picture.All(w).Count(c => c.Visible && c is CheckBox or ComboBox && c.Visible), Picture.All(w).Any(c => c.Visible && c.Text.StartsWith("Emberjar runs on a server of your own")));
+    Same((0, true), Seen()); var (url, code, act) = Picture.HubRow(w); (url.Text, code.Text) = ("jar.lan:8420", "A"); act.PerformClick(); Picture.Wait(3000, () => act.Text == "Disconnect");
+    Same((6, false), Seen(), "connected"); Same(false, w.Projects.Visible); w.Starts.Checked = true; Same(true, w.Projects.Visible, "what belongs to tasks shows with them"); w.Starts.Checked = false; Same(false, w.Projects.Visible);
+    act.PerformClick(); Same((0, true), Seen(), "out again");
+}));
+Test("the settings on a screen with another scaling: all grows, and nothing is cut off", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings { HubUrl = "http://jar.lan:8420", HubToken = "k" }; var hub = new Hub(settings, "t", new FakeWeb()); hub.Tell([]); hub.Send(DateTimeOffset.UtcNow, default).Wait();
+    using var w = new SettingsWindow(settings, Tools.All(), () => { }, hub, [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }; w.Show(); w.Fit(new(0, 0, 4000, 3000));
+    var head = Picture.All(w).OfType<Label>().Single(l => l.Text == "Your AI tools"); var line = Picture.All(w).OfType<Label>().Single(l => l.Name == "HubReports"); var (from, was) = (w.DeviceDpi, (w.Width, w.Height, Head: head.Height));
+    Picture.ScaleTo(w, from * 3 / 2); Same(from * 3 / 2, w.DeviceDpi);
+    foreach (var (now, before, what) in new[] { (w.Width, was.Width, "wide"), (w.Height, was.Height, "high"), (head.Height, was.Head, "heading") }) Same(true, now > before * 1.35 && now < before * 1.65, $"{what} {before} {now}");
+    Same(true, TextRenderer.MeasureText("One\nTwo", line.Font).Height <= line.Height, "two lines");
+    var host = Picture.All(w).Single(c => c.AccessibleRole == AccessibleRole.PropertyPage && c.Visible).Parent!;
+    foreach (var page in SettingsWindow.Pages) { w.Go(page); foreach (var c in Picture.All(w).Where(c => c.Visible && c.Controls.Count == 0 && host.Contains(c) && c is not Label { Text: "" })) Same(true, host.RectangleToScreen(host.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)), $"{page}: {c.Text}"); }
+}));
+Test("the settings window on a small screen: the page scrolls, between the tabs and Close", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings { HubUrl = "http://jar.lan:8420", HubToken = "k", Runs = true };
+    using var window = new SettingsWindow(settings, Tools.All(), () => { }, new Hub(settings, "tray 1", new FakeWeb()), [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false };
     window.Show();
-    var close = Picture.All(window).OfType<Button>().Single(b => b.Text == "Close");
-    var before = window.Size;
-    var screen = Screen.FromControl(window).WorkingArea;
-    // A screen as small as GitHub's has made it scroll already.
-    if (!window.AutoScroll) { window.Fit(screen); Same((before, false), (window.Size, window.VerticalScroll.Visible), "enough room"); }
-    window.Fit(new(0, 0, 1280, 600));
-    Same((600, 0, true, false), (window.Height, window.Top, window.VerticalScroll.Visible, window.HorizontalScroll.Visible));
-    bool Shows() => window.RectangleToScreen(window.ClientRectangle).Contains(close.RectangleToScreen(close.ClientRectangle));
-    Same(false, Shows()); window.ScrollControlIntoView(close); Same(true, Shows(), "Close can be reached");
+    var close = Picture.All(window).OfType<Button>().Single(b => b.Text == "Close"); var last = Picture.All(window).OfType<Button>().Single(b => b.Name == "RemoveProject");
+    var host = (Panel)Picture.All(window).Single(c => c.AccessibleRole == AccessibleRole.PropertyPage && c.Visible).Parent!;
+    bool Shows(Control c) => window.RectangleToScreen(window.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)) && (c == close || host.RectangleToScreen(host.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)));
+    // Full high definition with a taskbar, at 100 %: no page has to scroll.
+    if (window.DeviceDpi == 96) foreach (var page in SettingsWindow.Pages) { window.Go(page); window.Fit(new(0, 0, 1920, 1032)); Same((false, true), (host.VerticalScroll.Visible, window.Height <= 1032), $"{page}: {window.Height}"); }
+    window.Go(SettingsWindow.Server); window.Fit(new(0, 0, 1280, 600));
+    Same((600, 0, true, false), (window.Height, window.Top, host.VerticalScroll.Visible, host.HorizontalScroll.Visible));
+    Same((true, false), (Shows(close), Shows(last))); host.ScrollControlIntoView(last); Same((true, true), (Shows(close), Shows(last)), "all can be reached");
     window.Close();
 }));
 Test("the settings window switches docs for each prompt, where there is a hub for them", () => Picture.OnScreen(() =>
@@ -2419,7 +2492,7 @@ Test("the settings window connects the AI tools", () => Picture.OnScreen(() =>
 {
     var home = SetupHome("window"); Directory.CreateDirectory(Path.Combine(home, ".cursor"));
     var web = new Stub(_ => new(HttpStatusCode.OK) { Content = new StringContent($"{{\"key\":\"{KeyOf('a')}\"}}") });
-    (Button, Label, SettingsWindow) Open(Settings s, bool can = true) { var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", web) { Setup = can ? new(s, ToolsIn(home), [], "x", web) : null }, []) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return (Picture.All(w).OfType<Button>().Single(b => b.Name == "HubTools"), Picture.All(w).OfType<Label>().Single(l => l.Name == "HubToolsWord"), w); }
+    (Button, Label, SettingsWindow) Open(Settings s, bool can = true) { var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", web) { Setup = can ? new(s, ToolsIn(home), [], "x", web) : null }, [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return (Picture.All(w).OfType<Button>().Single(b => b.Name == "HubTools"), Picture.All(w).OfType<Label>().Single(l => l.Name == "HubToolsWord"), w); }
     var (none, _, first) = Open(new()); Same(false, none.Enabled, "no hub"); first.Close();
     (none, _, first) = Open(Paired(), false); Same(false, none.Enabled, "a trial"); first.Close();
     var settings = Paired(); var (button, word, window) = Open(settings);
@@ -2427,7 +2500,7 @@ Test("the settings window connects the AI tools", () => Picture.OnScreen(() =>
     {
         Same(true, button.Enabled); button.PerformClick(); Picture.Wait(5000, () => button.Enabled);
         Same("Cursor: connected.\nStart a new chat in them to use it.", word.Text);
-        var box = Picture.All(window).OfType<CheckBox>().Single(b => b.Text.StartsWith("Let the hub's page")); Same(true, box.Checked); box.Checked = false; Same(false, settings.HubConnects);
+        var box = Picture.All(window).OfType<CheckBox>().Single(b => b.Text == "Let my server's page set this PC up"); Same(true, box.Checked); box.Checked = false; Same(false, settings.HubConnects);
         Same((true, true), (window.Counts!.Checked, settings.Costs)); window.Counts.Checked = false; Same(false, settings.Costs);
         Picture.HubRow(window).Item3.PerformClick(); Same(false, button.Enabled, "disconnected");
     }
@@ -2543,7 +2616,7 @@ Test("the settings window tells what was sent, and switches looking there first"
     var settings = Paired(); var web = new Stub(_ => new(HttpStatusCode.NoContent)); var setup = new Setup(settings, ToolsIn(home), [], "x", web, AdviceIn(home));
     var hub = new Hub(settings, "t", web) { Setup = setup }; hub.Tell([]); hub.Send(DateTimeOffset.UtcNow, default).Wait();
     bool Is() => Advice.IsOn(AdviceIn(home)[0]);
-    using var window = new SettingsWindow(settings, Tools.All(), () => { }, hub, []) { Opacity = 0, ShowInTaskbar = false }; window.Show();
+    using var window = new SettingsWindow(settings, Tools.All(), () => { }, hub, [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }; window.Show();
     var words = Picture.All(window).OfType<Label>().Single(l => l.Name == "HubReports"); Same((true, true), (words.Visible, words.Text.StartsWith("1 status report in the last minute")));
     var needs = TextRenderer.MeasureText("60 status reports in the last minute, 1000 KB: 60 because something changed, 60 to say that this PC is still there.", words.Font, new(words.Width, 0), TextFormatFlags.WordBreak); Same(true, needs.Height <= words.Height, "it fits");
     Same((true, true), (window.First.Checked, Is())); window.First.Checked = false; Same((false, false), (settings.First, Is())); window.First.Checked = true; Same((true, true), (settings.First, Is()));
@@ -2563,9 +2636,9 @@ Test("the settings window finds the hub", () => Picture.OnScreen(() =>
     var find = Picture.All(window).OfType<LinkLabel>().Single(l => l.Name == "HubFind");
     var word = Picture.All(window).OfType<Label>().First(l => l.Name == "HubWord");
     void Find() { Picture.Click(find); Picture.Wait(5000, () => act.Enabled); Same(true, act.Enabled && find.Enabled); var needs = TextRenderer.MeasureText(word.Text, word.Font, new(word.Width, 0), TextFormatFlags.WordBreak); Same(true, needs.Height <= word.Height, $"'{word.Text}' fits"); }
-    Find(); Same((true, ""), (word.Text.StartsWith("No hub"), url.Text));
+    Find(); Same((true, ""), (word.Text.StartsWith("No server"), url.Text));
     lan["192.168.1.90:8420"] = Lan.Health; Find(); Same((true, "http://192.168.1.90:8420"), (word.Text.StartsWith("Found it"), url.Text));
-    lan["192.168.1.95:8420"] = Lan.Health; Find(); Same(true, word.Text.Contains("2 hubs"));
+    lan["192.168.1.95:8420"] = Lan.Health; Find(); Same(true, word.Text.Contains("2 servers"));
     window.Close();
 }));
 Test("every setting and every entry of the menu says what it does", () => Picture.OnScreen(() =>
@@ -2656,7 +2729,7 @@ Test("the hub is a click away, and before there is one, what it is", () => Pictu
         tray.Shortcuts.Show(new Point(-20000, -20000)); Same("Open Emberjar", item.Text); item.PerformClick(); tray.Shortcuts.Close();
         tray.Open(new Point(-20000, -20000));
         var link = Picture.All(tray.Window!).OfType<LinkLabel>().Single(l => l.Name == "HubLink");
-        Same("Open the hub in your browser", link.Text);
+        Same("Open Emberjar in your browser", link.Text);
         Picture.HubRow(tray.Window!).Act.PerformClick();
         Same("What it is and how to set it up", link.Text);
         Picture.Click(link);
@@ -2877,7 +2950,7 @@ Test("the settings window switches the history, and forgets it with the hub", ()
     var s = new Settings(); using (var none = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false }) { none.Show(); Same((false, 0), (none.Talk.Enabled, none.Talk.SelectedIndex)); }
     s = Paired(); using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false }; w.Show();
     w.Talk.SelectedIndex = 1; Same(History.New, History.Of(s)); w.Talk.SelectedIndex = 2; Same(History.All, History.Of(s));
-    Picture.All(w).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((History.Off, "", false), (History.Of(s), s.HubUrl, w.Talk.Enabled));
+    w.Go(SettingsWindow.Server); Picture.All(w).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((History.Off, "", false), (History.Of(s), s.HubUrl, w.Talk.Enabled));
 }));
 
 VaultTests.All(Test, temp);
@@ -2902,17 +2975,17 @@ Test("tools on tasks: the window shows all that the tool is told, and what was a
 }));
 Test("tools on tasks: the settings window switches it on, and takes only projects that will do", () => Picture.OnScreen(() =>
 {
-    var s = new Settings(); using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false }; w.Show();
+    var s = Paired(); using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }; w.Show();
     T Of<T>(Func<T, bool> which) where T : Control => Picture.All(w).OfType<T>().Single(which); void Add(string at) { var adding = w.AddProject(at); Picture.Wait(8000, () => adding.IsCompleted); Same(true, adding.IsCompletedSuccessfully); }
-    var on = Of<CheckBox>(b => b.Text == "Start AI tools on tasks"); Same((false, false, 1), (on.Checked, s.Runs, s.RunMost)); on.Checked = true; Same(true, s.Runs); on.Checked = false; Same(false, s.Runs);
-    var claude = Of<CheckBox>(b => b.Text.StartsWith("Claude Code") && b.AccessibleDescription is null && (b.Text == "Claude Code" || b.Text == "Claude Code (not found here)")); claude.Checked = true; Same("claude", string.Join(' ', s.RunTools)); claude.Checked = false; Same(0, s.RunTools.Length);
-    Of<ComboBox>(c => c.AccessibleName == "Tasks at once").SelectedItem = 3; Same(3, s.RunMost);
+    var on = Of<CheckBox>(b => b.Text == "Start AI tools on tasks"); Same((false, false, 1), (on.Checked, s.Runs, s.RunMost)); on.Checked = true; Same(true, s.Runs); on.Checked = false; Same(false, s.Runs); on.Checked = true;
+    var claude = Of<CheckBox>(b => b.Name == "Run-claude"); claude.Checked = true; Same("claude", string.Join(' ', s.RunTools)); claude.Checked = false; Same(0, s.RunTools.Length);
+    Of<ComboBox>(c => c.AccessibleName == "Tasks at once").SelectedIndex = 2; Same(3, s.RunMost);
     var at = Path.Combine(temp, "for-tasks"); Directory.CreateDirectory(at); Add(at); Same(true, w.TaskWord.Text.StartsWith("Git can't")); Same(0, s.RunFolders.Length);
     foreach (var args in new[] { new[] { "init", "-q" }, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"] }) Same(0, Git.Ask(at, args).Result.Code);
     Add(at); Same((at, ""), (s.RunFolders.Single(), w.TaskWord.Text)); Add(at); Same("That project is there already.", w.TaskWord.Text); Same(1, s.RunFolders.Length);
     var remove = Of<Button>(b => b.Name == "RemoveProject"); Same(false, remove.Enabled); w.Projects.SelectedIndex = 0; Same(true, remove.Enabled); remove.PerformClick(); Same((0, 0), (s.RunFolders.Length, w.Projects.Items.Count)); Same(true, Directory.Exists(at));
     // It was said for this hub only.
-    var paired = new Settings { HubUrl = "https://jar", HubToken = "t", Runs = true }; using (var p = new SettingsWindow(paired, Tools.All(), () => { }, new Hub(paired, "t", new FakeWeb()), []) { Opacity = 0, ShowInTaskbar = false }) { p.Show(); Same(true, p.Starts!.Checked); Picture.All(p).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((false, false, ""), (paired.Runs, p.Starts.Checked, paired.HubToken)); }
+    var paired = new Settings { HubUrl = "https://jar", HubToken = "t", Runs = true }; using (var p = new SettingsWindow(paired, Tools.All(), () => { }, new Hub(paired, "t", new FakeWeb()), []) { Opacity = 0, ShowInTaskbar = false }) { p.Show(); p.Go(SettingsWindow.Server); Same(true, p.Starts.Checked); Picture.All(p).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((false, false, ""), (paired.Runs, p.Starts.Checked, paired.HubToken)); }
     var again = new Settings { Runs = true }; Same(null, new Hub(again, "t", new FakeWeb { Answer = "{\"token\":\"n\"}" }).Join("jar:8420", "x").Result); Same(("n", false), (again.HubToken, again.Runs));
 }));
 

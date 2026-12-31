@@ -143,7 +143,7 @@ sealed class Tray : ApplicationContext
         var menu = new ContextMenuStrip();
         ToolStripMenuItem Add(string name, string text, Action act) { var item = new ToolStripMenuItem(text) { Name = name }; item.Click += (_, _) => act(); menu.Items.Add(item); return item; }
         Add("Show", "Show status", Toggle);
-        var hub = Add("Hub", "Open Emberjar", () => { if (_settings.HubUrl == "") Open(); else Saving.Browse(Hub.Page(_settings)); });
+        var hub = Add("Hub", "Open Emberjar", () => { if (_settings.HubUrl == "") Open(page: SettingsWindow.Server); else Saving.Browse(Hub.Page(_settings)); });
         var vault = Add("Vault", "Credentials...", Credentials);
         menu.Items.Add(new ToolStripSeparator());
         var island = Add("Island", "Floating island", () => { _settings.Island = !_settings.Island; Saving.Try(_settings.Save); Changed(); });
@@ -187,15 +187,16 @@ sealed class Tray : ApplicationContext
         try { _popup.BeginInvoke(() => _credentials?.Close()); } catch (InvalidOperationException) { }
     }
 
-    public void Open(Point? at = null)
+    public void Open(Point? at = null, string? page = null)
     {
         if (_window is null)
         {
-            var window = _window = new(_settings, _providers, Changed, _hub) { Sample = Test, IsSampling = () => _watcher.Demo is not null };
+            var window = _window = new(_settings, _providers, Changed, _hub, page: page) { Sample = Test, IsSampling = () => _watcher.Demo is not null };
             window.FormClosed += (_, _) => { window.Dispose(); if (_window == window) _window = null; };
             if (at is { } there) (window.StartPosition, window.Location) = (FormStartPosition.Manual, there);
             window.Show();
         }
+        else if (page is not null) _window.Go(page);
         _window.Activate();
     }
 
@@ -213,7 +214,7 @@ sealed class Tray : ApplicationContext
             if (window.IsDisposed) return;
             var at = window.Location;
             window.Close();
-            Open(at);
+            Open(at, SettingsWindow.General);
             _window?.Colors.Focus();
         });
     }
