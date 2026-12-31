@@ -15,6 +15,7 @@ sealed class Tray : ApplicationContext
     readonly Hub _hub;
     readonly Vault _vault;
     readonly Runner _runner;
+    readonly Hours _hours = new();
     VaultWindow? _credentials;
     // Only the installed copy updates itself.
     readonly Updater? _updater = Updater.IsInstalled(Environment.ProcessPath!) ? new(Environment.ProcessPath!, Updater.Current) : null;
@@ -38,7 +39,8 @@ sealed class Tray : ApplicationContext
         _watcher = new(_providers, _settings);
         _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!, null, Advice.Places(), ToolSetup.Others()) { Did = Connected, Told = Advised } : null,
             History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null,
-            Costs = Settings.IsOwn ? new(_settings, new(Talks.Places.Default(), Ollama.Here.Has, () => _settings.OffTools), () => _hub!.IsConnected) : null };
+            Costs = Settings.IsOwn ? new(_settings, new(Talks.Places.Default(), Ollama.Here.Has, () => _settings.OffTools), () => _hub!.IsConnected) : null,
+            Worker = Settings.IsOwn ? new(_settings, Worker.DefaultRoot(), (order, stop) => TaskWindow.Ask(_popup!, order, _hours, stop)) : null };
         _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
         _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
         var menu = Menu();
@@ -208,6 +210,7 @@ sealed class Tray : ApplicationContext
     {
         if (e.Reason != Microsoft.Win32.SessionSwitchReason.SessionLock) return;
         _runner.Forget();
+        _hours.Forget();
         try { _popup.BeginInvoke(() => _credentials?.Close()); } catch (InvalidOperationException) { }
     }
 

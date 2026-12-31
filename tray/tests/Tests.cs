@@ -47,6 +47,7 @@ if (args is ["watch", var id, var secs])
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
 if (args is ["vault", var pics, var hubUrl, var hubKey, var pipe, var secs2]) { VaultTests.Real(pics, hubUrl, hubKey, pipe, double.Parse(secs2)); return 0; }
 if (args is ["child", .. var deed]) return VaultTests.Child(deed);
+if (args is ["agent", var work]) return WorkerTests.Child(work);
 // Counts made-up logs and sends them to a real hub: Tests.exe usage <folder with claude/projects> <address> <key of a computer>
 if (args is ["usage", var logs, var countsTo, var pcKey])
 {
@@ -2863,6 +2864,40 @@ Test("the settings window switches the history, and forgets it with the hub", ()
 }));
 
 VaultTests.All(Test, temp);
+WorkerTests.All(Test);
+Order Job(string text = "Do it", int unsaved = 0, string tool = "claude", string folder = "C:\\shop") => new(new("a", "b", tool, "shop", "Sum it", text), "Claude Code", folder, unsaved);
+Test("tools on tasks: the window shows all that the tool is told, and what was allowed for an hour ends", () => Picture.OnScreen(() =>
+{
+    var now = DateTimeOffset.UtcNow; var hours = new Hours(() => now);
+    TaskWindow Open(Order o) { var w = new TaskWindow(o, hours) { Opacity = 0, ShowInTaskbar = false }; w.Show(); return w; }
+    using (var w = Open(Job("One\nTwo\u202Eowt\r\nThree", 2)))
+    {
+        var said = string.Join("\n", Picture.All(w).Select(c => c.Text)); foreach (var part in new[] { "Start Claude Code", "Sum it", "C:\\shop", "2 changed files in your folder are not committed" }) Same(true, said.Contains(part), part);
+        Same((3, false, true), (w.What.Lines.Length, w.What.Text.Contains('\u202E'), w.What.ReadOnly)); Same(true, w.ActiveControl == w.No, "a stray key starts nothing"); Same(false, w.Said.IsCompleted); w.Once.PerformClick(); Same("once, at this computer", w.Said.Result.How); Same(false, hours.Has(Job()));
+    }
+    using (var w = Open(Job(unsaved: 1))) { Same(true, Picture.All(w).Any(c => c.Text.Contains("1 changed file in your folder is not committed"))); w.No.PerformClick(); Same(null, w.Said.Result.How); }
+    using (var w = Open(Job())) { Same(false, Picture.All(w).Any(c => c.Text.Contains("not committed"))); w.Close(); Same(null, w.Said.Result.How); }
+    using (var w = Open(Job())) { w.Hour.PerformClick(); Same("for an hour, at this computer", w.Said.Result.How); }
+    Same((true, false, false), (hours.Has(Job("Another")), hours.Has(Job(tool: "codex")), hours.Has(Job(folder: "C:\\other"))));
+    using var ui = new Form(); _ = ui.Handle; Same("within an hour that was allowed", TaskWindow.Ask(ui, Job(), hours, default).Result.How);
+    now = now.AddMinutes(61); Same(false, hours.Has(Job())); hours.Allow(Job()); hours.Forget(); Same(false, hours.Has(Job()));
+    using var stop = new CancellationTokenSource(); var asked = TaskWindow.Ask(ui, Job(), hours, stop.Token); Picture.Wait(300); Same(false, asked.IsCompleted); stop.Cancel(); Picture.Wait(4000, () => asked.IsCompleted); Same(null, asked.Result.How);
+}));
+Test("tools on tasks: the settings window switches it on, and takes only projects that will do", () => Picture.OnScreen(() =>
+{
+    var s = new Settings(); using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb())) { Opacity = 0, ShowInTaskbar = false }; w.Show();
+    T Of<T>(Func<T, bool> which) where T : Control => Picture.All(w).OfType<T>().Single(which); void Add(string at) { var adding = w.AddProject(at); Picture.Wait(8000, () => adding.IsCompleted); Same(true, adding.IsCompletedSuccessfully); }
+    var on = Of<CheckBox>(b => b.Text == "Start AI tools on tasks"); Same((false, false, 1), (on.Checked, s.Runs, s.RunMost)); on.Checked = true; Same(true, s.Runs); on.Checked = false; Same(false, s.Runs);
+    var claude = Of<CheckBox>(b => b.Text.StartsWith("Claude Code") && b.AccessibleDescription is null && (b.Text == "Claude Code" || b.Text == "Claude Code (not found here)")); claude.Checked = true; Same("claude", string.Join(' ', s.RunTools)); claude.Checked = false; Same(0, s.RunTools.Length);
+    Of<ComboBox>(c => c.AccessibleName == "Tasks at once").SelectedItem = 3; Same(3, s.RunMost);
+    var at = Path.Combine(temp, "for-tasks"); Directory.CreateDirectory(at); Add(at); Same(true, w.TaskWord.Text.StartsWith("Git can't")); Same(0, s.RunFolders.Length);
+    foreach (var args in new[] { new[] { "init", "-q" }, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"] }) Same(0, Git.Ask(at, args).Result.Code);
+    Add(at); Same((at, ""), (s.RunFolders.Single(), w.TaskWord.Text)); Add(at); Same("That project is there already.", w.TaskWord.Text); Same(1, s.RunFolders.Length);
+    var remove = Of<Button>(b => b.Name == "RemoveProject"); Same(false, remove.Enabled); w.Projects.SelectedIndex = 0; Same(true, remove.Enabled); remove.PerformClick(); Same((0, 0), (s.RunFolders.Length, w.Projects.Items.Count)); Same(true, Directory.Exists(at));
+    // It was said for this hub only.
+    var paired = new Settings { HubUrl = "https://jar", HubToken = "t", Runs = true }; using (var p = new SettingsWindow(paired, Tools.All(), () => { }, new Hub(paired, "t", new FakeWeb()), []) { Opacity = 0, ShowInTaskbar = false }) { p.Show(); Same(true, p.Starts!.Checked); Picture.All(p).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((false, false, ""), (paired.Runs, p.Starts.Checked, paired.HubToken)); }
+    var again = new Settings { Runs = true }; Same(null, new Hub(again, "t", new FakeWeb { Answer = "{\"token\":\"n\"}" }).Join("jar:8420", "x").Result); Same(("n", false), (again.HubToken, again.Runs));
+}));
 
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
