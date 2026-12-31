@@ -2274,14 +2274,22 @@ Test("the settings: without a server the page tells only how to connect one", ()
 }));
 Test("the settings on a screen with another scaling: all grows, and nothing is cut off", () => Picture.OnScreen(() =>
 {
-    var settings = new Settings { HubUrl = "http://jar.lan:8420", HubToken = "k" }; var hub = new Hub(settings, "t", new FakeWeb()); hub.Tell([]); hub.Send(DateTimeOffset.UtcNow, default).Wait();
-    using var w = new SettingsWindow(settings, Tools.All(), () => { }, hub, [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }; w.Show(); w.Fit(new(0, 0, 4000, 3000));
-    var head = Picture.All(w).OfType<Label>().Single(l => l.Text == "Your AI tools"); var line = Picture.All(w).OfType<Label>().Single(l => l.Name == "HubReports"); var (from, was) = (w.DeviceDpi, (w.Width, w.Height, Head: head.Height));
-    Picture.ScaleTo(w, from * 3 / 2); Same(from * 3 / 2, w.DeviceDpi);
-    foreach (var (now, before, what) in new[] { (w.Width, was.Width, "wide"), (w.Height, was.Height, "high"), (head.Height, was.Head, "heading") }) Same(true, now > before * 1.35 && now < before * 1.65, $"{what} {before} {now}");
-    Same(true, TextRenderer.MeasureText("One\nTwo", line.Font).Height <= line.Height, "two lines");
-    var host = Picture.All(w).Single(c => c.AccessibleRole == AccessibleRole.PropertyPage && c.Visible).Parent!;
-    foreach (var page in SettingsWindow.Pages) { w.Go(page); foreach (var c in Picture.All(w).Where(c => c.Visible && c.Controls.Count == 0 && host.Contains(c) && c is not Label { Text: "" })) Same(true, host.RectangleToScreen(host.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)), $"{page}: {c.Text}"); }
+    // No window gets higher than the real screen. So the page is measured, not the window, also where that screen is only 768 high.
+    foreach (var limit in new[] { Size.Empty, new Size(5000, 788) })
+    {
+        var settings = new Settings { HubUrl = "http://jar.lan:8420", HubToken = "k" }; var hub = new Hub(settings, "t", new FakeWeb()); hub.Tell([]); hub.Send(DateTimeOffset.UtcNow, default).Wait();
+        using var w = new SettingsWindow(settings, Tools.All(), () => { }, hub, [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false, MaximumSize = limit }; w.Show(); w.Fit(new(0, 0, 4000, limit.Height == 0 ? 3000 : 768));
+        Control Page() => Picture.All(w).Single(c => c.AccessibleRole == AccessibleRole.PropertyPage && c.Visible);
+        var head = Picture.All(w).OfType<Label>().Single(l => l.Text == "Your AI tools"); var line = Picture.All(w).OfType<Label>().Single(l => l.Name == "HubReports"); var (from, was) = (w.DeviceDpi, (Page().Width, Page().Height, Head: head.Height));
+        Picture.ScaleTo(w, from * 3 / 2); Same(from * 3 / 2, w.DeviceDpi);
+        foreach (var (now, before, what) in new[] { (Page().Width, was.Width, "wide"), (Page().Height, was.Height, "high"), (head.Height, was.Head, "heading") }) Same(true, now > before * 1.35 && now < before * 1.65, $"{what} {before} {now}");
+        Same(true, TextRenderer.MeasureText("One\nTwo", line.Font).Height <= line.Height, "two lines");
+        foreach (var name in SettingsWindow.Pages)
+        {
+            w.Go(name); var page = Page(); Same(true, page.Width <= page.Parent!.ClientSize.Width, $"{name} fits its window");
+            foreach (var c in Picture.All(page).Where(c => c.Visible && c.Controls.Count == 0 && c is not Label { Text: "" })) Same(true, page.RectangleToScreen(page.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)), $"{name}: {c.Text}");
+        }
+    }
 }));
 Test("the settings window on a small screen: the page scrolls, between the tabs and Close", () => Picture.OnScreen(() =>
 {
@@ -2294,6 +2302,9 @@ Test("the settings window on a small screen: the page scrolls, between the tabs 
     // Full high definition with a taskbar, at 100 %: no page has to scroll.
     if (window.DeviceDpi == 96) foreach (var page in SettingsWindow.Pages) { window.Go(page); window.Fit(new(0, 0, 1920, 1032)); Same((false, true), (host.VerticalScroll.Visible, window.Height <= 1032), $"{page}: {window.Height}"); }
     window.Go(SettingsWindow.Server); window.Fit(new(0, 0, 1280, 600));
+    Same(600, window.Height);
+    // Windows lets no window get higher than its screen. After one that would have been, the frame is still measured right.
+    window.MaximumSize = new(5000, 640); window.Fit(new(0, 0, 1920, 1400)); Same(640, window.Height); window.Fit(new(0, 0, 1280, 600));
     Same((600, 0, true, false), (window.Height, window.Top, host.VerticalScroll.Visible, host.HorizontalScroll.Visible));
     Same((true, false), (Shows(close), Shows(last))); host.ScrollControlIntoView(last); Same((true, true), (Shows(close), Shows(last)), "all can be reached");
     window.Close();

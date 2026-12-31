@@ -171,7 +171,8 @@ public sealed class SettingsWindow : Form
             // Always as wide as the widest page, so that only the lower edge moves.
             var wide = Math.Max(_strip.PreferredSize.Width, _pages.Values.Max(p => p.Page.PreferredSize.Width));
             var (rest, high) = (_strip.Height + _foot.Height, body.PreferredSize.Height);
-            var room = screen.Height - (Height - ClientSize.Height) - rest;
+            // The frame by itself: after Windows held the window back at its screen, ClientSize still says what was asked for.
+            var room = screen.Height - SizeFromClientSize(Size.Empty).Height - rest;
             var scrolls = high > room;
             _host.AutoScroll = scrolls;
             ClientSize = new(wide + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0), rest + Math.Min(high, room));
