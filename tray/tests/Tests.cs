@@ -1438,16 +1438,33 @@ Test("the island stays away while a game fills its screen", () => Picture.OnScre
         real.Hide(); Picture.Wait(1500, () => own.Visible); Same(true, own.Visible, "and after it");
     }
 }));
-Test("the menu pins the island and gives the list its size back", () => Picture.OnScreen(() =>
+Test("the menu: seven entries at most, each once, and none that does nothing", () => Picture.OnScreen(() =>
 {
-    new Settings { ListWide = 600 }.Save();
-    using var tray = new Tray();
-    ToolStripItem Item(string name) => tray.Shortcuts.Items[name]!;
-    void Menu(string click) { tray.Shortcuts.Show(new Point(-20000, -20000)); Item(click).PerformClick(); tray.Shortcuts.Close(); }
-    tray.Shortcuts.Show(new Point(-20000, -20000)); Same((false, true), (((ToolStripMenuItem)Item("Dock")).Checked, Item("Size").Enabled)); tray.Shortcuts.Close();
-    Menu("Size"); Same(0, Settings.Load().ListWide);
-    Menu("Dock"); Same((true, true), (Settings.Load().Island, Settings.Load().IslandDocked));
-    Menu("Dock"); Same((true, false), (Settings.Load().Island, Settings.Load().IslandDocked), "it floats again");
+    // Opened out of sight, as a click on the icon opens it.
+    string Shown(Tray tray) { tray.Shortcuts.Show(new Point(-20000, -20000)); var all = tray.Shortcuts.Items.OfType<ToolStripMenuItem>().Where(i => i.Available).ToArray(); Same("", string.Join(", ", all.Where(i => string.IsNullOrEmpty(i.ToolTipText)).Select(i => i.Text)), "each says what it does"); tray.Shortcuts.Close(); return string.Join("|", all.Select(i => i.Text)); }
+    void Press(Tray tray, string name) { tray.Shortcuts.Show(new Point(-20000, -20000)); tray.Shortcuts.Items[name]!.PerformClick(); tray.Shortcuts.Close(); }
+    new Settings().Save();
+    using (var tray = new Tray())
+    {
+        // Only the installed app updates itself, so here that entry is missing.
+        Same("Show status|Connect to Emberjar...|Floating island|Settings...|Quit", Shown(tray), "no server");
+        Press(tray, "Island"); Same(true, Settings.Load().Island); tray.Shortcuts.Show(new Point(-20000, -20000)); Same(true, ((ToolStripMenuItem)tray.Shortcuts.Items["Island"]!).Checked); tray.Shortcuts.Close(); Press(tray, "Island"); Same(false, Settings.Load().Island);
+        Press(tray, "Settings"); Same(true, tray.Window is not null); tray.Window!.Close();
+    }
+    new Settings { HubUrl = "http://127.0.0.1:9", HubToken = "k" }.Save();
+    using (var tray = new Tray()) Same("Show status|Open Emberjar|Credentials...|Floating island|Settings...|Quit", Shown(tray), "with a server");
+}));
+Test("what left the menu is in the settings: the usual size, the sample agents, and the pin", () => Picture.OnScreen(() =>
+{
+    new Settings { Island = true, ListWide = 600 }.Save();
+    using var tray = new Tray(); tray.Open(new Point(-20000, -20000)); var w = tray.Window!;
+    CheckBox Tick(string text) => Picture.All(w).OfType<CheckBox>().Single(c => c.Text == text);
+    Same(true, w.Usual.Enabled); w.Usual.PerformClick(); Same((0, false), (Settings.Load().ListWide, w.Usual.Enabled));
+    Tick("Pin it to the taskbar").Checked = true; Same(true, Settings.Load().IslandDocked); Tick("Pin it to the taskbar").Checked = false; Same(false, Settings.Load().IslandDocked, "it floats again");
+    Tick("Notify me when done or needed").Checked = true; Same(true, Settings.Load().Notify);
+    Same("Test with sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Stop the sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Test with sample agents", w.Samples.Text);
+    Same(1, Picture.All(w).OfType<CheckBox>().Count(c => c.Text == "Start with Windows"));
+    w.Close();
 }));
 Test("the island says the most urgent first and stays on the screen", () =>
 {
@@ -2562,8 +2579,8 @@ Test("every setting and every entry of the menu says what it does", () => Pictur
     while (!File.Exists(Path.Combine(at!.FullName, "LiveStatusTray.csproj"))) at = at.Parent;
     var source = File.ReadAllText(Path.Combine(at.FullName, "src", "Tray.cs"));
     var menu = source[source.IndexOf("ContextMenuStrip Menu()")..source.IndexOf("return menu;")];
-    var names = System.Text.RegularExpressions.Regex.Matches(menu, "(?:Items\\.Add|new ToolStripMenuItem)\\(\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
-    Same(12, names.Length);
+    var names = System.Text.RegularExpressions.Regex.Matches(menu, "Add\\(\"\\w+\", \"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
+    Same(7, names.Length, "the menu stays short");
     Same("", string.Join(", ", names.Where(n => Tray.TipOf(n) == "")));
 }));
 Test("the settings window: refused, connected, disconnected", () => Picture.OnScreen(() =>
@@ -2636,7 +2653,7 @@ Test("the hub is a click away, and before there is one, what it is", () => Pictu
         new Settings { HubUrl = "http://127.0.0.1:9", HubToken = "k" }.Save();
         using var tray = new Tray();
         var item = tray.Shortcuts.Items["Hub"]!;
-        tray.Shortcuts.Show(new Point(-20000, -20000)); Same("Open Emberjar hub", item.Text); item.PerformClick(); tray.Shortcuts.Close();
+        tray.Shortcuts.Show(new Point(-20000, -20000)); Same("Open Emberjar", item.Text); item.PerformClick(); tray.Shortcuts.Close();
         tray.Open(new Point(-20000, -20000));
         var link = Picture.All(tray.Window!).OfType<LinkLabel>().Single(l => l.Name == "HubLink");
         Same("Open the hub in your browser", link.Text);

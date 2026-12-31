@@ -58,11 +58,14 @@ public sealed class SettingsWindow : Form
         above.SelectedIndex = Array.IndexOf(when, settings.IslandAbove);
         above.SelectedIndexChanged += (_, _) => { Saving.Try(() => { settings.IslandAbove = when[above.SelectedIndex]; settings.Save(); }); _changed(); };
         var yields = Box("Hide it during games and full screens", settings.IslandYields, on => settings.IslandYields = on, "It stays away while a game, film or other program fills its screen, and comes back after. The app keeps running.");
+        Usual.Click += (_, _) => { Sizer.Forget(settings, Edges.Left | Edges.Top); Saving.Try(settings.Save); _changed(); Stand(); };
         void Allow() => (opens.Enabled, docks.Enabled, hides.Enabled, yields.Enabled, above.Enabled) = (settings.Island, settings.Island, settings.Island, settings.Island && !settings.IslandDocked, settings.Island && !settings.IslandDocked);
         docks.CheckedChanged += (_, _) => Allow();
         Allow();
         Grid(all, [Box("Show it on the desktop", settings.Island, on => { settings.Island = on; Allow(); }, "A small pill with the tool at work and its step."), hides, docks, yields]);
         Grid(all, [new Label { Text = "When a tool starts working", AutoSize = true, Margin = new(0, 6, 12, 3) }, opens, new Label { Text = "On top of other windows", AutoSize = true, Margin = new(0, 6, 12, 3) }, above]);
+        Tips.SetToolTip(Usual, "For the list and the open island, after you dragged their edges.");
+        all.Controls.Add(Usual);
 
         Head(all, "Cursor", "Adds two hooks to Cursor's own hooks.json, for the model and the exact start and end.\nSwitch it off before you remove this app.");
         var cursor = Box("Exact status by hooks", CursorHooks.AreOn(CursorSource.DefaultHome()), on => CursorHooks.Set(CursorSource.DefaultHome(), on, Environment.ProcessPath!), "Cursor then tells this app when a prompt is sent and when a turn ends.");
@@ -102,11 +105,29 @@ public sealed class SettingsWindow : Form
         Grid(all, [new Label { Text = "Colors", AutoSize = true, Margin = new(0, 6, 12, 3) }, Colors,
             new Label { Text = "Animation updates per second", AutoSize = true, Margin = new(0, 6, 12, 3) }, often]);
 
+        Tips.SetToolTip(Samples, "Plays about a minute and a half of made-up work, to see how this app looks. No AI is used.");
+        Samples.Click += (_, _) => { Sample(); Stand(); };
+        all.Controls.Add(Samples);
+        // The list may get another size meanwhile, and the sample agents end by themselves.
+        var look = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };
+        look.Tick += (_, _) => Stand();
+        Disposed += (_, _) => look.Dispose();
+        Stand();
+
         var close = new Button { Text = "Close", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new(0, 16, 0, 0), MinimumSize = new(88, 30) };
         Tips.SetToolTip(close, "Every change counts already.");
         close.Click += (_, _) => Close();
         all.Controls.Add(close);
     }
+
+    /// <summary>Starts the sample agents, or ends them.</summary>
+    public Action Sample = () => { };
+    public Func<bool> IsSampling = () => false;
+    /// <summary>Plays the sample agents.</summary>
+    public Button Samples { get; } = new() { Name = "Samples", AutoSize = true, MinimumSize = new(180, 28), Margin = new(0, 8, 0, 0) };
+    /// <summary>Gives the list its usual size back.</summary>
+    public Button Usual { get; } = new() { Name = "Usual", Text = "Usual list size", AutoSize = true, MinimumSize = new(120, 28), Margin = new(0, 8, 0, 0) };
+    void Stand() => (Usual.Enabled, Samples.Text) = (_settings.ListWide + _settings.ListHigh > 0, IsSampling() ? "Stop the sample agents" : "Test with sample agents");
 
     // Not paired: an address and a code. Paired: with which hub, how it stands, and a way out.
     protected override void OnLoad(EventArgs e)

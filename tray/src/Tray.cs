@@ -127,64 +127,37 @@ sealed class Tray : ApplicationContext
     {
         "Show status" => "Opens the list of all tools, as a click on the icon does.",
         "Floating island" => "A small pill above all other windows, with the tool at work.",
-        "Pin island to taskbar" => "The island then sits on the taskbar.",
-        "Reset list size" => "Gives the list its usual size back.",
-        "Notify me when a tool is done or needs me" => "Shows a Windows notification.",
-        "Start with Windows" => "Starts this app when you sign in to Windows.",
-        "Settings..." => "What to watch, the island, your hub, colors and updates.",
+        "Settings..." => "What to watch, the island, Emberjar, notices, colors and updates.",
         "Credentials..." => "Tokens and keys your AI tools may use with your permission, without seeing them.",
-        "About Emberjar hub..." => "The hub's page, or how to set one up.",
-        "Test with sample agents" => "Plays about a minute and a half of made-up work. No AI is used.",
+        "Open Emberjar" => "Opens the page of your server in your browser.",
+        "Connect to Emberjar..." => "Connects this PC with a server of your own, and tells what that is good for.",
+        "Checking for updates..." => "It tells you what it found.",
         "Check for updates now" => "Looks for a new version and installs it.",
         "Quit" => "Ends this app until you start it again.",
         _ => "",
     };
 
+    // Only what is wanted often. All the rest stands in the settings, once.
     ContextMenuStrip Menu()
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Show status", null, (_, _) => Toggle());
-        var island = new ToolStripMenuItem("Floating island");
-        island.Click += (_, _) => { _settings.Island = !_settings.Island; Saving.Try(_settings.Save); Changed(); };
-        menu.Items.Add(island);
-        // Whoever pins it wants to see it.
-        var dock = new ToolStripMenuItem("Pin island to taskbar") { Name = "Dock" };
-        dock.Click += (_, _) => { _settings.IslandDocked = !dock.Checked; if (_settings.IslandDocked) (_settings.Island, _settings.IslandDockX) = (true, null); Saving.Try(_settings.Save); Changed(); };
-        menu.Items.Add(dock);
-        var size = new ToolStripMenuItem("Reset list size") { Name = "Size" };
-        size.Click += (_, _) => { Sizer.Forget(_settings, Edges.Left | Edges.Top); Saving.Try(_settings.Save); Changed(); };
-        menu.Opening += (_, _) => (dock.Checked, size.Enabled) = (_settings.Island && _settings.IslandDocked, _settings.ListWide + _settings.ListHigh > 0);
-        menu.Items.Add(size);
+        ToolStripMenuItem Add(string name, string text, Action act) { var item = new ToolStripMenuItem(text) { Name = name }; item.Click += (_, _) => act(); menu.Items.Add(item); return item; }
+        Add("Show", "Show status", Toggle);
+        var hub = Add("Hub", "Open Emberjar", () => { if (_settings.HubUrl == "") Open(); else Saving.Browse(Hub.Page(_settings)); });
+        var vault = Add("Vault", "Credentials...", Credentials);
         menu.Items.Add(new ToolStripSeparator());
-        var notify = new ToolStripMenuItem("Notify me when a tool is done or needs me");
-        notify.Click += (_, _) => { _settings.Notify = !_settings.Notify; Saving.Try(_settings.Save); };
-        var start = new ToolStripMenuItem("Start with Windows");
-        start.Click += (_, _) => Saving.Try(() => Startup.IsOn = !start.Checked);
-        menu.Opening += (_, _) => (island.Checked, notify.Checked, start.Checked) = (_settings.Island, _settings.Notify, Startup.IsOn);
-        menu.Items.Add(notify);
-        menu.Items.Add(start);
+        var island = Add("Island", "Floating island", () => { _settings.Island = !_settings.Island; Saving.Try(_settings.Save); Changed(); });
+        Add("Settings", "Settings...", () => Open());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Settings...", null, (_, _) => Open());
-        var vault = new ToolStripMenuItem("Credentials...") { Name = "Vault" };
-        vault.Click += (_, _) => Credentials();
-        menu.Items.Add(vault);
-        var hub = new ToolStripMenuItem("About Emberjar hub...") { Name = "Hub" };
-        hub.Click += (_, _) => Saving.Browse(Hub.Page(_settings));
-        menu.Opening += (_, _) => hub.Text = _settings.HubUrl == "" ? "About Emberjar hub..." : "Open Emberjar hub";
-        menu.Items.Add(hub);
-        var sample = new ToolStripMenuItem("Test with sample agents");
-        sample.Click += (_, _) => Test();
-        menu.Opening += (_, _) => sample.Checked = _watcher.Demo is not null;
-        menu.Items.Add(sample);
+        // Without a server there is nothing to open, and no vault.
+        menu.Opening += (_, _) => (hub.Text, vault.Available, island.Checked) = (_settings.HubUrl == "" ? "Connect to Emberjar..." : "Open Emberjar", _settings.HubUrl != "", _settings.Island);
         if (_updater is not null)
         {
-            var update = new ToolStripMenuItem("Check for updates now");
-            update.Click += (_, _) => AskForUpdate();
+            var update = Add("Update", "Check for updates now", AskForUpdate);
             menu.Opening += (_, _) => (update.Enabled, update.Text) = _isAsking ? (false, "Checking for updates...") : (true, "Check for updates now");
-            menu.Items.Add(update);
         }
-        menu.Items.Add("Quit", null, (_, _) => ExitThread());
-        foreach (var item in menu.Items.OfType<ToolStripMenuItem>()) item.ToolTipText = TipOf(item.Text!);
+        Add("Quit", "Quit", ExitThread);
+        menu.Opening += (_, _) => { foreach (var item in menu.Items.OfType<ToolStripMenuItem>()) item.ToolTipText = TipOf(item.Text!); };
         return menu;
     }
 
@@ -218,7 +191,7 @@ sealed class Tray : ApplicationContext
     {
         if (_window is null)
         {
-            var window = _window = new(_settings, _providers, Changed, _hub);
+            var window = _window = new(_settings, _providers, Changed, _hub) { Sample = Test, IsSampling = () => _watcher.Demo is not null };
             window.FormClosed += (_, _) => { window.Dispose(); if (_window == window) _window = null; };
             if (at is { } there) (window.StartPosition, window.Location) = (FormStartPosition.Manual, there);
             window.Show();
