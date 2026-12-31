@@ -140,6 +140,11 @@ From then on "Open Emberjar hub" in the icon's menu brings you to it.
 Once the hub has a certificate for https (Emberjar 0.3.0 or later), the app moves over to the encrypted address by itself, with the AI tools it connected. The hub has to
 prove first that the address is its own. If https is switched off again, the app goes back, but only when the hub proves that it wants that.
 
+**Tasks from my hub** in the settings, off until you switch it on, lets the hub's page (Emberjar 0.4.0 or later, with https) start Claude Code or Codex here on a task.
+You choose the tools and the projects, and a window asks before each one, with all that the tool will be told. It works in a copy of the project, a git worktree on the branch
+`emberjar/<task id>`, and nothing is merged. The hub sends the text of the task, never a command. Stop on the hub's page, switching it off, or quitting the app ends the tool with all that it started.
+What it wrote is kept in `%LOCALAPPDATA%\LiveStatusTray\tasks`. The hub gets how it goes, what it cost and the last it said.
+
 Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).
 "Disconnect" ends it. The app looks once a second and sends a report only when something changed, or else every 15 seconds, so that the hub knows this computer is there; with
 Emberjar 0.1.9 or later a clock that merely runs on is no change. The settings show how many went out in the last minute and why, and "Show the last report" shows the last one word for word.

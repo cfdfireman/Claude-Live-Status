@@ -6,6 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.19.0:
+
+- **Tasks from your Emberjar server:** press Run on a task on its page, and Claude Code or Codex on this PC does it, in a copy of the project and on a branch of its own. Nothing is merged for you.
+- **Off until you switch it on here**, in the settings under "Tasks from my hub", where you also choose the tools and projects. A window shows all that the tool will be told, and asks each time: once, for an hour, or no.
+- Needs Emberjar 0.4.0 with https. Codex has not been tried on a real task yet.
+
 New in 0.18.0:
 
 - **https by itself:** when your Emberjar server gets a certificate, the tray app moves over to the encrypted address, and takes the AI tools it connected along. The server has to prove first that the address is its own. If https is switched off again, it finds its way back.
