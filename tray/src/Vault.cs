@@ -120,7 +120,7 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
     async Task<VaultState?> Ask(HttpMethod how, string at, object? body)
     {
         var (url, token) = hub();
-        if (url == "" || token == "") throw new VaultProblem("Connect this PC with your Emberjar hub first, under Settings.");
+        if (url == "" || token == "") throw new VaultProblem("Connect this PC with your Emberjar server first: Settings, Emberjar.");
         try
         {
             using var ask = new HttpRequestMessage(how, url + "/api/vault" + at);
@@ -129,11 +129,11 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
             using var answer = await _web.SendAsync(ask).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
             if (answer.StatusCode == HttpStatusCode.Conflict) throw new VaultProblem(doc.RootElement.Text("error"));
-            if (answer.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new VaultProblem("Your hub is too old for this, or no longer knows this PC. It needs Emberjar 0.1.14.");
-            if (!answer.IsSuccessStatusCode) throw new VaultProblem($"The hub answered with an error ({(int)answer.StatusCode}).");
+            if (answer.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new VaultProblem("Your server is too old for this, or no longer knows this PC. It needs Emberjar 0.1.14.");
+            if (!answer.IsSuccessStatusCode) throw new VaultProblem($"Your server answered with an error ({(int)answer.StatusCode}).");
             return Read(doc.RootElement);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { throw new VaultProblem("Your hub can't be reached."); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { throw new VaultProblem("Your server can't be reached."); }
     }
     static VaultState? Read(JsonElement r)
     {
@@ -157,7 +157,7 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
     public async Task<VaultState> Here()
     {
         if (Own() is not { IsAsking: false } k) throw new VaultProblem("This PC is not in the vault.");
-        if (await Look().ConfigureAwait(false) is not { } now || now.Id != k.Vault) throw new VaultProblem("The vault this PC was in is no longer on the hub.");
+        if (await Look().ConfigureAwait(false) is not { } now || now.Id != k.Vault) throw new VaultProblem("The vault this PC was in is no longer on your server.");
         return now;
     }
 
@@ -205,7 +205,7 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
     public async Task Restore(string typed, string pass)
     {
         Check(pass);
-        if (await Look().ConfigureAwait(false) is not { } now) throw new VaultProblem("There is no vault on this hub.");
+        if (await Look().ConfigureAwait(false) is not { } now) throw new VaultProblem("There is no vault on this server.");
         var from = Locks.Code(typed, RescueGroups);
         var isCode = from is not null;
         if (!isCode)
@@ -217,7 +217,7 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
         var device = Locks.NewId();
         var after = await Do("back", now.Id, device, With("token", Token(from!))).ConfigureAwait(false);
         var key = Locks.Open(Locks.Derive(from!, "emberjar way back: key"), isCode ? after!.Rescue : after!.MasterBox, "emberjar way back\n" + now.Id);
-        if (key is null) { await Do("leave", now.Id, device).ConfigureAwait(false); throw new VaultProblem("What the hub keeps does not fit. It may have been changed there."); }
+        if (key is null) { await Do("leave", now.Id, device).ConfigureAwait(false); throw new VaultProblem("What your server keeps does not fit. It may have been changed there."); }
         var old = Own();
         Keep(now.Id, device, false, key, pass);
         // This PC under its old name there.
@@ -229,7 +229,7 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
     public async Task<string> Join(string pass)
     {
         Check(pass);
-        if (await Look().ConfigureAwait(false) is not { } now) throw new VaultProblem("There is no vault on this hub.");
+        if (await Look().ConfigureAwait(false) is not { } now) throw new VaultProblem("There is no vault on this server.");
         using var pair = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var (device, code, pub) = (Locks.NewId(), Locks.NewCode(JoinGroups), Convert.ToBase64String(pair.ExportSubjectPublicKeyInfo()));
         await Do("ask", now.Id, device, new() { ["pub"] = pub, ["proof"] = Proof(Locks.Code(code, JoinGroups)!, now.Id, device, pub) }).ConfigureAwait(false);
@@ -269,7 +269,7 @@ public sealed class Vault(string path, Func<(string Url, string Token)> hub, Htt
         byte[]? key = null;
         try { key = Locks.Open(Shared(pair, own.By, Locks.Code(secret[0], JoinGroups)!, k.Vault, k.Device), own.Wrap, "emberjar join\n" + k.Vault); }
         catch (Exception e) when (e is CryptographicException or FormatException) { }
-        Keep(k.Vault, k.Device, false, key ?? throw new VaultProblem("What came does not fit the code. Start again, and look at the hub: something else may have answered."), pass);
+        Keep(k.Vault, k.Device, false, key ?? throw new VaultProblem("What came does not fit the code. Start again, and look at your server: something else may have answered."), pass);
     }
 
     // --- credentials ---

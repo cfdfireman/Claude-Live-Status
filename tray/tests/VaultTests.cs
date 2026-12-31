@@ -151,7 +151,7 @@ static class VaultTests
             void Changed(Action<JsonObject> how) { hub.Cheat = g => { if (g["items"]!.AsArray().FirstOrDefault(i => (string?)i!["name"] is "github-token" or "gitlab") is JsonObject i) how(i); }; var c = v.Here().Now().Items.First(i => i.Name != "aws"); Not("changed outside", () => v.Open(key, c)); }
             Changed(i => i["only"] = new JsonArray()); Changed(i => i["env"] = "PATH"); Changed(i => i["about"] = "x"); Changed(i => i["name"] = "gitlab"); Changed(i => i["changed"] = 5); Changed(i => i["id"] = "0000000000000000");
             Changed(i => { var b = Convert.FromBase64String((string)i["box"]!); b[^1] ^= 1; i["box"] = Convert.ToBase64String(b); }); Changed(i => i["box"] = "AAAA"); Changed(i => i["box"] = "?"); Changed(i => i["box"] = (string?)hub.Kept!["items"]![1]!["box"]);
-            hub.Cheat = g => g["id"] = "ffffffffffffffff"; Not("no longer on the hub", () => v.Here().Now()); hub.Cheat = null; Same(2, v.Here().Now().Items.Length);
+            hub.Cheat = g => g["id"] = "ffffffffffffffff"; Not("no longer on your server", () => v.Here().Now()); hub.Cheat = null; Same(2, v.Here().Now().Items.Length);
             hub.IsDown = true; Not("can't be reached", () => v.Here().Now()); hub.IsDown = false; hub.IsOld = true; Not("0.1.14", () => v.Here().Now()); Not("Connect this PC", () => new Vault(At(), () => ("", ""), hub).Look().Now());
         });
 

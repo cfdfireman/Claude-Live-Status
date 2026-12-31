@@ -128,7 +128,7 @@ sealed class Tray : ApplicationContext
         "Show status" => "Opens the list of all tools, as a click on the icon does.",
         "Floating island" => "A small pill above all other windows, with the tool at work.",
         "Settings..." => "What to watch, the island, Emberjar, notices, colors and updates.",
-        "Credentials..." => "Tokens and keys your AI tools may use with your permission, without seeing them.",
+        "Vault..." => "Tokens and keys your AI tools may use with your permission, without seeing them.",
         "Open Emberjar" => "Opens the page of your server in your browser.",
         "Connect to Emberjar..." => "Connects this PC with a server of your own, and tells what that is good for.",
         "Checking for updates..." => "It tells you what it found.",
@@ -144,7 +144,7 @@ sealed class Tray : ApplicationContext
         ToolStripMenuItem Add(string name, string text, Action act) { var item = new ToolStripMenuItem(text) { Name = name }; item.Click += (_, _) => act(); menu.Items.Add(item); return item; }
         Add("Show", "Show status", Toggle);
         var hub = Add("Hub", "Open Emberjar", () => { if (_settings.HubUrl == "") Open(page: SettingsWindow.Server); else Saving.Browse(Hub.Page(_settings)); });
-        var vault = Add("Vault", "Credentials...", Credentials);
+        var vault = Add("Vault", "Vault...", Credentials);
         menu.Items.Add(new ToolStripSeparator());
         var island = Add("Island", "Floating island", () => { _settings.Island = !_settings.Island; Saving.Try(_settings.Save); Changed(); });
         Add("Settings", "Settings...", () => Open());
@@ -249,7 +249,7 @@ sealed class Tray : ApplicationContext
     void Connected(IReadOnlyList<ToolSetup.Done> all)
     {
         var words = ToolSetup.Words(all);
-        try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your hub's page set up AI tools", words.Length > 250 ? words[..250] + "…" : words, ToolTipIcon.None)); }
+        try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your server's page set up AI tools", words.Length > 250 ? words[..250] + "…" : words, ToolTipIcon.None)); }
         catch (InvalidOperationException) { }
     }
 
@@ -270,7 +270,7 @@ sealed class Tray : ApplicationContext
         var news = _news.In(cards, DateTimeOffset.UtcNow);
         if (_settings.Sound && news.Count > 0) Tone.Play(news.Any(Tone.IsAsking));
         if (Settings.IsOwn && DocsHook.ByDefault(_settings, _hub.IsConnected, DocsHook.Places(), Environment.ProcessPath!) is { Length: > 0 } on)
-            _icon.ShowBalloonTip(8000, "Docs for each prompt is on", $"Your hub now looks up docs for your prompts in {string.Join(", ", on)}. You can switch it off in the settings.", ToolTipIcon.None);
+            _icon.ShowBalloonTip(8000, "Docs for each prompt is on", $"Your server now looks up docs for your prompts in {string.Join(", ", on)}. You can switch it off in the settings.", ToolTipIcon.None);
         if (_settings.Notify && news.Count > 0) _icon.ShowBalloonTip(5000, "Live status", string.Join("\n", news), ToolTipIcon.None);
         var state = cards.Length == 0 ? State.None : cards.Max(c => c.State);
         if (state == _state) return;

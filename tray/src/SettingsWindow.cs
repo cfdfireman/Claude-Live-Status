@@ -187,7 +187,7 @@ public sealed class SettingsWindow : Form
         Head(page, "Found on this PC", "Files of a tool that is off are not read.");
         Grid(page, 3, here[true].Select(Of));
         var others = Grid(page, 3, here[false].Select(Of));
-        void Fold(bool isOpen) => (others.Visible, Missing.Text) = (isOpen, isOpen ? "Hide those not found" : $"Show those not found ({here[false].Count()})");
+        void Fold(bool isOpen) => (others.Visible, Missing.Text) = (isOpen, isOpen ? "Hide those not found" : "Show those not found" + $" ({here[false].Count()})");
         // With none at all found, there is nothing else to see here.
         Fold(!here[true].Any());
         var isShown = !here[true].Any();

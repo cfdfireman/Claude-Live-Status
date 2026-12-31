@@ -65,7 +65,7 @@ The exit code is that of the program, or 125 if it was not run.");
             {
                 if (!(e is TimeoutException || e is IOException || e is UnauthorizedAccessException)) throw;
                 if (e is UnauthorizedAccessException) Console.Error.WriteLine("emberjar: The tray app can't be reached from here, as it was started as administrator. Quit it and start it from the Start menu.");
-                else Console.Error.WriteLine("emberjar: The tray app does not answer. It has to run, with this PC in the vault: right-click its icon and choose Credentials.");
+                else Console.Error.WriteLine("emberjar: The tray app does not answer. It has to run, with this PC in the vault: right-click its icon and choose Vault.");
                 return Refused;
             }
             // Someone else's program could wait at that name.

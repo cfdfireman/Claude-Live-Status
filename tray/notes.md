@@ -6,6 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.20.0:
+
+- **A shorter menu:** a right-click on the icon shows 7 entries at most, where there were 12. What you set once stands in the settings only: pin to the taskbar, notifications, Start with Windows, the usual list size and the test with sample agents.
+- **Settings in four tabs:** AI tools, Island, Emberjar and General. Each switch has its explanation right below it, and the window opens where you left it. On a small screen only the page scrolls.
+- **The same names as on your server's page:** the app says "your server" instead of "hub", and "Vault..." in the menu is what "Credentials..." was.
+
 New in 0.19.0:
 
 - **Tasks from your Emberjar server:** press Run on a task on its page, and Claude Code or Codex on this PC does it, in a copy of the project and on a branch of its own. Nothing is merged for you.

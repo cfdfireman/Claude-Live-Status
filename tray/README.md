@@ -33,9 +33,9 @@ A session without a list of steps shows a rough guess from how long your earlier
 - **Road map:** where the project's folder has a `docs/roadmap.json`, how far it is, about how long it still takes, and at once what waits
   for your approval. A click on that copies the words of approval.
 
-- **Data on its way:** at the top, which way data flows between the internet, your Emberjar hub and this PC. Blue comes to you, orange
+- **Data on its way:** at the top, which way data flows between the internet, your Emberjar server and this PC. Blue comes to you, orange
   goes out, and dots run along a line while it is in use. The words beneath say what it was last. Direct web lookups are seen for Claude Code,
-  Codex and Gemini CLI, by their own logs; so is when they ask their AI model and get an answer, but not how much. What an agent fetches with a command is not seen. Without a hub the row shows only while a tool uses the web.
+  Codex and Gemini CLI, by their own logs; so is when they ask their AI model and get an answer, but not how much. What an agent fetches with a command is not seen. Without a server the row shows only while a tool uses the web.
 
 Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state.
 A thin strip beneath has a piece for each step and agent, green once done, orange at work, red if it failed and grey still to come, with the percentage above it. What is
@@ -46,24 +46,30 @@ Each tool has a little figure that acts out its state: at the laptop, asking, gl
 panel. They can be switched off in the settings, and stand still where Windows is set to show no animations. How often a second they, the
 icon and the island move is set there too, from 1 to 5 (2 at first): less often spares the processor.
 
-Right-click it for:
+Right-click it for a short menu: **Show status**, **Open Emberjar** (or **Connect to Emberjar...** as long as there is no server),
+**Vault...** (with a server only), **Floating island**, **Settings...**, **Check for updates now** and **Quit**. All else stands in the settings, once.
 
-- **Floating island:** a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full list, drag
-  it anywhere, or onto the taskbar to pin it there (also in the menu and in the settings). It never takes the keyboard from the
-  window you work in, unless you set it to be on top only when you click it.
-- **On top of other windows:** in the settings, "Always", "While a tool works or needs me" (at rest it goes behind the window you use) or
-  "Only when I click it" (the next window you click can cover it; a click on the tray icon brings it back). Pinned to the taskbar it is always on top.
-- **Games and full screens:** the island hides while a game, film or other program fills its screen, and comes back after. The app keeps
-  running meanwhile. This can be switched off in the settings. A game in a window that does not fill the screen is not noticed: use "Only when I click it" there.
-- **Compact or expanded:** in the settings, "When a tool starts working" lets the island open to the full list by itself. It closes again
-  8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins.
-- **Settings:** which AI tools to watch, which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs,
-  Cursor), whether the island hides while nothing is working, light or dark colors or the same as Windows, and automatic updates.
-  Files of a tool that is off are not read.
-- **Notifications** and **Start with Windows**, both off at first. The settings also have a tone for "done" and another for "needs you",
-  off at first. If the plugin plays its own, you would hear both.
-- **Test with sample agents:** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
-  four agents, Codex, Copilot and Gemini, through every state in the table above. Click it again to stop. It writes sample session
+The floating island is a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full
+list, drag it anywhere, or onto the taskbar to pin it there. It never takes the keyboard from the window you work in, unless you set it to be on top
+only when you click it.
+
+The settings have four pages. The window opens on the one you had open last, and Ctrl and Tab goes through them:
+
+- **AI tools:** which AI tools to watch, and which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs, Cursor). Files
+  of a tool that is off are not read. Tools that were not found here are behind "Show those not found".
+- **Island:**
+  - **On top of other windows:** "Always", "While a tool works or needs me" (at rest it goes behind the window you use) or
+    "Only when I click it" (the next window you click can cover it; a click on the tray icon brings it back). Pinned to the taskbar it is always on top.
+  - **Games and full screens:** the island hides while a game, film or other program fills its screen, and comes back after. The app keeps
+    running meanwhile. This can be switched off. A game in a window that does not fill the screen is not noticed: use "Only when I click it" there.
+  - **Compact or expanded:** "When a tool starts working" lets the island open to the full list by itself. It closes again
+    8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins.
+  - **Usual list size** undoes what you dragged at the edges of the list.
+- **Emberjar:** the connection with your own server, and what goes there (below).
+- **General:** a notification and a tone for "done" and "needs you", both off at first (if the plugin plays its own tone, you would hear both), light
+  or dark colors or the same as Windows, the little figures, **Start with Windows**, off at first, and automatic updates.
+  **Test with sample agents** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
+  four agents, Codex, Copilot and Gemini, through every state in the table above. Press it again to stop. It writes sample session
   files to a temporary folder, which the app reads as it reads real ones, and removes them afterwards. No AI is used.
 
 ## What each tool tells
@@ -114,7 +120,7 @@ gives for it, and restarts when you are not looking at it. If the new version do
 in the settings under "Update automatically"; then run the command above again to update. A copy you built yourself does not
 update itself.
 
-To remove it, press "Disconnect" if it is connected to a hub, turn off "Exact status by hooks" and "Start with Windows", quit it, and delete that folder and the
+To remove it, press "Disconnect" if it is connected to a server, turn off "Exact status by hooks" and "Start with Windows", quit it, and delete that folder and the
 Start menu entry.
 
 ## Build it yourself
@@ -133,28 +139,28 @@ dotnet run --project tray/tests
 ## All computers in one place
 
 [Emberjar](https://github.com/cfdfireman/emberjar) is the companion for a server of your own, for example an LXC container on Proxmox:
-the AI tools of all your computers on one page, and shared docs for them. To add this computer, run the line the hub shows under
-"Connect". Or open the settings here, press "Find it on my network" or type the hub's address, then type the code and press Connect.
-From then on "Open Emberjar hub" in the icon's menu brings you to it.
+the AI tools of all your computers on one page, and shared docs for them. To add this computer, run the line your server shows under
+"Connect". Or choose "Connect to Emberjar..." in the icon's menu, press "Find it on my network" or type your server's address, then type the code and press Connect.
+From then on "Open Emberjar" in the icon's menu brings you to it.
 
-Once the hub has a certificate for https (Emberjar 0.3.0 or later), the app moves over to the encrypted address by itself, with the AI tools it connected. The hub has to
-prove first that the address is its own. If https is switched off again, the app goes back, but only when the hub proves that it wants that.
+Once your server has a certificate for https (Emberjar 0.3.0 or later), the app moves over to the encrypted address by itself, with the AI tools it connected. Your server has to
+prove first that the address is its own. If https is switched off again, the app goes back, but only when your server proves that it wants that.
 
-**Tasks from my hub** in the settings, off until you switch it on, lets the hub's page (Emberjar 0.4.0 or later, with https) start Claude Code or Codex here on a task.
+**Tasks from my server**, "Start AI tools on tasks" in the settings under Emberjar, off until you switch it on, lets your server's page (Emberjar 0.4.0 or later, with https) start Claude Code or Codex here on a task.
 You choose the tools and the projects, and a window asks before each one, with all that the tool will be told. It works in a copy of the project, a git worktree on the branch
-`emberjar/<task id>`, and nothing is merged. The hub sends the text of the task, never a command. Stop on the hub's page, switching it off, or quitting the app ends the tool with all that it started.
-What it wrote is kept in `%LOCALAPPDATA%\LiveStatusTray\tasks`. The hub gets how it goes, what it cost and the last it said.
+`emberjar/<task id>`, and nothing is merged. Your server sends the text of the task, never a command. Stop on your server's page, switching it off, or quitting the app ends the tool with all that it started.
+What it wrote is kept in `%LOCALAPPDATA%\LiveStatusTray\tasks`. Your server gets how it goes, what it cost and the last it said.
 
 Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).
-"Disconnect" ends it. The app looks once a second and sends a report only when something changed, or else every 15 seconds, so that the hub knows this computer is there; with
+"Disconnect" ends it. The app looks once a second and sends a report only when something changed, or else every 15 seconds, so that your server knows this computer is there; with
 Emberjar 0.1.9 or later a clock that merely runs on is no change. The settings show how many went out in the last minute and why, and "Show the last report" shows the last one word for word.
 
-**Your AI tools too:** "Connect my AI tools" in the settings writes one entry, `emberjar`, with the hub's address and a key of its own, into the
+**Your AI tools too:** "Connect my AI tools" in the settings writes one entry, `emberjar`, with your server's address and a key of its own, into the
 settings of each AI tool found here: Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline,
 Hermes, Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Claude Desktop and Kiro can't reach a server
-in your own network by themselves, so they start this app for it, which carries their questions to your hub. All of them can then search your docs and the conversation history. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
-its end. A file with comments or in an unknown form is left alone. The hub's Connect page can start this too, and can take the entries out again;
-the app then tells you. Switch off "Let the hub's page set this PC up" to forbid it. Android Studio, the other JetBrains programs, and Continue have to be connected by hand; LM Studio, Jan and AnythingLLM are connected like the others; the hub's Connect page has the steps. The ChatGPT
+in your own network by themselves, so they start this app for it, which carries their questions to your server. All of them can then search your docs and the conversation history. All else in these files stays, and the file as it was is kept beside it, with `.before-emberjar` at
+its end. A file with comments or in an unknown form is left alone. Your server's Connect page can start this too, and can take the entries out again;
+the app then tells you. Switch off "Let my server's page set this PC up" to forbid it. Android Studio, the other JetBrains programs, and Continue have to be connected by hand; LM Studio, Jan and AnythingLLM are connected like the others; your server's Connect page has the steps. The ChatGPT
 desktop app uses the settings of Codex.
 
 **Look in Emberjar first**, on by itself for each connected tool, which the app tells you: a few lines among the tool's own instructions for all projects
@@ -163,53 +169,53 @@ the tool's file (`AGENTS.md`, `GEMINI.md` and the like), with a copy of it as it
 them out again, and so does "Disconnect". Lines you take out by hand stay out until you connect the tool anew. Cursor, Amp, Warp, Claude Desktop and Android Studio take such lines only in their own
 windows. An AI decides itself which tool it calls: this makes it likely, not certain.
 
-**Docs for each prompt**, on by itself once the hub has answered, which the app tells you: name a library your project uses in a prompt, and the passages of its docs that fit go along
+**Docs for each prompt**, on by itself once your server has answered, which the app tells you: name a library your project uses in a prompt, and the passages of its docs that fit go along
 with it, without the AI having to ask. It adds one entry to the hooks of Claude Code
 (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`; type `/hooks` there once to allow it) and Gemini CLI (`~/.gemini/settings.json`), where they
-are set up. All else in these files stays, and the file as it was is kept beside it. "Look up docs for each prompt" in the settings switches it off, and it then stays off. While it is on, **each prompt is sent to your hub**, up
-to 8,000 characters, with the names of the packages in it that `package.json`, `requirements.txt` or `pyproject.toml` list. The hub uses it
-for that one search and keeps nothing of it. Where you keep conversations on the hub (below), up to two passages of earlier ones that share several telling words with the prompt go along too. If the hub can't be reached, the prompt goes on without docs after two seconds. Cursor and
+are set up. All else in these files stays, and the file as it was is kept beside it. "Look up docs for each prompt" in the settings switches it off, and it then stays off. While it is on, **each prompt is sent to your server**, up
+to 8,000 characters, with the names of the packages in it that `package.json`, `requirements.txt` or `pyproject.toml` list. Your server uses it
+for that one search and keeps nothing of it. Where you keep conversations on your server (below), up to two passages of earlier ones that share several telling words with the prompt go along too. If your server can't be reached, the prompt goes on without docs after two seconds. Cursor and
 Copilot have no way to add something to a prompt. "Disconnect" takes the entries out again; do so before you remove the app.
 
-**Conversation history**, off until you switch it on here or on the hub's History page: what you and the AI tools write to each other goes to your
-hub, where all your connected tools can search it. "From now on" leaves out all that was said before; "Earlier ones too" sends that as well. It
+**Conversation history**, off until you switch it on here or on your server's History page: what you and the AI tools write to each other goes to your
+server, where all your connected tools can search it. "From now on" leaves out all that was said before; "Earlier ones too" sends that as well. It
 works for Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot with its chat in VS Code, Cursor, OpenCode, Kilo Code, Cline, Roo Code,
 Hermes, Qwen Code, Goose and Continue, as far as they are ticked under "AI tools". Sent are the messages, up to 20,000 characters each, with the title, the name of the project's
 folder and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like
-a password or key is replaced by `[secret]` before anything is sent; **the common kinds are recognized, not every one**. A hub at a plain
+a password or key is replaced by `[secret]` before anything is sent; **the common kinds are recognized, not every one**. A server at a plain
 address of numbers has to prove each time that it is yours. How far each conversation was sent stands beside the settings, in a file that ends
-in `.history.json`. "Disconnect" ends it; what was sent stays on the hub until you delete it there. Needs Emberjar 0.1.8.
+in `.history.json`. "Disconnect" ends it; what was sent stays on your server until you delete it there. Needs Emberjar 0.1.8.
 
-**Costs**, on by itself with a hub of version 0.2.0 or later: the app adds up the tokens that Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code,
-Hermes, LM Studio and AnythingLLM write into their own logs, and the hub's Costs page shows them by day, project, tool and computer, at the makers' API prices.
+**Costs**, on by itself with a server of version 0.2.0 or later: the app adds up the tokens that Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code,
+Hermes, LM Studio and AnythingLLM write into their own logs, and your server's Costs page shows them by day, project, tool and computer, at the makers' API prices.
 On a subscription that is not your bill. Sent are numbers with the names of the tool, the model and the project's folder. "Count tokens and costs" in the settings switches it off.
 
-**Credentials**, for tokens and keys your AI tools and scripts may use without seeing them: right-click the icon and choose "Credentials...".
+**Vault**, for credentials, the tokens and keys your AI tools and scripts may use without seeing them: right-click the icon and choose "Vault...".
 You pick a passphrase for this PC and get a recovery code; a master password is optional. An AI tool then runs, for example,
 `emberjar run --with github-token --why "Newest release" -- gh release list`. A window shows you that command, its folder and the reason, and you
 allow it once, for an hour, or not. This app runs it with the credential in an environment variable and hides the credential in what it prints:
 the plain form and the common others (Base64, hex, for web addresses, for JSON, UTF-16), not every one. The `emberjar` program lies in
 `%LOCALAPPDATA%\LiveStatusTray\bin`, which is added to your PATH while this PC is in the vault.
 
-Credentials are locked here with AES-256-GCM before they go to your hub, which can't open them. The key to them is on each PC, locked with its
-passphrase (PBKDF2), and on the hub, locked with the recovery code and the master password. After a new Windows either of these two brings
+Credentials are locked here with AES-256-GCM before they go to your server, which can't open them. The key to them is on each PC, locked with its
+passphrase (PBKDF2), and on your server, locked with the recovery code and the master password. After a new Windows either of these two brings
 all back; without them and with no PC left in the vault, nobody can. It protects from AI tools that are careless or were tricked, not from
 harmful software that runs under your name on this PC, nor from the command you allow. Use tokens you can replace, not your main passwords.
 Needs Emberjar 0.1.14. Not on Linux yet, nor in the background program.
 
-If your router gives the hub another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
-looks only among the 254 addresses around the old one, only while this computer is in that same network, and the hub has to prove that
-it is the one this computer was paired with before anything is sent to it. A hub in another part of the network, or with a name for an
+If your router gives your server another address, the app finds it again by itself within about a minute, with Emberjar 0.1.1 or later. It
+looks only among the 254 addresses around the old one, only while this computer is in that same network, and your server has to prove that
+it is the one this computer was paired with before anything is sent to it. A server in another part of the network, or with a name for an
 address, is not looked for.
 
 ## What it reads
 
-Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a hub of your own (above), and what was said only where you switched on the conversation history; else the only thing it asks the
-net for is a newer version of itself, and your own network for a hub when you press "Find it on my network". For the status, what was said is not kept; of an agent's words only the lines are read in which it tells its progress or makes a suggestion.
+Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a server of your own (above), and what was said only where you switched on the conversation history; else the only thing it asks the
+net for is a newer version of itself, and your own network for a server when you press "Find it on my network". For the status, what was said is not kept; of an agent's words only the lines are read in which it tells its progress or makes a suggestion.
 Kept are the model, the time and whether the turn is over, the count of tokens, the usage limits, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
-Suggestions never go to a hub. What a tool looked up on the internet goes there only if you switch that on under Activity on the hub's page. With each report goes how much of the processor, memory and disk is in use. Of a project's own files only its road map is read, from its folder.
+Suggestions never go to a server. What a tool looked up on the internet goes there only if you switch that on under Activity on your server's page. With each report goes how much of the processor, memory and disk is in use. Of a project's own files only its road map is read, from its folder.
 
 - **Claude Code:** `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), and the limits the plugin keeps in `~/.claude/plugins/store`
 - **Codex:** `~/.codex/sessions` (or `CODEX_HOME`)

@@ -88,6 +88,13 @@ static partial class Picture
                 using var window = new SettingsWindow(settings, Tools.All(), () => { }, hub) { ShowInTaskbar = false };
                 void Pages(string name) { foreach (var page in SettingsWindow.Pages) { window.Go(page); Shot($"{name}-{page.Replace(" ", "")}"); Console.WriteLine($"{name} {page}: {window.Size}"); } }
                 void Shot(string name) { Wait(150); using var image = new Bitmap(window.Width, window.Height); window.DrawToBitmap(image, new(Point.Empty, window.Size)); image.Save(Path.Combine(into, $"{name}{(isDark ? "-dark" : "")}.png"), ImageFormat.Png); }
+                // The icon's menu, as it is with a server.
+                new Settings { Theme = settings.Theme, HubUrl = "http://127.0.0.1:9", HubToken = "k", Island = true }.Save();
+                using (var tray = new Tray())
+                {
+                    var menu = tray.Shortcuts; menu.Show(new Point(-3000, 100)); Wait(200);
+                    using var image = new Bitmap(menu.Width, menu.Height); menu.DrawToBitmap(image, new(Point.Empty, menu.Size)); image.Save(Path.Combine(into, $"menu{(isDark ? "-dark" : "")}.png"), ImageFormat.Png); menu.Close();
+                }
                 window.Show();
                 Pages("new");
                 // As it is on the screen: hints in empty boxes are not drawn into a picture.

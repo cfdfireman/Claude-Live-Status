@@ -7,7 +7,7 @@ public sealed class ReportWindow : Form
 
     public ReportWindow(Reports reports)
     {
-        Text = "The last status report to your hub";
+        Text = "The last status report to your server";
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleDimensions = new(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;

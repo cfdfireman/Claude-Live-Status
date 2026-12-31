@@ -138,7 +138,7 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
     async Task<string> List()
     {
         var all = (await vault.Here().ConfigureAwait(false)).Items;
-        return all.Length == 0 ? "There are no credentials yet. The person adds them in the tray app, under Credentials."
+        return all.Length == 0 ? "There are no credentials yet. The person adds them in the tray app, under Vault."
             : string.Join('\n', all.Select(c => $"{c.Name}  as {c.Env}{(c.About == "" ? "" : $"  {c.About}")}{(c.Only.Length == 0 ? "" : $"  (only for: {string.Join(", ", c.Only)})")}"));
     }
 

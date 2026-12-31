@@ -1452,7 +1452,7 @@ Test("the menu: seven entries at most, each once, and none that does nothing", (
         Press(tray, "Settings"); Same(true, tray.Window is not null); tray.Window!.Close();
     }
     new Settings { HubUrl = "http://127.0.0.1:9", HubToken = "k" }.Save();
-    using (var tray = new Tray()) Same("Show status|Open Emberjar|Credentials...|Floating island|Settings...|Quit", Shown(tray), "with a server");
+    using (var tray = new Tray()) Same("Show status|Open Emberjar|Vault...|Floating island|Settings...|Quit", Shown(tray), "with a server");
 }));
 Test("what left the menu is in the settings: the usual size, the sample agents, and the pin", () => Picture.OnScreen(() =>
 {
@@ -1830,13 +1830,13 @@ Test("hub: it waits longer each time the hub can't be reached, and says why", ()
     hub.Tell(Shown());
     for (var s = 0; s < 200; s++) hub.Send(NOW.AddSeconds(s), default).Wait();
     // At 0, 5, 15, 35, 75, 135 and 195 seconds.
-    Same((7, "The hub can't be reached. It is tried again."), (web.Asked.Count, hub.Word));
+    Same((7, "Your server can't be reached. It is tried again."), (web.Asked.Count, hub.Word));
     (web.Fails, web.Code) = (false, HttpStatusCode.Unauthorized);
     settings.HubToken = "k2";
-    Same((false, "The hub no longer knows this computer. Pair it again."), (hub.Send(NOW.AddSeconds(201), default).Result, hub.Word), "paired anew it does not wait");
+    Same((false, "Your server no longer knows this computer. Pair it again."), (hub.Send(NOW.AddSeconds(201), default).Result, hub.Word), "paired anew it does not wait");
     web.Code = HttpStatusCode.BadGateway;
     hub.Send(NOW.AddSeconds(300), default).Wait();
-    Same("The hub answered with an error (502).", hub.Word);
+    Same("Your server answered with an error (502).", hub.Word);
     web.Code = HttpStatusCode.OK;
     Same((true, "Connected"), (hub.Send(NOW.AddSeconds(400), default).Result, hub.Word));
 });
@@ -1923,7 +1923,7 @@ Test("data flow: which ways are in use, and the newest in words", () =>
     Same("this PC → Internet: Claude, web page|now", Words(L(Flow.Web, false, "Claude, web page", 2)));
     Same("this PC → Emberjar: status report|now", Words(L(Flow.Pc, false, "live status", 2)));
     var talk = L(Flow.Web, false, "Claude, AI model", 0);
-    Same("Internet → Emberjar: react docs|now", Words(talk, L(Flow.Net, true, "react docs", 3), L(Flow.Pc, false, "live status", 0)), "the talk with the model does not hide the hub's work");
+    Same("Internet → Emberjar: react docs|now", Words(talk, L(Flow.Net, true, "react docs", 3), L(Flow.Pc, false, "live status", 0)), "the talk with the model does not hide your server's work");
     Same(true, Words(talk, L(Flow.Pc, true, "react docs", 12)).StartsWith("Emberjar → this PC: react docs|"));
     Same("this PC → Internet: Claude, AI model|now", Words(talk, L(Flow.Net, true, "react docs", 20)), "but only for some seconds");
     var f = new Flow([L(Flow.Net, true, "x", 4), L(Flow.Pc, true, "x", 6)], true);
@@ -2102,11 +2102,11 @@ Test("hub: a code is traded for a key", () =>
     using (var sent = JsonDocument.Parse(web.Asked[0].Body)) Same(("AB-12", Environment.MachineName, "http://jar:8420/api/pair"), (sent.RootElement.Text("code"), sent.RootElement.Text("name"), web.Asked[0].Url));
     Same(true, Try("http://jar.example.com")!.Contains("https://"));
     Same(1, web.Asked.Count, "never sent there");
-    web.Answer = "{}"; Same("That is not an Emberjar hub.", Try());
-    web.Answer = "<html>"; Same("That is not an Emberjar hub.", Try());
+    web.Answer = "{}"; Same("That is not an Emberjar server.", Try());
+    web.Answer = "<html>"; Same("That is not an Emberjar server.", Try());
     web.Code = HttpStatusCode.Forbidden; Same(true, Try()!.Contains("does not take this code"));
-    web.Code = HttpStatusCode.NotFound; Same("The hub answered with an error (404).", Try());
-    web.Fails = true; Same("The hub can't be reached at that address.", Try());
+    web.Code = HttpStatusCode.NotFound; Same("Your server answered with an error (404).", Try());
+    web.Fails = true; Same("Your server can't be reached at that address.", Try());
     Same("ej_1_2", settings.HubToken, "a failed try leaves it as it is");
 });
 Test("finding a hub: only at home, only what says it is one", () =>
@@ -2220,6 +2220,9 @@ Test("the settings: four pages, each setting once, by mouse and by keyboard, and
         Same(("AI tools", "AI tools"), (w.Page, Seen(w)), "the first time");
         foreach (var tab in Tabs(w).Reverse()) { tab.Checked = true; Same((tab.Text, tab.Text, 1, true), (w.Page, Seen(w), Tabs(w).Count(t => t.TabStop), tab.TabStop)); }
         w.Turn(1); Same("Island", Seen(w)); w.Turn(-1); w.Turn(-1); Same("General", Seen(w), "around the end"); w.Turn(1); Same("AI tools", Seen(w));
+        // As the keyboard sends them.
+        bool Key(Keys keys) => (bool)typeof(SettingsWindow).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(w, [new Message(), keys])!;
+        Same((true, "Island"), (Key(Keys.Control | Keys.Tab), w.Page)); Same((true, "AI tools"), (Key(Keys.Control | Keys.Shift | Keys.Tab), w.Page)); Same((false, "AI tools"), (Key(Keys.A), w.Page));
         w.Go("nothing like that"); Same("AI tools", w.Page);
         w.Go(SettingsWindow.General); Same("General", Settings.Load().Page);
         // The width stays, and so does the upper edge: only the lower edge moves.
@@ -2451,16 +2454,16 @@ Test("setup: the hub gives each tool a key, keeps a good one, and what goes wron
     Put(Path.Combine(home, ".codex/config.toml"), "mcp_servers = {}");
     string Go(string[]? only = null, bool isOn = true) => ToolSetup.Words(ToolSetup.Connect(ToolsIn(home), settings, only, isOn, web).Result);
     Same("No AI tool was found here.", Go([]));
-    Same("Claude Code, Cursor: connected.\nCodex: config.toml has an unknown form, so nothing was changed. Add it by hand, as the hub's Connect page shows.", Go());
+    Same("Claude Code, Cursor: connected.\nCodex: config.toml has an unknown form, so nothing was changed. Add it by hand, as your server's Connect page shows.", Go());
     Same((2, "http://jar.lan:8420/api/connect", "Bearer " + KeyOf('0'), "{\"tool\":\"claude\",\"name\":\"Claude Code\",\"key\":\"\",\"off\":false}"), (web.Asked.Count, web.Asked[0].Url, web.Asked[0].Key, web.Asked[0].Body), "no key for the one that can't be changed");
     Same("Cursor: is connected already.", Go(["cursor"])); Same(true, web.Asked[^1].Body.Contains(KeyOf('a')), "it asks whether the key is still good");
     settings.HubUrl = "http://jar.lan:9000"; Same("Cursor: connected.", Go(["cursor"]), "another address");
     Same("Cursor: disconnected.", Go(["cursor"], false)); Same(true, web.Asked[^1].Body.Contains("\"off\":true")); Same("Cursor: was not connected.", Go(["cursor"], false));
-    web.Answer = "{}"; Same("Cursor: the hub gave no key.", Go(["cursor"]));
-    web.Answer = "<"; Same("Cursor: the hub can't be reached.", Go(["cursor"]));
-    web.Code = HttpStatusCode.NotFound; Same("Cursor: the hub needs version 0.1.7 or newer for this.", Go(["cursor"]));
-    web.Code = HttpStatusCode.BadGateway; Same("Cursor: the hub answered with an error (502).", Go(["cursor"]));
-    settings.HubUrl = "http://jar.lan:8420"; web.Fails = true; Same("Claude Code: disconnected.", Go(["claude"], false), "also without the hub");
+    web.Answer = "{}"; Same("Cursor: your server gave no key.", Go(["cursor"]));
+    web.Answer = "<"; Same("Cursor: your server can't be reached.", Go(["cursor"]));
+    web.Code = HttpStatusCode.NotFound; Same("Cursor: your server needs version 0.1.7 or newer for this.", Go(["cursor"]));
+    web.Code = HttpStatusCode.BadGateway; Same("Cursor: your server answered with an error (502).", Go(["cursor"]));
+    settings.HubUrl = "http://jar.lan:8420"; web.Fails = true; Same("Claude Code: disconnected.", Go(["claude"], false), "also without your server");
 });
 Test("setup: the hub's page asks, this computer does it once and tells how it went", () =>
 {
@@ -2584,9 +2587,9 @@ Test("the bridge: a tool that only starts programs asks the hub through this one
     Same("http://jar/mcp Bearer ej_k - {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}", asked[0]); Same(true, asked[2].Contains(" 2025-11-25 "));
     const string call = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}\n";
     string Error(string text) => JsonDocument.Parse(text).RootElement is var e && e.GetProperty("id").GetInt32() == 7 ? e.GetProperty("error").Text("message") : "?";
-    Same("The Emberjar hub can't be reached.", Error(Run(call, (_, _) => throw new HttpRequestException("gone")))); Same("The Emberjar hub can't be reached.", Error(Run(call, (_, _) => throw new TaskCanceledException())));
-    Same(true, Error(Run(call, (_, _) => Json("no", HttpStatusCode.Forbidden))).Contains("does not take this key")); Same("The Emberjar hub answered with an error (502).", Error(Run(call, (_, _) => Json("<", HttpStatusCode.BadGateway))));
-    Same("The Emberjar hub answered in an unknown form.", Error(Run(call, (_, _) => Json("<html>")))); Same("The Emberjar hub gave no answer.", Error(Run(call, (_, _) => Json(""))));
+    Same("The Emberjar server can't be reached.", Error(Run(call, (_, _) => throw new HttpRequestException("gone")))); Same("The Emberjar server can't be reached.", Error(Run(call, (_, _) => throw new TaskCanceledException())));
+    Same(true, Error(Run(call, (_, _) => Json("no", HttpStatusCode.Forbidden))).Contains("does not take this key")); Same("The Emberjar server answered with an error (502).", Error(Run(call, (_, _) => Json("<", HttpStatusCode.BadGateway))));
+    Same("The Emberjar server answered in an unknown form.", Error(Run(call, (_, _) => Json("<html>")))); Same("The Emberjar server gave no answer.", Error(Run(call, (_, _) => Json(""))));
     Same("bad", Error(Run(call, (_, _) => Json("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"bad\"}}", HttpStatusCode.BadRequest))), "the protocol's own error goes through");
     Same("", Run("no json\n{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n", (_, _) => throw new HttpRequestException("gone")), "nobody waits for these");
     // The hub moved: the app knows where to.
@@ -2656,6 +2659,14 @@ Test("every setting and every entry of the menu says what it does", () => Pictur
     Same(7, names.Length, "the menu stays short");
     Same("", string.Join(", ", names.Where(n => Tray.TipOf(n) == "")));
 }));
+Test("the same names as on the server's page: no text for people says hub, or calls the vault Credentials", () =>
+{
+    var at = new DirectoryInfo(AppContext.BaseDirectory); while (!File.Exists(Path.Combine(at!.FullName, "LiveStatusTray.csproj"))) at = at.Parent;
+    var texts = Directory.GetFiles(Path.Combine(at.FullName, "src"), "*.cs").Append(Path.Combine(at.FullName, "cli", "emberjar.cs")).SelectMany(File.ReadLines).Where(l => !l.TrimStart().StartsWith("//"))
+        .SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l, "\"(?:[^\"\\\\]|\\\\.)*\"")).Select(m => m.Value).ToArray();
+    Same(true, texts.Length > 500, texts.Length.ToString());
+    Same("", string.Join("\n", texts.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b([Tt]he|[Yy]our|[Mm]y|[Tt]his|[Aa]n?|Emberjar) hub\b|(choose|under) Credentials"))));
+});
 Test("the settings window: refused, connected, disconnected", () => Picture.OnScreen(() =>
 {
     var settings = new Settings { OffTools = ["cline"] };
@@ -2928,7 +2939,7 @@ Test("history: it goes only to the hub that proves itself, and stops where the h
     Talk Of(string id) => new("codex", "Codex", id, "1", NOW, NOW, true, at => { reads++; onRead(); return at > 0 ? new("", "", [new(1, true, null, id + "2")], 2) : new("", "", [new(0, true, null, id)], 1, true); });
     Talk[] all = [Of("a"), new("codex", "Codex", "bad", "1", NOW, NOW, true, _ => throw new IOException()), new("codex", "Codex", "agent", "1", NOW, NOW, true, _ => null), Of("b")]; History New(string kept) => new(s, () => all, Path.Combine(temp, kept), () => true, web);
     var h = New("h8.json"); Same(0, h.Look(default).Result); Same((0, true), (got.Count, h.Word.Contains("could not prove"))); ours = true;
-    code = HttpStatusCode.NotFound; h.Look(default).Wait(); Same(true, h.Word.Contains("too old")); code = HttpStatusCode.BadGateway; h.Look(default).Wait(); Same("The hub answered with an error (502).", h.Word); code = HttpStatusCode.OK;
+    code = HttpStatusCode.NotFound; h.Look(default).Wait(); Same(true, h.Word.Contains("too old")); code = HttpStatusCode.BadGateway; h.Look(default).Wait(); Same("Your server answered with an error (502).", h.Word); code = HttpStatusCode.OK;
     Same(4, h.Look(default).Result); Same("a|a2|b|b2", Sent(got)); got.Clear();
     onRead = () => History.Set(s, History.Off, NOW); Same(1, New("h9.json").Look(default).Result); Same("a", Sent(got), "switched off while at work");
     onRead = () => { }; History.Set(s, History.All, NOW); var gone = new History(s, () => [Of("a")], Path.Combine(temp, "h10.json"), () => true, new FakeWeb { Fails = true }); gone.Look(default).Wait(); Same(true, gone.Word.Contains("could not prove"));
@@ -2936,13 +2947,13 @@ Test("history: it goes only to the hub that proves itself, and stops where the h
     // Much at once goes in parts, and a sign of two halves stays whole.
     var (web2, got2) = HistoryHub(); s.HubUrl = HubAt; new History(s, () => [new("codex", "Codex", "big", "1", NOW, NOW, true, _ => new("", "p", [.. Enumerable.Range(0, 50).Select(n => new Said(n, true, null, "x" + string.Concat(Enumerable.Repeat("😀", 10_000))))], 50))], Path.Combine(temp, "no/such/h.json"), () => true, web2).Look(default).Wait();
     Same((3, 50, 19_999), (got2.Count, got2.Sum(t => t.GetProperty("messages").GetArrayLength()), got2[0].GetProperty("messages")[0].Text("text").Length));
-    using var stop = new CancellationTokenSource(200); Same(true, new Hub(new(), "t", web) { History = new(new(), () => [], "x", () => true, web) }.Run(stop.Token).Wait(5000), "it ends with the hub's");
+    using var stop = new CancellationTokenSource(200); Same(true, new Hub(new(), "t", web) { History = new(new(), () => [], "x", () => true, web) }.Run(stop.Token).Wait(5000), "it ends with your server's");
 });
 Test("history: the hub's page switches it, and may be kept from that", () =>
 {
     var home = SetupHome("keep"); var s = Paired(); s.HubConnects = true; var told = new List<string>(); var setup = new Setup(s, ToolsIn(home), [], "x", new FakeWeb()) { Did = d => told.Add(ToolSetup.Words(d)) };
     var n = 0; bool Ask(string keep) => setup.Do(JsonDocument.Parse($"{{\"setup\":{{\"id\":\"h{n++}\",\"tools\":[],\"history\":\"{keep}\"}}}}").RootElement).Result; string State() => JsonSerializer.SerializeToElement(setup.State(NOW)).Text("history");
-    Same("off", State()); Ask("new"); Same(("new", true, "Conversation history: sent to your hub from now on."), (State(), s.HistoryFrom is not null, told[0])); Ask("all"); Same(("all", "Conversation history: sent to your hub, also earlier ones."), (State(), told[1])); Ask("what"); Same("all", State());
+    Same("off", State()); Ask("new"); Same(("new", true, "Conversation history: sent to your server from now on."), (State(), s.HistoryFrom is not null, told[0])); Ask("all"); Same(("all", "Conversation history: sent to your server, also earlier ones."), (State(), told[1])); Ask("what"); Same("all", State());
     s.HubConnects = false; Ask("off"); Same("off", State()); Ask("all"); Same("off", State()); Same(true, told[^1].Contains("do not let"));
 });
 Test("the settings window switches the history, and forgets it with the hub", () => Picture.OnScreen(() =>

@@ -20,8 +20,8 @@ public sealed class VaultWindow : Form
     public VaultWindow(Vault vault, Action? changed = null)
     {
         (_vault, _changed) = (vault, changed ?? (() => { }));
-        Sure = text => MessageBox.Show(this, text, "Credentials", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
-        Text = "Credentials";
+        Sure = text => MessageBox.Show(this, text, "Vault", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        Text = "Vault";
         AutoScaleDimensions = new(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         (ShowIcon, MaximizeBox, FormBorderStyle, StartPosition) = (false, false, FormBorderStyle.FixedDialog, FormStartPosition.CenterScreen);
@@ -77,15 +77,15 @@ public sealed class VaultWindow : Form
     static void Twice(TextBox a, TextBox b) { if (a.Text != b.Text) throw new VaultProblem("The two are not the same. Type it again."); }
 
     // --- pages ---
-    void Look() { Page("Credentials", "Asking your hub..."); Done(); Do(Again); }
+    void Look() { Page("Vault", "Asking your server..."); Done(); Do(Again); }
     async Task Again()
     {
         try { _now = await _vault.Look(); }
         catch (VaultProblem e)
         {
             if (IsDisposed) return;
-            Page("Credentials", e.Message);
-            Press(Row(), "again", "Try again", "Asks your hub once more.", Again);
+            Page("Vault", e.Message);
+            Press(Row(), "again", "Try again", "Asks your server once more.", Again);
             Done();
             return;
         }
@@ -100,7 +100,7 @@ public sealed class VaultWindow : Form
 
     void Start()
     {
-        Page("Start a vault", "Keep tokens and keys here that your AI tools and scripts may use, each time with your permission, without ever seeing them.\n\nThey are locked on this PC before they go to your hub. The hub can't open them. For tokens you can replace, not for your bank, email or main passwords.");
+        Page("Start a vault", "Keep tokens and keys here that your AI tools and scripts may use, each time with your permission, without ever seeing them.\n\nThey are locked on this PC before they go to your server. It can't open them. For tokens you can replace, not for your bank, email or main passwords.");
         var a = Field("pass", "Passphrase for this PC", "You type it each time something wants to use a credential. At least 10 characters: a few words are easy to remember.", true);
         var b = Field("pass2", "The same again", "So that a typing mistake does not lock you out.", true);
         var c = Field("master", "Master password (optional)", "A second way back in, beside the recovery code you get next. At least 16 characters, and not the passphrase above.", true);
@@ -130,10 +130,10 @@ public sealed class VaultWindow : Form
         _tips.SetToolTip(had, "Without this code and without a master password, nobody can open the vault again once all its PCs are gone.");
         _page.Controls.Add(had);
         var row = Row();
-        Press(row, "print", "Save as a file...", "For a USB stick or a printer. Whoever has the file and can reach your hub can open the vault.", () =>
+        Press(row, "print", "Save as a file...", "For a USB stick or a printer. Whoever has the file and can reach your server can open the vault.", () =>
         {
             using var ask = new SaveFileDialog { FileName = "Emberjar recovery code.txt", Filter = "Text|*.txt" };
-            if (ask.ShowDialog(this) == DialogResult.OK) File.WriteAllText(ask.FileName, $"Emberjar recovery code\r\n\r\n{code}\r\n\r\nIn the tray app: Credentials, then \"Get back in\". Keep it away from other people.\r\n");
+            if (ask.ShowDialog(this) == DialogResult.OK) File.WriteAllText(ask.FileName, $"Emberjar recovery code\r\n\r\n{code}\r\n\r\nIn the tray app: Vault, then \"Get back in\". Keep it away from other people.\r\n");
             return Task.CompletedTask;
         });
         var next = Press(row, "next", "Go on", "To your credentials.", Again);
@@ -145,11 +145,11 @@ public sealed class VaultWindow : Form
 
     void GetIn(string first = "")
     {
-        Page("Get into the vault", $"{(first == "" ? "" : first + "\n\n")}There is a vault on your hub, and this PC is not in it.");
+        Page("Get into the vault", $"{(first == "" ? "" : first + "\n\n")}There is a vault on your server, and this PC is not in it.");
         var a = Field("pass", "Choose a passphrase for this PC", "You type it each time something wants to use a credential. At least 10 characters.", true);
         var b = Field("pass2", "The same again", "So that a typing mistake does not lock you out.", true);
         Say("With another PC that is in the vault: this PC shows a code, which you type there.").Margin = new(0, 12, 0, 4);
-        Press(Row(), "join", "Show a code", "Your other PC then lets this one in. The code never goes over the hub.", async () => { Twice(a, b); var pass = a.Text; _code = await Task.Run(() => _vault.Join(pass)); _joining = pass; Waiting(); });
+        Press(Row(), "join", "Show a code", "Your other PC then lets this one in. The code never goes over your server.", async () => { Twice(a, b); var pass = a.Text; _code = await Task.Run(() => _vault.Join(pass)); _joining = pass; Waiting(); });
         var way = Field("way", "Or with your recovery code or master password", "After a new Windows, or when no other PC is in the vault.", true);
         way.Parent!.Controls[way.Parent.Controls.IndexOf(way) - 1].Margin = new(0, 16, 0, 2);
         Press(Row(), "restore", "Get back in", "Opens the vault here with it.", async () =>
@@ -167,7 +167,7 @@ public sealed class VaultWindow : Form
     void Waiting()
     {
         Page("Let this PC in", _code == "" ? "This PC has asked to be let in, but its code is no longer shown. If you did not type it on the other PC yet, start again."
-            : "On a PC that is in the vault, right-click the tray icon, choose Credentials, unlock, press \"Let another PC in\" and type this code. It counts for an hour.");
+            : "On a PC that is in the vault, right-click the tray icon, choose Vault, unlock, press \"Let another PC in\" and type this code. It counts for an hour.");
         if (_code != "") _page.Controls.Add(new TextBox { Name = "code", Text = _code, ReadOnly = true, Width = 300, Font = new Font("Consolas", 15, FontStyle.Bold), AccessibleName = "Code for the other PC", Margin = new(0, 4, 0, 8), TextAlign = HorizontalAlignment.Center });
         Press(Row(), "anew", "Start again", "Takes the question back.", async () => { await _vault.Leave(); Lock(); await Again(); });
         Done();
@@ -199,7 +199,7 @@ public sealed class VaultWindow : Form
     {
         var now = _now!;
         Page("Your credentials", "Your AI tools see the names and what each is for, never the credential. To use one, they run: emberjar run --with <name> -- <command>. You are asked each time.");
-        var list = new ListView { Name = "list", View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, Size = new(540, 170), Margin = new(0, 0, 0, 4), AccessibleName = "Credentials" };
+        var list = new ListView { Name = "list", View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, Size = new(540, 170), Margin = new(0, 0, 0, 4), AccessibleName = "Credentials in the vault" };
         list.Columns.Add("Name", 150); list.Columns.Add("What for", 210); list.Columns.Add("Only for", 155);
         foreach (var c in now.Items) list.Items.Add(new ListViewItem([c.Name, c.About, c.Only.Length == 0 ? "any command" : string.Join(", ", c.Only)]) { Tag = c });
         _page.Controls.Add(list);
@@ -233,7 +233,7 @@ public sealed class VaultWindow : Form
         var value = Field("value", c is null ? "The credential itself" : "The credential itself (leave empty to keep it)", "It is locked on this PC. At least 8 characters.", true);
         var only = Field("only", "Only for commands that begin with (one on each line, empty for any)", "For example: gh release. Anything else is refused without asking you. A narrow rule is the best protection.", false, string.Join("\r\n", c?.Only ?? []), 64);
         var row = Row();
-        AcceptButton = Press(row, "save", "Save", "Locks it and sends it to your hub.", async () =>
+        AcceptButton = Press(row, "save", "Save", "Locks it and sends it to your server.", async () =>
         {
             var next = new Credential(c?.Id ?? "", name.Text.Trim(), about.Text.Trim(), env.Text.Trim(), [.. only.Lines.Select(l => l.Trim()).Where(l => l != "").Distinct()], 0);
             if (Problem(next, c is null || value.Text != "" ? value.Text : null) is { } not) throw new VaultProblem(not);
@@ -256,7 +256,7 @@ public sealed class VaultWindow : Form
 
     void Let()
     {
-        Page("Let another PC in", "On the other PC: right-click the tray icon, choose Credentials and press \"Show a code\". Type that code here. Only let in a PC that is in front of you or that you trust as this one.");
+        Page("Let another PC in", "On the other PC: right-click the tray icon, choose Vault and press \"Show a code\". Type that code here. Only let in a PC that is in front of you or that you trust as this one.");
         var code = Field("code", "The code on the other PC", "Four groups of four.");
         var row = Row();
         AcceptButton = Press(row, "ok", "Let it in", "That PC can then use all credentials, with its own passphrase.", async () => { var typed = code.Text; var pc = await Task.Run(() => _vault.Let(_key!, typed)); await Again(); _word.Text = $"{pc} is in the vault now."; });
@@ -266,10 +266,10 @@ public sealed class VaultWindow : Form
 
     void Ways()
     {
-        Page("Ways back in", "For a new Windows, a new PC or a forgotten passphrase. Each of these opens the vault, so keep them safe. The hub allows only 5 wrong tries in 10 minutes.");
+        Page("Ways back in", "For a new Windows, a new PC or a forgotten passphrase. Each of these opens the vault, so keep them safe. Your server allows only 5 wrong tries in 10 minutes.");
         Say("Recovery code: it is not shown again, but you can make another one. The old one then stops working.");
         Press(Row(), "newcode", "New recovery code", "Shows a new code. The old one stops working.", async () => { if (Sure("Make a new recovery code? The old one stops working.")) Code(await _vault.NewCode(_key!)); });
-        var a = Field("master", _now!.HasMaster ? "Another master password" : "Set a master password", "At least 16 characters. Five or six random words are good. Someone who steals your hub could try to guess it, so don't use one from elsewhere.", true);
+        var a = Field("master", _now!.HasMaster ? "Another master password" : "Set a master password", "At least 16 characters. Five or six random words are good. Someone who steals your server could try to guess it, so don't use one from elsewhere.", true);
         var b = Field("master2", "The same again", "So that a typing mistake does not lock you out.", true);
         var row = Row();
         Press(row, "setmaster", "Set it", "Takes some seconds: each guess at it is made slow on purpose.", async () => { Twice(a, b); if (a.Text == "") throw new VaultProblem("Type a master password."); await _vault.SetMaster(_key!, a.Text); await Again(); _word.Text = "The master password is set."; });
