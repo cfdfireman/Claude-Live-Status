@@ -79,6 +79,7 @@ public sealed class SettingsWindow : Form
         all.Controls.Add(new Label { Text = "On by itself once the hub is connected. Name a library your project uses, and docs that fit go\nalong with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI.\nWhere you keep conversations, earlier ones that fit go along too.\nEach prompt goes to your hub for this search only and is not kept. Disconnect the hub, or switch\nthis off, before you remove this app.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new(0, 1, 0, 0) });
 
         AddHistory(all, hub);
+        AddTasks(all);
 
         Head(all, "General", $"Version {Updater.Current}. To update, it asks GitHub for a newer one every six hours.");
         Grid(all, [Box("Notify me when done or needed", settings.Notify, on => settings.Notify = on, "Shows a Windows notification."),
@@ -173,6 +174,61 @@ public sealed class SettingsWindow : Form
         Talk.Enabled = _settings.HubUrl != "";
     }
 
+    /// <summary>The projects that tasks may be done in.</summary>
+    public ListBox Projects { get; } = new() { Width = 500, Height = 64, Margin = new(0, 4, 0, 0), AccessibleName = "Projects for tasks", HorizontalScrollbar = true };
+    public CheckBox? Starts { get; private set; }
+    public Label TaskWord { get; } = new() { Name = "TaskWord", AutoSize = false, Size = new(500, 36), Margin = new(0, 4, 0, 0) };
+    void AddTasks(TableLayoutPanel all)
+    {
+        Head(all, "Tasks from my hub", "Press Run on a task on your hub's page, and an AI tool here does it. You are asked here each time.\nIt works in a copy of the project, on a branch of its own, and never merges anything. The hub\ncan't switch this on or change what stands here. It needs https on your hub.");
+        Starts = Box("Start AI tools on tasks", _settings.Runs, on => _settings.Runs = on, "Off by itself. Switching it off ends the tools that are at work on tasks.");
+        Grid(all, [Starts]);
+        List<Control> boxes = [];
+        foreach (var a in Agent.All)
+        {
+            var isHere = a.Where() is not null;
+            var box = Box(a.Name + (isHere ? "" : " (not found here)"), _settings.RunTools.Contains(a.Id), on => _settings.RunTools = Settings.With(_settings.RunTools, a.Id, !on), "May be started on tasks. It has to be connected with your hub, to tell how the task goes.");
+            box.Enabled = isHere || box.Checked;
+            boxes.Add(box);
+        }
+        var most = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 60, Margin = new(0, 2, 0, 0), AccessibleName = "Tasks at once" };
+        Tips.SetToolTip(most, "So many AI tools work on tasks here at the same time, at most.");
+        most.Items.AddRange([1, 2, 3, 4]);
+        most.SelectedItem = _settings.RunMost;
+        most.SelectedIndexChanged += (_, _) => Saving.Try(() => { _settings.RunMost = (int)most.SelectedItem!; _settings.Save(); });
+        Grid(all, boxes);
+        Grid(all, [new Label { Text = "Tasks at once", AutoSize = true, Margin = new(0, 6, 12, 3) }, most]);
+        all.Controls.Add(new Label { Text = "In these projects:", AutoSize = true, Margin = new(0, 6, 0, 0) });
+        Projects.Items.AddRange(_settings.RunFolders);
+        Tips.SetToolTip(Projects, "Only in copies of these folders. The name of the folder is the name of the project on your hub.");
+        all.Controls.Add(Projects);
+        var add = new Button { Name = "AddProject", Text = "Add a project...", AutoSize = true, MinimumSize = new(120, 28) };
+        var remove = new Button { Name = "RemoveProject", Text = "Remove", AutoSize = true, MinimumSize = new(88, 28), Enabled = false };
+        Tips.SetToolTip(add, "Choose the folder of a project that uses git.");
+        Tips.SetToolTip(remove, "Tasks are no longer done in the chosen project. The folder stays as it is.");
+        Projects.SelectedIndexChanged += (_, _) => remove.Enabled = Projects.SelectedIndex >= 0;
+        add.Click += async (_, _) =>
+        {
+            using var choose = new FolderBrowserDialog { Description = "The folder of a project that uses git", UseDescriptionForTitle = true };
+            if (choose.ShowDialog(this) == DialogResult.OK) await AddProject(choose.SelectedPath);
+        };
+        remove.Click += (_, _) => { if (Projects.SelectedItem is string f) { Projects.Items.Remove(f); Keep(); } };
+        var row = new FlowLayoutPanel { AutoSize = true, Margin = new(0, 4, 0, 0) };
+        row.Controls.AddRange([add, remove]);
+        all.Controls.Add(row);
+        all.Controls.Add(TaskWord);
+    }
+    void Keep() => Saving.Try(() => { _settings.RunFolders = [.. Projects.Items.Cast<string>()]; _settings.Save(); });
+    public async Task AddProject(string folder)
+    {
+        var problem = await Worker.CanAdd(_settings.RunFolders, folder);
+        if (IsDisposed) return;
+        TaskWord.Text = problem ?? "";
+        if (problem is not null) return;
+        Projects.Items.Add(folder);
+        Keep();
+    }
+
     Action<bool> _paired = _ => { };
 
     void AddHub(TableLayoutPanel all, Hub hub)
@@ -246,6 +302,7 @@ public sealed class SettingsWindow : Form
                 if (Docs.Checked) { Docs.Checked = false; _settings.Docs = null; }
                 // It was said for this hub only.
                 Talk.SelectedIndex = 0;
+                Starts!.Checked = false;
                 Saving.Try(() => { (_settings.HubUrl, _settings.HubToken, _settings.HubPlain) = ("", "", ""); _settings.Save(); });
                 // Nor is there one to look in first. With the next hub it is on again, unless the person switched it off.
                 if (hub.Setup is { } setup) { if (_settings.First == true) _settings.First = null; setup.Advise(); }
