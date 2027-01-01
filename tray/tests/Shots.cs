@@ -42,6 +42,8 @@ static partial class Picture
                     var at = now;
                     using var ask = new PermitWindow(new("Claude Code", name switch { "short" => "Bash", "named" => "mcp__plugin_company-tools_project-management__create_or_update_issue_with_comment", _ => "Write" }, @"C:\work\shop", text, isWhole, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110)), () => at) { Opacity = 0, ShowInTaskbar = false };
                     ask.Show(); at = now.AddSeconds(12); Wait(200); Shot(ask, $"ask-{name}{end}");
+                    // As on a screen where not all of it has room.
+                    if (name == "named") { All(ask).OfType<Sheet>().Single().Fit(new(0, 0, 800, 330)); Shot(ask, $"ask-small{end}"); }
                 }
             }
         });

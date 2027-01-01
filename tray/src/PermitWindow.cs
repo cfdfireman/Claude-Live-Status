@@ -61,7 +61,7 @@ public sealed class PermitWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         (FormBorderStyle, ShowIcon, ShowInTaskbar, MinimizeBox, MaximizeBox) = (FormBorderStyle.FixedDialog, false, true, false, false);
         Font = new Font("Segoe UI", 9.75f);
-        (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.Manual);
+        StartPosition = FormStartPosition.Manual;
         var isDark = LiveStatus.Look.Current() != LiveStatus.Look.Light;
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(18, 14, 18, 14) };
         Label Say(string text, Font? font = null)
@@ -98,7 +98,7 @@ public sealed class PermitWindow : Form
         Deny.Click += (_, _) => End(Reply.Deny);
         There.Click += (_, _) => { Painter.Go(_plea.Seat); Close(); };
         CancelButton = There;
-        Controls.Add(all);
+        _ = new Sheet(this, all, SizeFromClientSize);
         ActiveControl = There;
         _clock.Tick += (_, _) => Look();
         _clock.Start();

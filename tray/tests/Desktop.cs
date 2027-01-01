@@ -55,7 +55,7 @@ static partial class Picture
     {
         var need = TextRenderer.MeasureText(l.Text, l.Font, new(l.Width - l.Padding.Horizontal, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
         if (l is not Words && need.Width > l.Width || need.Height > l.Height - l.Padding.Vertical || need.Width > l.Width) return true;
-        for (Control at = l; at.Parent is { } on; at = on) if (!on.ClientRectangle.Contains(at.Bounds)) return true;
+        for (Control at = l; at.Parent is { } on; at = on) if (!(on is ScrollableControl { AutoScroll: true } s ? s.DisplayRectangle : on.ClientRectangle).Contains(at.Bounds)) return true;
         return false;
     }).Select(l => l.Text));
     public static IEnumerable<Control> All(Control from) => from.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));

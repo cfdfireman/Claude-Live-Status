@@ -11,7 +11,7 @@ New in 0.25.0:
 - **Glass:** the list and the island let what is behind them shine through, frosted at first. Choose the kind and how strong it is in the settings under General, or switch it off there. Words stay readable over light and dark windows.
 - **Four quick buttons** at the foot of the list and at the top of the open island: your Emberjar server, do not disturb for an hour, pin to the taskbar, and the settings.
 - **The colors of Emberjar:** choose "Emberjar warm" under Colors.
-- **Windows that ask for your yes show every word.** Long names of tools, folders and credentials are no longer cut off.
+- **Windows that ask for your yes show every word.** Long names of tools, folders and credentials are no longer cut off. They also fit small screens: the text box gets smaller first, then the window scrolls.
 - **Gemini CLI** is offered for tasks only where it is installed. Google moved it into Antigravity, and private accounts can no longer use it.
 
 New in 0.24.0:

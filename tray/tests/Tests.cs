@@ -2065,6 +2065,36 @@ Test("windows that ask for a yes: no name, path or reason is cut off, however lo
     Same((true, true, true), (words.Height >= 3 * line, Ink(0, line), Ink(words.Height - line, words.Height)));
     words.Text = ""; Same(true, words.GetPreferredSize(Size.Empty).Height > 0, "an empty line keeps its room"); words.MaximumSize = Size.Empty; words.Text = "a b"; Same(line, words.GetPreferredSize(Size.Empty).Height);
 }));
+Test("windows that ask for a yes: never higher than the screen, and the buttons come after all that has to be read", () => Picture.OnScreen(() =>
+{
+    var far = string.Concat(Enumerable.Repeat("averylongfoldername", 40)); var text = string.Join("\n", Enumerable.Range(0, 60));
+    Form[] Windows() => [new PermitWindow(new("Claude Code", "mcp__" + new string('w', 250), @"C:\" + far, text, true, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110)), () => NOW),
+        new AskWindow(new("Claude Code", ["a", far, far], @"C:\" + far, [text], @"C:\" + far, far, [new("1", "github-token", "", "TOKEN", [], 0)]) { Input = Input.Some }, new Vault(Path.Combine(temp, "small-vault.json"), () => ("", ""))),
+        new TaskWindow(new(new("1", "2", "claude", "shop", far, text), "Claude Code", @"C:\" + far, 3), new(() => NOW))];
+    foreach (var dpi in new[] { 96, 144 })
+        foreach (var w in Windows())
+            using (w)
+            {
+                var what = $"{w.GetType().Name} at {dpi}"; (w.Opacity, w.ShowInTaskbar) = (0, false); w.Show(); if (dpi != 96) Picture.ScaleTo(w, dpi);
+                var sheet = Picture.All(w).OfType<Sheet>().Single(); var boxes = Picture.All(w).OfType<TextBox>().Where(b => b.Multiline).ToArray(); int High() => boxes.Sum(b => b.Height); var last = Picture.All(w).OfType<Button>().Last(b => b.Visible);
+                bool IsSeen(Control c) => w.RectangleToScreen(w.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle));
+                // Room enough for the box to give way, and no more.
+                sheet.Fit(new(0, 0, 1200, 5000)); var (full, high) = (sheet.Controls[0].Height + sheet.Frame, High());
+                sheet.Fit(new(0, 0, 1200, full - 20)); Same((false, true, true), (sheet.AutoScroll, High() < high, sheet.Controls[0].Height + sheet.Frame <= full - 20), what);
+                // Too little: it opens at its top, and taking the keyboard leaves it there.
+                sheet.Fit(new(0, 0, 1200, 400)); w.Activate(); last.Select(); Application.DoEvents();
+                Same((true, 400, 0, false, ""), (sheet.AutoScroll, w.Height, sheet.DisplayRectangle.Y, IsSeen(last), Picture.CutOff(w)), what); Same(true, boxes.All(b => b.Height >= 3 * b.Font.Height) && w.Bottom <= 400, what);
+                sheet.ScrollControlIntoView(last); Same(0, sheet.DisplayRectangle.Y, what);
+                sheet.AutoScrollPosition = new(0, 100_000); Same((true, false), (IsSeen(last), sheet.HorizontalScroll.Visible), what);
+                // With room again, all is as before.
+                sheet.Fit(new(0, 0, 1200, 5000)); Same((false, high), (sheet.AutoScroll, High()), what);
+            }
+    // With the Tab key the sheet follows the keyboard.
+    using var form = new Form { Opacity = 0, ShowInTaskbar = false }; var all = new TableLayoutPanel { AutoSize = true, ColumnCount = 1 }; for (var i = 0; i < 30; i++) all.Controls.Add(new Button { Text = $"{i}" });
+    var tall = new Sheet(form, all, s => s); form.Show(); tall.Fit(new(0, 0, 800, 300)); form.ActiveControl = all.Controls[0];
+    for (var i = 0; i < 29; i++) typeof(Control).GetMethod("ProcessDialogKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(form.ActiveControl, [Keys.Tab]);
+    Same(("29", true), (form.ActiveControl!.Text, tall.DisplayRectangle.Y < -300));
+}));
 Test("the window for a permission: no yes before all was seen, none by a key, and none by a click that came too soon", () => Picture.OnScreen(() =>
 {
     var now = NOW; var went = new List<Seat>(); var go = Painter.Go; Painter.Go = went.Add;

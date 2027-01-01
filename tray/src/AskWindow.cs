@@ -45,7 +45,7 @@ public sealed class AskWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         (FormBorderStyle, ShowIcon, MinimizeBox, MaximizeBox) = (FormBorderStyle.FixedDialog, false, false, false);
         Font = new Font("Segoe UI", 9.75f);
-        (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.CenterScreen);
+        StartPosition = FormStartPosition.CenterScreen;
         var isDark = Look.Current() != Look.Light;
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(20, 16, 20, 16) };
         Label Say(string text, float size = 0, FontStyle style = FontStyle.Regular) { var l = new Words { Text = Wish.Plain(text), MaximumSize = new(560, 0), Margin = new(0, 0, 0, 8) }; if (size > 0 || style != 0) l.Font = new Font("Segoe UI", size > 0 ? size : 9.75f, style); all.Controls.Add(l); return l; }
@@ -94,7 +94,7 @@ public sealed class AskWindow : Form
         Hour.Click += (_, _) => Yes(true);
         No.Click += (_, _) => Close();
         (AcceptButton, CancelButton) = (Once, No);
-        Controls.Add(all);
+        _ = new Sheet(this, all, SizeFromClientSize);
         _clock.Tick += (_, _) => { if (DateTime.UtcNow - _since >= Patience) { _said.TrySetResult(new(null, false, true)); Close(); } };
         _clock.Start();
         FormClosed += (_, _) => { _clock.Dispose(); _tips.Dispose(); _said.TrySetResult(new(null)); };

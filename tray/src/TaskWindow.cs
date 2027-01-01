@@ -48,7 +48,7 @@ public sealed class TaskWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         (FormBorderStyle, ShowIcon, MinimizeBox, MaximizeBox) = (FormBorderStyle.FixedDialog, false, false, false);
         Font = new Font("Segoe UI", 9.75f);
-        (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.CenterScreen);
+        StartPosition = FormStartPosition.CenterScreen;
         var isDark = Look.Current() != Look.Light;
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(20, 16, 20, 16) };
         void Say(string text, float size = 0) { var l = new Words { Text = Wish.Plain(text), MaximumSize = new(600, 0), Margin = new(0, 0, 0, 8) }; if (size > 0) l.Font = new Font("Segoe UI", size, FontStyle.Bold); all.Controls.Add(l); }
@@ -78,7 +78,7 @@ public sealed class TaskWindow : Form
         Hour.Click += (_, _) => { hours.Allow(order); _said.TrySetResult(new("for an hour, at this computer")); Close(); };
         No.Click += (_, _) => Close();
         CancelButton = No;
-        Controls.Add(all);
+        _ = new Sheet(this, all, SizeFromClientSize);
         // A key pressed for something else starts nothing.
         ActiveControl = No;
         FormClosed += (_, _) => { _tips.Dispose(); _said.TrySetResult(new(null)); };
