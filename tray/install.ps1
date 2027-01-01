@@ -6,8 +6,8 @@
 # For a new version tray/release.ps1 sets the two lines beneath.
 & {
     param([string]$File, [string]$To = "$env:LOCALAPPDATA\Programs\LiveStatusTray", [switch]$NoStart)
-    $Version = '0.23.0'
-    $Sha256 = '6EE6102B21DD761458BB8B42F7719A3F4E80F404089DAB78E53897CF85D61565'
+    $Version = '0.24.0'
+    $Sha256 = '4CA6F497FA7254E8AF908C055C2A0F5F40675B0DEAFBDAA0D688B7C170C84945'
 
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
