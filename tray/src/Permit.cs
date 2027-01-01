@@ -49,7 +49,7 @@ public static class Permit
             for (int n; (n = await from.ReadAsync(part, stop.Token).ConfigureAwait(false)) > 0;) { all.Write(part, 0, n); if (all.Length > Largest) return; }
             if (Read(all.ToArray(), 0) is null) return;
             using var pipe = new NamedPipeClientStream(".", name ?? PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
-            await pipe.ConnectAsync(500, stop.Token).ConfigureAwait(false);
+            await pipe.ConnectAsync(1000, stop.Token).ConfigureAwait(false);
             if (!IsMine(pipe.GetAccessControl())) return;
             await pipe.WriteAsync((byte[])[.. BitConverter.GetBytes((int)all.Length), .. all.ToArray()], stop.Token).ConfigureAwait(false);
             var said = new byte[1];
@@ -130,7 +130,9 @@ public sealed class Pleas(Func<Plea, bool> wants, Func<Plea, CancellationToken, 
     readonly SemaphoreSlim _one = new(1);
     int _waiting;
 
-    public void Start() => _ = Task.Run(async () =>
+    // Several lines are open at once: agents that work side by side ask in the same moment, and a tool waits only briefly for one.
+    public void Start() { for (var i = 0; i < MostWaiting; i++) _ = Task.Run(Listen); }
+    async Task Listen()
     {
         while (!_end.IsCancellationRequested)
         {
@@ -145,7 +147,7 @@ public sealed class Pleas(Func<Plea, bool> wants, Func<Plea, CancellationToken, 
             catch (OperationCanceledException) { pipe?.Dispose(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { pipe?.Dispose(); await Task.Delay(1000).ConfigureAwait(false); }
         }
-    });
+    }
     public void Dispose() => _end.Cancel();
 
     async Task Serve(NamedPipeServerStream pipe)

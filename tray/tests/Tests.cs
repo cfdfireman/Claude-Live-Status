@@ -1809,11 +1809,15 @@ Test("a question for permission: only a person's answer goes back to the tool, a
     var left = new TaskCompletionSource();
     Same("", Go(async (_, stop) => { try { await Task.Delay(20_000, stop); } catch (OperationCanceledException) { left.SetResult(); throw; } return Reply.Allow; }, patience: TimeSpan.FromMilliseconds(700)));
     Same(true, left.Task.Wait(5000));
-    // One at a time, and not more than five.
-    var (pipe, at, most, asked) = ($"live-status-test-{Environment.ProcessId}-many", 0, 0, 0);
-    using var many = new Pleas(_ => true, async (_, _) => { Interlocked.Increment(ref asked); most = Math.Max(most, Interlocked.Increment(ref at)); await Task.Delay(400); Interlocked.Decrement(ref at); return Reply.Allow; }, pipe); many.Start();
-    var all = Enumerable.Range(0, 7).Select(_ => Task.Run(async () => { using var to = new MemoryStream(); await Permit.Run(new MemoryStream(Asks(ByClaude(new { command = "x" }))), to, pipe); return to.Length > 0; })).ToArray();
-    Task.WaitAll(all); Same((1, 5, 5), (most, asked, all.Count(a => a.Result)));
+    // One at a time, and not more than five. Each comes once the one before it has arrived, and the first stays open until the last was turned away.
+    var (pipe, at, most, asked, came, open) = ($"live-status-test-{Environment.ProcessId}-many", 0, 0, 0, new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(), new TaskCompletionSource());
+    using var many = new Pleas(p => came.TryAdd(p.Text, true) || true, async (_, _) => { Interlocked.Increment(ref asked); most = Math.Max(most, Interlocked.Increment(ref at)); await open.Task; await Task.Delay(20); Interlocked.Decrement(ref at); return Reply.Allow; }, pipe); many.Start();
+    Task<bool> One(string what) => Task.Run(async () => { using var to = new MemoryStream(); await Permit.Run(new MemoryStream(Asks(ByClaude(new { command = what }))), to, pipe); return to.Length > 0; });
+    List<Task<bool>> all = []; for (var i = 0; i < 7; i++) { all.Add(One($"{i}")); Same(true, SpinWait.SpinUntil(() => came.ContainsKey($"{i}"), 10_000), $"{i} arrives"); Thread.Sleep(50); }
+    Same(true, Task.WaitAll([all[5], all[6]], 10_000)); open.SetResult();
+    Same("yes yes yes yes yes no no", string.Join(" ", Task.WhenAll(all).Result.Select(a => a ? "yes" : "no"))); Same((1, 5), (most, asked));
+    // And as many as that in the same moment.
+    Same(5, Task.WhenAll(Enumerable.Range(10, 5).Select(i => One($"{i}"))).Result.Count(a => a));
     // Something else that talks to it gets no answer but "none", and does it no harm.
     foreach (var junk in new byte[][] { [1, 2], [255, 255, 255, 255], [0, 0, 0, 0], [2, 0, 0, 0, 65, 66] })
     {
