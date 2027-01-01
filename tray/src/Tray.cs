@@ -223,7 +223,7 @@ sealed class Tray : ApplicationContext
     // Windows went from light to dark, or back.
     void Recolored(object? from, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
-        try { if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) _popup.BeginInvoke(() => { if (_settings.Theme == "system" && Look.Current() != _look) Recolor(); }); } catch (InvalidOperationException) { }
+        try { if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) _popup.BeginInvoke(() => { Draw(); if (_settings.Theme == "system" && Look.Current() != _look) Recolor(); }); } catch (InvalidOperationException) { }
     }
     Look.Theme _look = Look.Current();
 
@@ -351,7 +351,7 @@ sealed class Tray : ApplicationContext
     void Draw()
     {
         var before = _icon.Icon;
-        _icon.Icon = Look.Tray(_state, _step, SystemInformation.SmallIconSize.Width);
+        _icon.Icon = Look.Tray(_state, _step, SystemInformation.SmallIconSize.Width, Look.IsTaskbarLight());
         before?.Dispose();
     }
 

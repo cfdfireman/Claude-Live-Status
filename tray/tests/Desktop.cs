@@ -166,6 +166,45 @@ static partial class Picture
             }
     }
 
+    /// <summary>The icon by the clock in all its states, large and as large as Windows shows it, and what drawing it takes.</summary>
+    public static void Jars(string into)
+    {
+        Directory.CreateDirectory(into);
+        State[] states = [State.Working, State.Waiting, State.Maybe, State.Error, State.Idle, State.None];
+        string[] words = ["working", "needs you", "may need you", "stopped", "idle", "nothing"];
+        foreach (var isLight in new[] { false, true })
+        {
+            using var image = new Bitmap(660, 420);
+            using (var g = Graphics.FromImage(image))
+            {
+                g.Clear(isLight ? Color.FromArgb(226, 230, 236) : Color.FromArgb(44, 44, 48));
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor; g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                using var font = new Font("Segoe UI", 13, GraphicsUnit.Pixel); using var ink = new SolidBrush(isLight ? Color.Black : Color.White);
+                for (var i = 0; i < 6; i++)
+                {
+                    g.DrawString(words[i], font, ink, 14 + i * 108, 10);
+                    using (var big = Jar.Draw(states[i], 1, 80, isLight)) g.DrawImage(big, 12 + i * 108, 34, 80, 80);
+                    // Each pixel of the real one as a square of 5.
+                    using (var tiny = Jar.Draw(states[i], 1, 16, isLight)) g.DrawImage(tiny, 12 + i * 108, 130, 80, 80);
+                    var x = 12 + i * 108;
+                    foreach (var (size, n) in new[] { (16, 0), (20, 1), (24, 2), (32, 3) }) { using var real = Look.Tray(states[i], 1, size, isLight); g.DrawIcon(real, x + (n % 2) * 40, 232 + n / 2 * 44); }
+                }
+                for (var step = 0; step < 4; step++) { using var move = Jar.Draw(State.Working, step, 64, isLight); g.DrawImage(move, 12 + step * 80, 340, 64, 64); }
+            }
+            image.Save(Path.Combine(into, $"jar-{(isLight ? "light" : "dark")}.png"), ImageFormat.Png);
+        }
+        foreach (var size in new[] { 16, 32 })
+        {
+            double Of(int n, Action act) { act(); var clock = System.Diagnostics.Stopwatch.StartNew(); for (var i = 0; i < n; i++) act(); return clock.Elapsed.TotalMilliseconds / n; }
+            var turn = 0;
+            Console.WriteLine($"{size} pixels: the jar {Of(4000, () => Look.Tray(State.Working, turn++, size, false).Dispose()):0.000} ms, the old sign {Of(4000, () => { using var b = new Bitmap(size, size); using (var g = Graphics.FromImage(b)) Look.Sign(g, State.Working, turn++, new(0, 0, size, size)); using var i = Icon.FromHandle(b.GetHicon()); ((Icon)i.Clone()).Dispose(); DestroyIcon(i.Handle); }):0.000} ms");
+        }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
+    /// <summary>How many pictures (0) or windows, icons and menus (1) of Windows a program holds.</summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr process, int kind);
+
     static Island? _pill;
     public static void Redraw(int times) => OnScreen(() =>
     {
@@ -247,7 +286,7 @@ static partial class Picture
             me.Refresh();
             Console.WriteLine($"cpu {(me.TotalProcessorTime - cpu).TotalMilliseconds:0} ms in 10 s, memory {me.PrivateMemorySize64 >> 20} MB, handles {me.HandleCount}");
             double Cost(int n, Action act) { act(); var from = me.TotalProcessorTime; for (var i = 0; i < n; i++) act(); me.Refresh(); return Math.Round((me.TotalProcessorTime - from).TotalMilliseconds / n, 2); }
-            Console.WriteLine($"cpu for one turn {Cost(100, () => island.Turn(1))} ms, for the icon {Cost(100, () => Look.Tray(State.Working, 1, 16).Dispose())} ms, for idling 1 s {Cost(2, () => Wait(1000))} ms");
+            Console.WriteLine($"cpu for one turn {Cost(100, () => island.Turn(1))} ms, for the icon {Cost(100, () => Look.Tray(State.Working, 1, 16, false).Dispose())} ms, for idling 1 s {Cost(2, () => Wait(1000))} ms");
             foreach (var p in Tools.All().Where(p => p.IsThere())) Console.WriteLine($"  one look at {p.Name}: {Cost(40, () => p.Find(DateTimeOffset.UtcNow))} ms");
             settings.Island = false;
             island.Tell(watcher.Look(DateTimeOffset.UtcNow));

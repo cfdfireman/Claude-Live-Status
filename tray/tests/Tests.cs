@@ -73,7 +73,7 @@ if (args is ["memory"])
     }
     return 0;
 }
-if (args is ["icons", var iconsTo]) { Icons.Sheet(iconsTo); return 0; }
+if (args is ["icons", var iconsTo]) { Picture.Jars(iconsTo); return 0; }
 if (args is ["pills", var pillsTo]) { Picture.Pills(pillsTo); return 0; }
 if (args is ["cost"]) { Picture.Cost(); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
@@ -1403,6 +1403,60 @@ Test("taskbar: it is read beside, now and then, and what is known moves along me
     // Another place: what was known of the old one is worth nothing.
     var moved = bar with { At = new(0, 0, 1920, 48) }; Same((1570, null), At(22, moved)); Same((1570, null), At(23, moved));
     Same((60, null), At(40, new(new(0, 0, 60, 1080), 60, screen, screen)), "upright"); Same(4, reads);
+});
+Test("the jar by the clock: every state has a picture of its own at each size, also without color, and it moves only for work", () =>
+{
+    State[] states = [State.None, State.Idle, State.Working, State.Maybe, State.Waiting, State.Error];
+    // How light each pixel is over the taskbar: what is left where somebody sees no colors.
+    static int[] Grays(Bitmap b, int back) => [.. from y in Enumerable.Range(0, b.Height) from x in Enumerable.Range(0, b.Width) let c = b.GetPixel(x, y) select (int)((c.R * .3 + c.G * .59 + c.B * .11) * c.A / 255 + back * (255 - c.A) / 255.0)];
+    static double Apart(int[] a, int[] b) => a.Zip(b, (x, y) => Math.Abs(x - y)).Average();
+    foreach (var isLight in new[] { false, true })
+        foreach (var size in new[] { 16, 20, 24, 28, 32, 40, 48, 64 })
+        {
+            var (at, back) = ($"{size} pixels, {(isLight ? "light" : "dark")}", isLight ? 230 : 45);
+            var all = states.Select(s => { using var b = Jar.Draw(s, 0, size, isLight); Same((size, size), (b.Width, b.Height));
+                var seen = (from y in Enumerable.Range(0, size) from x in Enumerable.Range(0, size) where b.GetPixel(x, y).A > 60 select (x, y)).ToList();
+                Same(true, seen.Min(p => p.y) <= size / 12 && seen.Max(p => p.y) >= size - 1 - size / 12 && seen.Min(p => p.x) <= size / 6 && seen.Max(p => p.x) >= size - 1 - size / 6, $"{s} fills its place, {at}");
+                Same(true, b.GetPixel(0, 0).A < 20 && b.GetPixel(size - 1, 0).A < 20 && b.GetPixel(0, size - 1).A < 120, $"{s} has free corners, {at}");
+                return Grays(b, back); }).ToList();
+            for (var i = 0; i < all.Count; i++) for (var j = 0; j < i; j++) Same(true, Apart(all[i], all[j]) > 2.5, $"{states[i]} and {states[j]} without color, {at}: {Apart(all[i], all[j]):0.0}");
+            Same(states.Length + 1, Enum.GetValues<State>().Length, "no state is forgotten here");
+            Same(true, Moved(State.Quiet, 0).SequenceEqual(all[0]), "nothing recent is an empty jar too, " + at);
+            int[] Moved(State s, int step) { using var b = Jar.Draw(s, step, size, isLight); return Grays(b, back); }
+            Same(3, Enumerable.Range(0, Jar.Steps).Select(n => string.Join(",", Moved(State.Working, n))).Distinct().Count(), "up in two steps and down again, " + at);
+            Same(true, Moved(State.Working, 1).SequenceEqual(Moved(State.Working, 1 + Jar.Steps)), "round and round");
+            foreach (var s in states.Where(s => s != State.Working)) Same(true, Moved(s, 0).SequenceEqual(Moved(s, 1)), $"{s} stands still");
+        }
+});
+Test("the signs in the list: one of its own for each state, where it was asked for", () =>
+{
+    var seen = Enum.GetValues<State>().Select(s => { using var b = new Bitmap(48, 48); using (var g = Graphics.FromImage(b)) Look.Sign(g, s, 0, new(16, 16, 16, 16));
+        var on = (from y in Enumerable.Range(0, 48) from x in Enumerable.Range(0, 48) where b.GetPixel(x, y).A > 0 select (x, y, b.GetPixel(x, y).ToArgb())).ToList();
+        Same(true, on.Count > 40 && on.All(p => p.x is >= 16 and < 32 && p.y is >= 16 and < 32), $"{s} stays in its place"); return string.Join(",", on); }).ToList();
+    // Nothing found and nothing recent look the same.
+    Same((seen.Count - 1, seen[(int)State.None]), (seen.Distinct().Count(), seen[(int)State.Quiet]));
+});
+Test("the jar as an icon: as large as asked for, and nothing of it stays behind", () =>
+{
+    foreach (var size in new[] { 16, 24, 32 }) 
+    {
+        using var icon = Look.Tray(State.Waiting, 0, size, false); Same(new Size(size, size), icon.Size);
+        // What is kept is that of this state, step and taskbar, and no other.
+        foreach (var (state, step, isLight) in new[] { (State.Working, 0, false), (State.Working, 2, false), (State.Idle, 2, false), (State.Idle, 2, true), (State.Working, 4, false) })
+            using (var kept = Look.Tray(state, step, size, isLight)) using (var shown = new Bitmap(size, size)) using (var drawn = new Bitmap(size, size)) using (var jar = Jar.Draw(state, step, size, isLight))
+            {
+                // On a taskbar, by Windows itself: soft edges must not get darker on the way.
+                using (var g = Graphics.FromImage(shown)) { g.Clear(Color.FromArgb(44, 44, 48)); g.DrawIcon(kept, 0, 0); }
+                using (var g = Graphics.FromImage(drawn)) { g.Clear(Color.FromArgb(44, 44, 48)); g.DrawImageUnscaled(jar, 0, 0); }
+                Same(0, Enumerable.Range(0, size * size).Count(n => { var (a, b) = (shown.GetPixel(n % size, n / size), drawn.GetPixel(n % size, n / size)); return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) > 9; }), $"{state} {step} {isLight} {size}");
+            }
+    }
+    var me = System.Diagnostics.Process.GetCurrentProcess();
+    (int, int) Held() { GC.Collect(); GC.WaitForPendingFinalizers(); return (Picture.GetGuiResources(me.Handle, 0), Picture.GetGuiResources(me.Handle, 1)); }
+    Look.Tray(State.Working, 0, 16, false).Dispose(); var (pictures, icons) = Held();
+    for (var i = 0; i < 300; i++) Look.Tray(State.Working, i, 16, false).Dispose();
+    var (picturesNow, iconsNow) = Held();
+    Same(true, picturesNow - pictures < 20 && iconsNow - icons < 20, $"{pictures} and {icons} before, {picturesNow} and {iconsNow} after");
 });
 Test("the real taskbar of this computer tells where its things are", () =>
 {
@@ -4001,8 +4055,8 @@ static partial class Picture
                     {
                         using var b = new SolidBrush(back);
                         g.FillRectangle(b, i * 80, top, 80, 80);
-                        using var small = Look.Tray(states[i], 1, 16);
-                        using var big = Look.Tray(states[i], 1, 32);
+                        using var small = Look.Tray(states[i], 1, 16, top == 0);
+                        using var big = Look.Tray(states[i], 1, 32, top == 0);
                         g.DrawIcon(small, i * 80 + 8, top + 32);
                         g.DrawIcon(big, i * 80 + 36, top + 24);
                     }

@@ -3,14 +3,16 @@
 A small Windows app that shows in the system tray, and on a floating island if you like, which of your AI coding tools is at
 work: Claude Code, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Cline, Roo Code, Kilo Code and Hermes Agent. It is separate from the plugin: installing the plugin does not install it.
 
-| Icon | Meaning |
-|---|---|
-| turning arc | at least one tool is working |
-| yellow, `!` | a tool needs you |
-| yellow ring, `!` | a tool may need you: a call has had no answer for 20 seconds, which is an approval or a slow command |
-| red cross | a tool stopped with an error in the last 10 minutes |
-| green disc | idle |
-| gray ring | nothing recent, or nothing found |
+The icon is a glass jar of embers. In the list and on the island a smaller sign says the same.
+
+| The jar by the clock | Sign in the list | Meaning |
+|---|---|---|
+| orange embers that rise and fall | turning arc | at least one tool is working |
+| yellow, `!` in a disc | yellow, `!` | a tool needs you |
+| yellow, `!` in a ring | yellow ring, `!` | a tool may need you: a call has had no answer for 20 seconds, which is an approval or a slow command |
+| red, a cross | red cross | a tool stopped with an error in the last 10 minutes |
+| low green embers | green disc | idle |
+| empty, with a gray lid | gray ring | nothing recent, or nothing found |
 
 With several at once the most urgent one shows: needs you, may need you, error, then working. Click the icon for each tool's state,
 model and last activity. For Claude Code its steps show as well, with its agents and their own steps beneath. Where Claude or an

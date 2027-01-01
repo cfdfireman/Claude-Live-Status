@@ -6,6 +6,10 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.23.0:
+
+- **A new icon by the clock:** a glass jar of embers. They rise and fall while a tool works, stand low when all is done, and a badge shows when a tool needs you or has failed. It fits a light and a dark taskbar. The signs in the list and on the island stay as they were.
+
 New in 0.22.0:
 
 - **The list no longer gets stuck open.** It now also closes where Windows never gave it the focus, as soon as you click elsewhere.

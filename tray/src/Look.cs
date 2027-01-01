@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace LiveStatus;
@@ -31,8 +30,13 @@ public static class Look
     public static Theme OfTaskbar(Theme dark)
     {
         if (Choice != "system") return Choice == "dark" ? dark : Light;
+        return IsTaskbarLight() ? Light : dark;
+    }
+    /// <summary>As Windows has it, whatever was chosen for this app: the icon lies on the real taskbar.</summary>
+    public static bool IsTaskbarLight()
+    {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        return key?.GetValue("SystemUsesLightTheme") is 1 ? Light : dark;
+        return key?.GetValue("SystemUsesLightTheme") is 1;
     }
 
     public static Color Of(State state) => state switch
@@ -59,21 +63,44 @@ public static class Look
         return Color.FromArgb(255, Color.FromArgb(isDark ? dark : light));
     }
 
-    /// <summary>
-    /// The icon, told apart by shape as well as by color: a turning arc works, "!" needs you, a hollow one may, a cross failed, a full disc is
-    /// idle, a ring has nothing to show.
-    /// </summary>
-    public static Icon Tray(State state, int step, int size)
+    static readonly Dictionary<(State, int), byte[]> _jars = [];
+    static (int, bool) _jarsOf;
+
+    /// <summary>The icon by the clock, a jar of embers. Each picture of it is drawn once and kept, as it moves all the time while a tool works. Only for the window's thread.</summary>
+    public static Icon Tray(State state, int step, int size, bool isLight)
     {
-        using var image = new Bitmap(size, size);
-        using (var g = Graphics.FromImage(image)) Sign(g, state, step, new(0, 0, size, size));
-        var handle = image.GetHicon();
-        // A copy of its own, so that Windows' handle can be given back at once.
-        try { using var borrowed = Icon.FromHandle(handle); return (Icon)borrowed.Clone(); }
-        finally { DestroyIcon(handle); }
+        // Another scaling or another color of the taskbar: what was kept is of no use any more.
+        if (_jarsOf != (size, isLight)) { _jars.Clear(); _jarsOf = (size, isLight); }
+        var key = (state, state == State.Working ? step % Jar.Steps : 0);
+        if (!_jars.TryGetValue(key, out var file))
+        {
+            using var image = Jar.Draw(state, step, size, isLight);
+            file = _jars[key] = AsIcon(image);
+        }
+        return new(new MemoryStream(file), size, size);
     }
 
-    /// <summary>The same sign, drawn anywhere.</summary>
+    /// <summary>A picture as the file of an icon. Bitmap.GetHicon would be shorter, but makes every soft edge darker than it was drawn.</summary>
+    public static byte[] AsIcon(Bitmap image)
+    {
+        var (wide, tall) = (image.Width, image.Height);
+        // Behind the picture Windows wants a mask of one bit for each pixel, in rows of whole 4 bytes. How clear a pixel is stands in the picture, so it stays empty.
+        var mask = (wide + 31) / 32 * 4 * tall;
+        using var file = new MemoryStream();
+        using var to = new BinaryWriter(file);
+        foreach (var n in new short[] { 0, 1, 1 }) to.Write(n);
+        to.Write((byte)wide); to.Write((byte)tall); to.Write((short)0); to.Write((short)1); to.Write((short)32); to.Write(40 + wide * tall * 4 + mask); to.Write(22);
+        to.Write(40); to.Write(wide); to.Write(tall * 2); to.Write((short)1); to.Write((short)32);
+        for (var n = 0; n < 6; n++) to.Write(0);
+        for (var y = tall - 1; y >= 0; y--) for (var x = 0; x < wide; x++) to.Write(image.GetPixel(x, y).ToArgb());
+        to.Write(new byte[mask]);
+        return file.ToArray();
+    }
+
+    /// <summary>
+    /// The sign of a state in the list and on the island, told apart by shape as well as by color: a turning arc works, "!" needs you, a hollow
+    /// one may, a cross failed, a full disc is idle, a ring has nothing to show.
+    /// </summary>
     public static void Sign(Graphics g, State state, int step, Rectangle at)
     {
         var before = g.Save();
@@ -122,6 +149,4 @@ public static class Look
         }
         g.Restore(before);
     }
-
-    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
 }
