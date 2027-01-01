@@ -20,7 +20,12 @@ it runs in the background.
 An agent shows as in the plugin's panel: its trade and model, what it is doing, its task, the time so far and a bar. About how long is
 left, and how many steps are pending, stands beside it as soon as there is something to go by: the steps it has done, the progress
 it tells itself, or how long agents of its kind took before. It is a guess, marked with "≈".
-A session without a list of steps shows a rough guess from how long your earlier turns took, and says so.
+A session without a list of steps shows a rough guess from how long your earlier turns took after prompts of about this length, and the range in which half of such turns
+ended: "≈ 7 min left, often 4–10 min". The app checks such guesses against what really came; the settings show how often they were right, under "Time left" on the page General.
+
+**Go to it:** a session with a small arrow beside its name takes you to its window when you click it, and so does a click on a notification. Claude's desktop app, Claude Code in VS Code
+and Codex open at the very session where they have a link for it. Otherwise the window comes to the front, and you choose the tab yourself. Where the app can't tell which window it is, there is no arrow.
+The × puts a session away that is done, failed or needs you, until something new happens in it. Nothing is deleted.
 
 **What the plugin's panel shows, this list shows too:**
 
@@ -50,7 +55,7 @@ Right-click it for a short menu: **Show status**, **Open Emberjar** (or **Connec
 **Vault...** (with a server only), **Floating island**, **Settings...**, **Check for updates now** and **Quit**. All else stands in the settings, once.
 
 The floating island is a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full
-list, drag it anywhere, or onto the taskbar to pin it there. It never takes the keyboard from the window you work in, unless you set it to be on top
+list, drag it anywhere, or onto the taskbar to pin it there. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
 only when you click it.
 
 The settings have four pages. The window opens on the one you had open last, and Ctrl and Tab goes through them:
@@ -64,9 +69,13 @@ The settings have four pages. The window opens on the one you had open last, and
     running meanwhile. This can be switched off. A game in a window that does not fill the screen is not noticed: use "Only when I click it" there.
   - **Compact or expanded:** "When a tool starts working" lets the island open to the full list by itself. It closes again
     8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins.
+  - **Open it when the pointer rests on it**, off at first: the list opens without a click, and closes when the pointer leaves it.
+  - **Beside the step it shows** the time left, the time so far, the steps done, or nothing.
   - **Usual list size** undoes what you dragged at the edges of the list.
 - **Emberjar:** the connection with your own server, and what goes there (below).
-- **General:** a notification and a tone for "done" and "needs you", both off at first (if the plugin plays its own tone, you would hear both), light
+- **General:** a notification and a tone, both off at first (if the plugin plays its own tone, you would hear both), with a switch for each kind: done, needs you,
+  stopped with an error, may be stuck or full, and a usage limit that is used up or back. There is none for a session whose window is in front, unless you switch that off. "Do not disturb" keeps all of them quiet
+  for an hour, until 8 in the morning, or until you switch it off. Also light
   or dark colors or the same as Windows, the little figures, **Start with Windows**, off at first, and automatic updates.
   **Test with sample agents** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
   four agents, Codex, Copilot and Gemini, through every state in the table above. Press it again to stop. It writes sample session
@@ -95,6 +104,13 @@ longer than such commands do, and when the tool's memory is nearly full, so that
 **Android Studio:** Claude Code and Codex agents in it are seen by their own files. Whether a session runs in Android Studio is known
 for Claude Code; Codex may show under another name. The Gemini that is built into Android Studio writes nothing that can be read.
 
+**Permissions:** "Ask me here when a tool needs permission" in the settings under AI tools, off until you switch it on, lets you answer Claude Code and Codex from a window by the island. It shows all of what
+the tool wants to do, and you press "Allow once", "Deny" or "Answer there". Read it first: a yes runs it. No key says yes, the buttons count only after a second, and a long text has to be scrolled to its end before it can be allowed.
+Without an answer, which is after 110 seconds for Claude Code and 50 for Codex, the tool asks as it always does. It also asks by itself while its own window is in front, during games and full screens, and with "Do not disturb" on. Codex shows its own question only
+after the window here is gone. Questions with a choice of answers, and plans, stay in the tool. It adds one entry to
+`~/.claude/settings.json` and `~/.codex/hooks.json`; type `/hooks` in Codex once to allow it. It counts for sessions started after that. Nothing of it is kept or sent anywhere. What a rule of yours forbids stays forbidden.
+Denying was tried with the real Claude Code. Codex has not been tried yet.
+
 **Cursor hooks:** Cursor's own files name no model. "Exact status by hooks" in the settings adds two entries to
 `~/.cursor/hooks.json`, by which Cursor tells this app when a prompt is sent and when a turn ends. Your other hooks stay as they are,
 and the file as it was is kept beside it. The prompt is handed over too, but not kept. The Grok Build terminal agent reads the same
@@ -120,7 +136,7 @@ gives for it, and restarts when you are not looking at it. If the new version do
 in the settings under "Update automatically"; then run the command above again to update. A copy you built yourself does not
 update itself.
 
-To remove it, press "Disconnect" if it is connected to a server, turn off "Exact status by hooks" and "Start with Windows", quit it, and delete that folder and the
+To remove it, press "Disconnect" if it is connected to a server, turn off "Exact status by hooks", "Ask me here when a tool needs permission" and "Start with Windows", quit it, and delete that folder and the
 Start menu entry.
 
 ## Build it yourself
@@ -212,7 +228,7 @@ address, is not looked for.
 
 Only files on this computer, only for reading. Nothing of it is sent anywhere unless you pair it with a server of your own (above), and what was said only where you switched on the conversation history; else the only thing it asks the
 net for is a newer version of itself, and your own network for a server when you press "Find it on my network". For the status, what was said is not kept; of an agent's words only the lines are read in which it tells its progress or makes a suggestion.
-Kept are the model, the time and whether the turn is over, the count of tokens, the usage limits, the names of steps, agents, sessions and project
+Kept are the model, the time and whether the turn is over, how long your prompts and turns were, the count of tokens, the usage limits, the names of steps, agents, sessions and project
 folders, and for Claude Code what it is doing: the name of a file, or the few words Claude itself puts beside a command, never the
 command. Those stay in memory and are gone when the app ends.
 Suggestions never go to a server. What a tool looked up on the internet goes there only if you switch that on under Activity on your server's page. With each report goes how much of the processor, memory and disk is in use. Of a project's own files only its road map is read, from its folder.

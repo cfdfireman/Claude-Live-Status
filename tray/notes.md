@@ -6,6 +6,14 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.21.0:
+
+- **Go to the session:** click a session with a small arrow, or a notification, and its window comes to the front. Claude's desktop app, VS Code and Codex open at the very session where they can. The × puts a session away until something new happens in it.
+- **Notices as you want them:** a switch for each kind, news when a usage limit is used up or back, "Do not disturb", and none for the window you are in.
+- **Time left, more honest:** guesses go by the length of your prompt, show the range in which half of such turns ended, and the settings tell how often they were right. They are still rough.
+- **Allow or deny from the island:** Claude Code and Codex can ask you in a window here. Off until you switch on "Ask me here when a tool needs permission" in the settings under AI tools. Not tried with the real Codex yet.
+- **The island:** opens under a resting pointer if you like, stays at the edge you put it, and shows the time left, the time so far or the steps.
+
 New in 0.20.0:
 
 - **A shorter menu:** a right-click on the icon shows 7 entries at most, where there were 12. What you set once stands in the settings only: pin to the taskbar, notifications, Start with Windows, the usual list size and the test with sample agents.
