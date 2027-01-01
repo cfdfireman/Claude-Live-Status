@@ -885,6 +885,13 @@ Test("updates: whether there is none, or nobody could say", () =>
         if (i > 0) Thread.Sleep(2000);
         none = new Updater(exe, new(99, 0, 0)).Fetch("", stop.Token).Result;
     }
+    // It answers 60 questions an hour for each connection to the net. Once they are used up, this says nothing about the app.
+    if (!none.IsSure)
+    {
+        using var web = new HttpClient(); web.DefaultRequestHeaders.UserAgent.ParseAdd("LiveStatusTray");
+        using var limit = JsonDocument.Parse(web.GetStringAsync("https://api.github.com/rate_limit").Result);
+        if (limit.RootElement.GetProperty("resources").GetProperty("core").GetProperty("remaining").GetInt32() == 0) { Console.WriteLine("      not asked: GitHub's limit for this connection is used up"); return; }
+    }
     Same(new Updater.Answer(null, true), none, "needs the net:");
     Same(0, Directory.GetFiles(Path.GetDirectoryName(exe)!).Length);
     // A folder that is not there: found, but it cannot be laid down.
