@@ -13,8 +13,10 @@ public sealed class Island : Form
 {
     const int High = 36, Narrow = 120, Widest = 380, Lid = 18;
     static readonly Look.Theme Black = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
-    // Black on any Windows, as it always was, unless light was asked for.
-    Look.Theme Theme => _settings.IslandDocked ? Look.OfTaskbar(Black) : Look.Choice == "light" ? Look.Light : Black;
+    // Black on any Windows, as it always was, unless light or Emberjar warm was asked for.
+    Look.Theme Theme => _settings.IslandDocked ? Look.OfTaskbar(Black) : Look.Choice == "emberjar" ? Look.WarmPill : Look.Choice == "light" ? Look.Light : Black;
+    static readonly Color TaskbarDarkPill = Color.FromArgb(43, 43, 46);
+    string _hoverKey = "";
     readonly Settings _settings;
     readonly Hint _hint;
     Card[] _all = [], _cards = [];
@@ -249,9 +251,12 @@ public sealed class Island : Form
         var form = Fitting(widths, room);
         (_drawnFor, _covers) = ((bar?.Clock ?? 0, bar?.Apps), widths[form] > room);
         var wide = Steady(widths[form], Math.Max(room, widths[form]));
+        var isDark = Theme.Text.R > 128;
+        var pillFill = Look.Choice == "emberjar" ? Theme.Back : isDark ? TaskbarDarkPill : Color.FromArgb(255, 255, 255);
         return Drawn(wide, tall, tall / 2f, g =>
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var bg = new SolidBrush(pillFill)) g.FillRectangle(bg, 0, 0, wide, tall);
             var x = edge;
             if (tool == "") Look.Sign(g, state, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
             else Figure(g, tool, card!, state, x, tall, dpi);
@@ -260,9 +265,19 @@ public sealed class Island : Form
             {
                 var font = i == 0 ? name : small;
                 x += P(6);
-                TextRenderer.DrawText(g, word, font, new Rectangle(x, 0, Measure(word, font), tall), i == 1 && state <= State.Working || i == 2 ? Theme.Soft : Theme.Text, Painter.Left);
-                x += Measure(word, font);
+                var w = Measure(word, font);
+                if (i == 2)
+                {
+                    var badgeR = new Rectangle(x - P(3), (tall - P(16)) / 2, w + P(6), P(16));
+                    using var bp = Painter.Rounded(badgeR, P(8));
+                    using var bb = new SolidBrush(Color.FromArgb(isDark ? 48 : 30, Look.Of(state)));
+                    g.FillPath(bb, bp);
+                    TextRenderer.DrawText(g, word, font, badgeR, Look.Of(state), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                }
+                else TextRenderer.DrawText(g, word, font, new Rectangle(x, 0, w, tall), i == 1 && state <= State.Working ? Theme.Soft : Theme.Text, Painter.Left);
+                x += w;
             }
+            Rim(g, wide, tall, tall / 2f, state, isDark, dpi);
         });
     }
 
@@ -300,11 +315,13 @@ public sealed class Island : Form
         var whole = Painter.Tall(_cards, dpi) + P(6);
         var tall = _isOpen ? _sizing?.Height ?? Sizer.High(_settings, P(Lid) + whole, Math.Max(200, screen.Height - P(16)), dpi) : Pill(dpi);
         _scroll = _isOpen ? Math.Clamp(_scroll, 0, Math.Max(0, whole - (tall - P(Lid)))) : 0;
+        var topState = _cards.Length == 0 ? State.None : _cards.Max(c => c.State);
+        var isDark = Theme.Text.R > 128;
         return Drawn(wide, tall, _isOpen ? P(18) : tall / 2f, g =>
         {
             if (_isOpen)
             {
-                Painter.Draw(g, _cards, Theme, wide, P(Lid) - _scroll, dpi, _step);
+                Painter.Draw(g, _cards, Theme, wide, P(Lid) - _scroll, dpi, _step, _hoverKey);
                 Painter.Bar(g, Theme, new(0, P(Lid), wide - P(2), tall - P(Lid) - P(16)), whole - P(16), _scroll, dpi);
                 using (var lid = new SolidBrush(Theme.Back)) g.FillRectangle(lid, 0, 0, wide, P(Lid));
                 using var arrow = new Pen(Theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
@@ -312,6 +329,8 @@ public sealed class Island : Form
                 // It points to where the list goes when it closes.
                 var (foot, tip) = GrowsUp ? (P(7), P(12)) : (P(12), P(7));
                 g.DrawLines(arrow, [new Point(wide / 2 - P(7), foot), new(wide / 2, tip), new(wide / 2 + P(7), foot)]);
+                Painter.DrawQuickBar(g, Theme, new Rectangle(0, 0, wide, P(Lid)), dpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.IslandDocked, _hoverKey);
+                Rim(g, wide, tall, P(18), State.None, isDark, dpi);
             }
             else
             {
@@ -327,11 +346,44 @@ public sealed class Island : Form
                     x += Before(s.Name);
                     TextRenderer.DrawText(g, s.Name, name, new Rectangle(x, 0, w, tall), Theme.Text, Painter.Left);
                     x += w;
-                    if (s.About != "") TextRenderer.DrawText(g, s.About, small, new Rectangle(x + P(8), 0, wide - P(14) - x - P(8), tall), Theme.Soft, Painter.Left);
+                    if (s.About != "") TextRenderer.DrawText(g, s.About, small, new Rectangle(x + P(8), 0, wide - P(14) - x - P(8), tall), s.State is State.Waiting or State.Maybe ? Look.Of(s.State) : Theme.Soft, Painter.Left);
                     x += P(14);
                 }
+                if (parts.Count == 1 && parts[0].s.State == State.Working && ProgressOf(CardOf(parts[0].s.Name)) is { } share)
+                {
+                    var inset = P(16);
+                    var bw = Math.Max(P(10), wide - inset * 2);
+                    var bh = P(2.5f);
+                    var by = tall - P(3.5f);
+                    using var railP = Painter.Rounded(new RectangleF(inset, by, bw, bh), bh / 2f);
+                    using var rail = new SolidBrush(Color.FromArgb(isDark ? 36 : 26, Theme.Soft));
+                    g.FillPath(rail, railP);
+                    using var fillP = Painter.Rounded(new RectangleF(inset, by, Math.Max(P(5), (float)(bw * Math.Clamp(share, 0.04, 1))), bh), bh / 2f);
+                    using var fill = new SolidBrush(Look.Of(State.Working));
+                    g.FillPath(fill, fillP);
+                }
+                Rim(g, wide, tall, tall / 2f, topState, isDark, dpi);
             }
         });
+    }
+
+    static double? ProgressOf(Card? card)
+    {
+        if (card is null) return null;
+        if (card.Subs.FirstOrDefault(s => s.Mark == Mark.Head && s.Bar != "") is { Bar: { Length: > 0 } bar })
+            return bar.Count(ch => ch is 'd' or 'x') / (double)bar.Length;
+        return card.Subs.FirstOrDefault(s => s.Share is not null)?.Share;
+    }
+
+    static void Rim(Graphics g, int wide, int tall, float radius, State state, bool isDark, int dpi)
+    {
+        var isUrgent = state is State.Waiting or State.Maybe or State.Error;
+        var stroke = (isUrgent ? 1.5f : 1f) * dpi / 96f;
+        var inset = stroke / 2f + 0.25f;
+        var color = isUrgent ? Look.Of(state) : isDark ? Color.FromArgb(38, 255, 255, 255) : Color.FromArgb(32, 0, 0, 0);
+        using var path = Painter.Rounded(new RectangleF(inset, inset, wide - inset * 2, tall - inset * 2), Math.Max(1f, radius - inset));
+        using var pen = new Pen(color, stroke);
+        g.DrawPath(pen, path);
     }
 
     // Drawn as on a screen and then copied: right into a picture Windows draws text as if on black, which looks torn on a light island.
@@ -428,7 +480,16 @@ public sealed class Island : Form
         else if (key != "") { if (Painter.Leads(key)) (_isOpen, _opensItself, _hovers, _scroll, _isShut) = (false, false, false, 0, true); Painter.Press(key, hit); _cards = Painter.Shown(_all); }
         if (_isOpen && !wasOpen) ListOpened();
     }
-    (bool IsTop, string Key, Sub? Hit) At(int y, int x) => y < Painter.Px(Lid, DeviceDpi) ? (true, "", null) : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi, x, Width);
+    (bool IsTop, string Key, Sub? Hit) At(int y, int x)
+    {
+        var lid = Painter.Px(Lid, DeviceDpi);
+        if (y < lid)
+        {
+            if (x >= 0 && Painter.QuickAt(new Rectangle(0, 0, Width, lid), new Point(x, y), DeviceDpi) is { Length: > 0 } q) return (false, q, null);
+            return (true, "", null);
+        }
+        return Painter.At(_cards, y - lid + _scroll, DeviceDpi, x, Width);
+    }
 
     // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
     Point Place(Size size)
@@ -511,7 +572,14 @@ public sealed class Island : Form
     {
         base.OnMouseMove(e);
         if (_settings.IslandHovers) _hover.Enabled = true;
-        if (!_isPressed) { if (_isOpen || !_settings.IslandDocked) _hint.Of(_isOpen ? At(e.Y, e.X).Key : ""); else _hint.Say(InFull); Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
+        if (!_isPressed)
+        {
+            var nextHover = _isOpen ? At(e.Y, e.X).Key : "";
+            if (_isOpen && nextHover != _hoverKey) { _hoverKey = nextHover; Draw(); }
+            if (_isOpen || !_settings.IslandDocked) _hint.Of(nextHover); else _hint.Say(InFull);
+            Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand;
+            return;
+        }
         var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
         if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
         _isMoved = true;

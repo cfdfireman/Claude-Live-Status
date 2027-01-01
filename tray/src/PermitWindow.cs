@@ -13,6 +13,8 @@ public sealed class PermitWindow : Form
     readonly Plea _plea;
     readonly Func<DateTimeOffset> _now;
     readonly DateTimeOffset _since;
+    readonly Panel _timerBar;
+    readonly Panel _timerFill;
     bool _isRead;
     public TextBox What { get; }
     public Label Word { get; }
@@ -60,6 +62,7 @@ public sealed class PermitWindow : Form
         (FormBorderStyle, ShowIcon, ShowInTaskbar, MinimizeBox, MaximizeBox) = (FormBorderStyle.FixedDialog, false, true, false, false);
         Font = new Font("Segoe UI", 9.75f);
         (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.Manual);
+        var isDark = LiveStatus.Look.Current() != LiveStatus.Look.Light;
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(18, 14, 18, 14) };
         Label Say(string text, Font? font = null)
         {
@@ -68,7 +71,10 @@ public sealed class PermitWindow : Form
             all.Controls.Add(l);
             return l;
         }
-        Say($"{plea.By} wants to use {plea.Tool}", new Font("Segoe UI", 12, FontStyle.Bold));
+        var banner = new Panel { Size = new(500, 44), Margin = new(0, 0, 0, 10), BackColor = isDark ? Color.FromArgb(56, 42, 24) : Color.FromArgb(253, 242, 220), Padding = new(12, 8, 12, 8) };
+        banner.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 4, BackColor = LiveStatus.Look.Of(State.Waiting) });
+        banner.Controls.Add(new Label { Text = Wish.Plain($"PERMISSION  ·  {plea.By} wants to use {plea.Tool}"), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new(10, 0, 0, 0), Font = new Font("Segoe UI Semibold", 11), UseMnemonic = false });
+        all.Controls.Add(banner);
         Say(plea.Folder == "" ? "It did not say in which folder." : $"In: {plea.Folder}");
         What = new()
         {
@@ -76,10 +82,17 @@ public sealed class PermitWindow : Form
             AccessibleName = "What it wants to do", MaxLength = 0,
         };
         all.Controls.Add(What);
+        _timerBar = new Panel { Size = new(500, 5), Margin = new(0, 0, 0, 6), BackColor = isDark ? Color.FromArgb(62, 58, 55) : Color.FromArgb(228, 224, 218) };
+        _timerFill = new Panel { Size = new(500, 5), BackColor = LiveStatus.Look.Of(State.Waiting) };
+        _timerBar.Controls.Add(_timerFill);
+        all.Controls.Add(_timerBar);
         Word = Say(" ");
         var row = new FlowLayoutPanel { AutoSize = true, Margin = new(0, 2, 0, 0) };
         // The first one is where the keyboard is, should the window get it: that one decides nothing.
         foreach (var b in new[] { There, Deny, Allow }) { (b.AutoSize, b.MinimumSize, b.Margin) = (true, new(110, 32), new(0, 0, 8, 0)); row.Controls.Add(b); }
+        Allow.FlatStyle = FlatStyle.Flat;
+        Allow.FlatAppearance.BorderColor = LiveStatus.Look.Accent(isDark);
+        Allow.FlatAppearance.BorderSize = 1;
         all.Controls.Add(row);
         _tips.SetToolTip(Allow, "It does this once. The next time it asks again.");
         _tips.SetToolTip(Deny, "It does not do this, and is told to ask you what to do instead.");
@@ -110,6 +123,8 @@ public sealed class PermitWindow : Form
         Deny.Enabled = spent >= Settles;
         Allow.Enabled = spent >= Settles && _isRead && _plea.IsWhole;
         var left = Math.Max(0, (int)Math.Ceiling((_plea.Patience - spent).TotalSeconds));
+        var ratio = _plea.Patience.TotalSeconds > 0 ? Math.Clamp((_plea.Patience - spent).TotalSeconds / _plea.Patience.TotalSeconds, 0, 1) : 0;
+        _timerFill.Width = (int)Math.Round(_timerBar.Width * ratio);
         Word.Text = (!_plea.IsWhole ? "This is too long to show all of it, so it can only be allowed there. " : !_isRead ? "There is more: scroll to the end before you can allow it. " : "") + $"Without an answer it asks there in {left} s.";
     }
 }

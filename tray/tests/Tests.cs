@@ -3867,6 +3867,38 @@ Test("tools on tasks: the settings window switches it on, and takes only project
     var paired = new Settings { HubUrl = "https://jar", HubToken = "t", Runs = true }; using (var p = new SettingsWindow(paired, Tools.All(), () => { }, new Hub(paired, "t", new FakeWeb()), []) { Opacity = 0, ShowInTaskbar = false }) { p.Show(); p.Go(SettingsWindow.Server); Same(true, p.Starts.Checked); Picture.All(p).OfType<Button>().Single(b => b.Text == "Disconnect").PerformClick(); Same((false, false, ""), (paired.Runs, p.Starts.Checked, paired.HubToken)); }
     var again = new Settings { Runs = true }; Same(null, new Hub(again, "t", new FakeWeb { Answer = "{\"token\":\"n\"}" }).Join("jar:8420", "x").Result); Same(("n", false), (again.HubToken, again.Runs));
 }));
+Test("Emberjar warm theme, quick-action bar and server security badge", () => Picture.OnScreen(() =>
+{
+    Same("emberjar", Settings.Read("{\"Theme\":\"emberjar\"}").Theme);
+    Look.Use("emberjar");
+    Same((Look.Warm, Look.WarmPill), (Look.Current(), Look.OfTaskbar(Look.Dark)));
+    Look.Use("system");
+    // Quick-action bar hit-testing, hints, drawing and dispatch.
+    var area = new Rectangle(0, 0, 400, 30);
+    var hits = new[] { 380, 353, 326, 299 }.Select(x => Painter.QuickAt(area, new Point(x, 15), 96)).ToArray();
+    Same("quick:settings|quick:pin|quick:quiet|quick:hub", string.Join("|", hits));
+    Same("", Painter.QuickAt(area, new Point(40, 15), 96));
+    foreach (var k in hits) Same(true, Painter.HintOf(k).Length > 5, k);
+    var fired = new List<string>();
+    var before = Painter.Quick; Painter.Quick = fired.Add;
+    try { foreach (var k in hits) Painter.Press(k, null); } finally { Painter.Quick = before; }
+    Same("settings|pin|quiet|hub", string.Join("|", fired));
+    using (var bmp = new Bitmap(400, 30)) using (var g = Graphics.FromImage(bmp))
+    {
+        Painter.DrawQuickBar(g, Look.Warm, area, 96, hasServer: true, isQuiet: true, isPinned: true, hover: "quick:hub", withLine: true);
+        Painter.DrawQuickBar(g, Look.Light, area, 96, hasServer: false, isQuiet: false, isPinned: false, hover: "", withLine: false);
+    }
+    // Security badge on Server tab reflects HTTP vs HTTPS.
+    foreach (var (url, want) in new[] { ("http://jar.lan:8420", "HTTP · Unencrypted"), ("https://jar.lan:8420", "HTTPS · Encrypted") })
+    {
+        var s = new Settings { HubUrl = url, HubToken = "k" };
+        using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false };
+        w.Show();
+        var badge = Picture.All(w).OfType<Label>().Single(l => l.Name == "HubSecurity");
+        Same((true, want), (badge.Visible, badge.Text));
+        Same(4, w.Colors.Items.Count);
+    }
+}));
 
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

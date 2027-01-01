@@ -20,8 +20,8 @@ public sealed class SettingsWindow : Form
 
     /// <summary>What each thing here does, where the pointer rests on it.</summary>
     public ToolTip Tips { get; } = new() { AutoPopDelay = 20_000, InitialDelay = 400 };
-    /// <summary>Light, dark or as Windows is.</summary>
-    public ComboBox Colors { get; } = Choice("Colors", 140, "Same as Windows", "Light", "Dark");
+    /// <summary>Light, dark, Emberjar warm or as Windows is.</summary>
+    public ComboBox Colors { get; } = Choice("Colors", 150, "Same as Windows", "Light", "Dark", "Emberjar warm");
     /// <summary>How good the guesses at the time left were.</summary>
     public Label Guesses { get; private set; } = null!;
     public void Tell((int Turns, double Close, double Within)? good) => Guesses.Text = "Where a tool keeps no list of steps, the time left is guessed from your earlier turns, and the range beside it is where half of such turns ended. "
@@ -281,9 +281,9 @@ public sealed class SettingsWindow : Form
         Allow();
 
         Head(page, "Look", null);
-        string[] themes = ["system", "light", "dark"];
-        Tips.SetToolTip(Colors, "Light or dark, for the list, the island and this window.");
-        Follow(Colors, Array.IndexOf(themes, _settings.Theme), n => _settings.Theme = themes[n]);
+        string[] themes = ["system", "light", "dark", "emberjar"];
+        Tips.SetToolTip(Colors, "Light, dark, Emberjar warm, or same as Windows, for the list, the island and this window.");
+        Follow(Colors, Math.Max(0, Array.IndexOf(themes, _settings.Theme)), n => _settings.Theme = themes[n]);
         var often = Choice("Animation updates per second", 140, "1", "2", "3", "4", "5");
         Tips.SetToolTip(often, "How often the icon, the island and the figures move. Less often spares the processor.");
         Follow(often, _settings.Refresh - 1, n => _settings.Refresh = n + 1);
@@ -334,6 +334,8 @@ public sealed class SettingsWindow : Form
         page.Controls.Add(row);
         var word = new Label { Name = "HubWord", AutoSize = true, MinimumSize = new(Wide, 20), MaximumSize = new(Wide, 0), Margin = new(0, 2, 0, 0) };
         page.Controls.Add(word);
+        var badge = new Label { Name = "HubSecurity", AutoSize = true, Padding = new(6, 2, 6, 2), Margin = new(0, 2, 0, 2), Font = new Font("Segoe UI Semibold", 8.5f), Visible = false };
+        page.Controls.Add(badge);
         // This one changes every second: always with room for two lines, so that nothing below it moves.
         var sent = new Label { Name = "HubReports", AutoSize = false, Size = new(Wide, 40), Margin = new(0, 0, 0, 0), ForeColor = SystemColors.GrayText };
         Tips.SetToolTip(sent, "This PC looks once a second how your AI tools are. It tells your server when something changed, or else every 15 seconds.");
@@ -360,10 +362,22 @@ public sealed class SettingsWindow : Form
 
         var look = new System.Windows.Forms.Timer { Interval = 1000 };
         // The address too: the server may have moved. And its page may have switched docs or the history meanwhile.
+        void PaintBadge()
+        {
+            var isPaired = _settings.HubUrl != "";
+            badge.Visible = isPaired;
+            if (!isPaired) return;
+            var isHttps = _settings.HubUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            var isDark = Look.Current() != Look.Light;
+            badge.Text = isHttps ? "HTTPS · Encrypted" : "HTTP · Unencrypted";
+            badge.ForeColor = isHttps ? Look.Of(State.Idle) : Look.Of(State.Waiting);
+            badge.BackColor = isHttps ? (isDark ? Color.FromArgb(30, 52, 42) : Color.FromArgb(228, 245, 236)) : (isDark ? Color.FromArgb(58, 44, 24) : Color.FromArgb(253, 241, 217));
+        }
         look.Tick += (_, _) =>
         {
             if (_settings.HubUrl == "" || !act.Enabled) return;
             (word.Text, url.Text, sent.Text) = (hub.Word, _settings.HubUrl, hub.Reports.Words(DateTimeOffset.UtcNow));
+            PaintBadge();
             // What was chosen there is only shown here, not chosen once more.
             if (DocsHook.On(_hooks).Length > 0 is var isOn && isOn != Docs.Checked) Follow(Docs, isOn);
             if (_settings.First is { } isFirst && isFirst != First.Checked) Follow(First, isFirst);
@@ -397,6 +411,7 @@ public sealed class SettingsWindow : Form
             Tips.SetToolTip(open, Hub.Page(_settings));
             open.Text = isPaired ? "Open Emberjar in your browser" : "What it is and how to set it up";
             (before.Visible, find.Visible, sent.Visible, last.Visible, tools.Visible, rest.Visible) = (!isPaired, !isPaired, isPaired, isPaired, isPaired, isPaired);
+            PaintBadge();
             sent.Text = hub.Reports.Words(DateTimeOffset.UtcNow);
             docs.Visible = Docs.Enabled = isPaired || Docs.Checked;
             (Talk.Enabled, connect.Enabled, look.Enabled) = (isPaired, isPaired && hub.Setup is not null, isPaired);
@@ -520,7 +535,7 @@ public sealed class SettingsWindow : Form
     static TableLayoutPanel Column() => new() { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
     static Button Push(string name, string text, int wide) => new() { Name = name, Text = text, AutoSize = true, MinimumSize = new(wide, 29), Margin = new(0, 6, 0, 0) };
     static LinkLabel Link(string name, string text) => new() { Name = name, Text = text, AutoSize = true, Margin = new(0, 2, 18, 0), LinkColor = Accent };
-    static Color Accent => Look.Current() == Look.Dark ? Color.FromArgb(130, 185, 255) : Color.FromArgb(0, 90, 180);
+    static Color Accent => Look.Accent(Look.Current() != Look.Light);
     /// <summary>A word on how something went. It takes no room while there is none.</summary>
     static Label Words(string name) => new() { Name = name, AutoSize = true, MaximumSize = new(Wide, 0), Margin = new(0, 4, 0, 0) };
     static void Tell(Label word, string text) => (word.Text, word.Visible) = (text, text != "");

@@ -9,18 +9,25 @@ public static class Look
     public sealed record Theme(Color Back, Color Text, Color Soft, Color Line);
     public static readonly Theme Light = new(Color.FromArgb(250, 249, 246), Color.FromArgb(28, 27, 25), Color.FromArgb(103, 100, 94), Color.FromArgb(226, 223, 216));
     public static readonly Theme Dark = new(Color.FromArgb(38, 37, 35), Color.FromArgb(242, 240, 235), Color.FromArgb(170, 166, 158), Color.FromArgb(62, 60, 57));
+    /// <summary>Optional warm plum-espresso palette matching Emberjar's web UI.</summary>
+    public static readonly Theme Warm = new(Color.FromArgb(33, 21, 27), Color.FromArgb(251, 238, 232), Color.FromArgb(195, 164, 166), Color.FromArgb(75, 50, 60));
+    public static readonly Theme WarmPill = new(Color.FromArgb(29, 18, 23), Color.FromArgb(251, 238, 232), Color.FromArgb(195, 164, 166), Color.FromArgb(75, 50, 60));
 
-    /// <summary>light, dark, or system.</summary>
+    /// <summary>Emberjar's coral accent color for tabs, links and emphasized controls.</summary>
+    public static Color Accent(bool isDark) => isDark ? Color.FromArgb(255, 122, 82) : Color.FromArgb(201, 49, 29);
+
+    /// <summary>light, dark, emberjar, or system.</summary>
     public static string Choice { get; private set; } = "system";
     /// <summary>From now on in these colors. Windows that are open already have to be made anew.</summary>
     public static void Use(string choice)
     {
         Choice = choice;
-        Application.SetColorMode(choice switch { "light" => SystemColorMode.Classic, "dark" => SystemColorMode.Dark, _ => SystemColorMode.System });
+        Application.SetColorMode(choice switch { "light" => SystemColorMode.Classic, "dark" or "emberjar" => SystemColorMode.Dark, _ => SystemColorMode.System });
     }
 
     public static Theme Current()
     {
+        if (Choice == "emberjar") return Warm;
         if (Choice != "system") return Choice == "dark" ? Dark : Light;
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return key?.GetValue("AppsUseLightTheme") is 0 ? Dark : Light;
@@ -29,6 +36,7 @@ public static class Look
     /// <summary>The colors of the taskbar: Windows has a choice of its own for it.</summary>
     public static Theme OfTaskbar(Theme dark)
     {
+        if (Choice == "emberjar") return WarmPill;
         if (Choice != "system") return Choice == "dark" ? dark : Light;
         return IsTaskbarLight() ? Light : dark;
     }

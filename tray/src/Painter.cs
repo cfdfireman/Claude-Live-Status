@@ -17,20 +17,123 @@ public static class Painter
         else if (!Opened.Remove(key)) Opened.Add(key);
     }
 
-    const string Copying = "copy:", Going = "go:", Hiding = "hide:";
-    /// <summary>Leads to a session's window, and puts one away. The tray says how.</summary>
+    const string Copying = "copy:", Going = "go:", Hiding = "hide:", Quicks = "quick:";
+    /// <summary>Height of the slim quick-action footer bar at 100 % scaling.</summary>
+    public const int BarHigh = 30;
+    /// <summary>Leads to a session's window, puts one away, or runs a quick action. The tray says how.</summary>
     public static Action<Seat> Go { get; set; } = seat => Jump.To(seat);
     public static Action<string> Hide { get; set; } = _ => { };
+    public static Action<string> Quick { get; set; } = _ => { };
     /// <summary>What a click on what At found does.</summary>
     public static void Press(string key, Sub? hit)
     {
         if (Leads(key)) { if (hit?.Seat is { } seat) Go(seat); }
         else if (key.StartsWith(Hiding, StringComparison.Ordinal)) Hide(key[Hiding.Length..]);
+        else if (key.StartsWith(Quicks, StringComparison.Ordinal)) Quick(key[Quicks.Length..]);
         else if (key != "") Toggle(key);
     }
     public static bool Leads(string key) => key.StartsWith(Going, StringComparison.Ordinal);
     public static string HintOf(string key) => Leads(key) ? "Goes to the window this runs in." : key.StartsWith(Hiding, StringComparison.Ordinal) ? "Puts it away until something new happens in it."
-        : key.StartsWith(Copying, StringComparison.Ordinal) ? "Copies it." : "";
+        : key.StartsWith(Copying, StringComparison.Ordinal) ? "Copies it."
+        : key switch { "quick:hub" => "Opens Emberjar in your browser, or server settings if not connected.", "quick:quiet" => "Toggles Do not disturb for an hour.", "quick:pin" => "Pins or unpins the island on the taskbar.", "quick:settings" => "Opens Settings.", _ => "" };
+
+    static readonly string[] QuickIds = ["hub", "quiet", "pin", "settings"];
+    /// <summary>Hit-tests the four compact quick-action buttons aligned to the right of a strip.</summary>
+    public static string QuickAt(Rectangle area, Point p, int dpi)
+    {
+        if (!area.Contains(p)) return "";
+        var slot = Px(24, dpi);
+        var gap = Px(3, dpi);
+        var right = area.Right - Px(8, dpi);
+        for (var i = QuickIds.Length - 1; i >= 0; i--)
+        {
+            var r = new Rectangle(right - slot, area.Y + (area.Height - Px(20, dpi)) / 2, slot, Px(20, dpi));
+            if (r.Contains(p)) return Quicks + QuickIds[i];
+            right -= slot + gap;
+        }
+        return "";
+    }
+
+    /// <summary>Draws four quiet icon buttons (Emberjar, Do not disturb, Pin, Settings) aligned to the right of a strip.</summary>
+    public static void DrawQuickBar(Graphics g, Look.Theme theme, Rectangle area, int dpi, bool hasServer, bool isQuiet, bool isPinned, string hover = "", bool withLine = false)
+    {
+        var isDark = theme.Text.R > 128;
+        if (withLine)
+        {
+            using var sep = new Pen(theme.Line, Px(1, dpi));
+            g.DrawLine(sep, area.Left + Px(Edge, dpi), area.Top, area.Right - Px(Edge, dpi), area.Top);
+        }
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var slot = Px(24, dpi);
+        var high = Px(20, dpi);
+        var gap = Px(3, dpi);
+        var right = area.Right - Px(8, dpi);
+        var u = dpi / 96f;
+        for (var i = QuickIds.Length - 1; i >= 0; i--)
+        {
+            var id = QuickIds[i];
+            var key = Quicks + id;
+            var r = new Rectangle(right - slot, area.Y + (area.Height - high) / 2, slot, high);
+            var isHot = hover == key;
+            var isOn = id == "quiet" && isQuiet || id == "pin" && isPinned;
+            if (isHot || isOn)
+            {
+                using var path = Rounded(r, Px(5, dpi));
+                using var bg = new SolidBrush(isOn ? Color.FromArgb(isDark ? 48 : 34, id == "quiet" ? Look.Of(State.Waiting) : Look.Accent(isDark)) : Color.FromArgb(isDark ? 30 : 20, theme.Text));
+                g.FillPath(bg, path);
+            }
+            var inkColor = isOn ? (id == "quiet" ? Look.Of(State.Waiting) : Look.Accent(isDark)) : isHot ? theme.Text : id == "hub" && !hasServer ? Color.FromArgb(140, theme.Soft) : theme.Soft;
+            using var pen = new Pen(inkColor, 1.4f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            var (cx, cy) = (r.X + r.Width / 2f, r.Y + r.Height / 2f);
+            if (id == "hub")
+            {
+                // Small box with diagonal external arrow.
+                g.DrawLines(pen, [new PointF(cx - 1 * u, cy - 4 * u), new(cx - 4.5f * u, cy - 4 * u), new(cx - 4.5f * u, cy + 4.5f * u), new(cx + 4 * u, cy + 4.5f * u), new(cx + 4 * u, cy + 1 * u)]);
+                g.DrawLines(pen, [new PointF(cx + 1 * u, cy - 4.5f * u), new(cx + 4.5f * u, cy - 4.5f * u), new(cx + 4.5f * u, cy - 1 * u)]);
+                g.DrawLine(pen, cx - 0.5f * u, cy + 0.5f * u, cx + 4.2f * u, cy - 4.2f * u);
+            }
+            else if (id == "quiet")
+            {
+                // Crescent moon / quiet bell icon.
+                g.DrawArc(pen, cx - 4.2f * u, cy - 4.2f * u, 8.4f * u, 8.4f * u, 35, 250);
+                if (isQuiet) g.DrawLine(pen, cx - 4.5f * u, cy - 4.5f * u, cx + 4.5f * u, cy + 4.5f * u);
+                else g.DrawArc(pen, cx - 1.5f * u, cy - 3.5f * u, 6.5f * u, 6.5f * u, 110, 140);
+            }
+            else if (id == "pin")
+            {
+                // Minimal pushpin.
+                g.DrawLine(pen, cx - 3 * u, cy - 3.8f * u, cx + 3 * u, cy - 3.8f * u);
+                g.DrawLine(pen, cx - 2 * u, cy - 3.8f * u, cx - 2.6f * u, cy + 0.6f * u);
+                g.DrawLine(pen, cx + 2 * u, cy - 3.8f * u, cx + 2.6f * u, cy + 0.6f * u);
+                g.DrawLine(pen, cx - 3.8f * u, cy + 0.8f * u, cx + 3.8f * u, cy + 0.8f * u);
+                g.DrawLine(pen, cx, cy + 0.8f * u, cx, cy + 4.8f * u);
+            }
+            else
+            {
+                // Minimal gear circle with spokes.
+                g.DrawEllipse(pen, cx - 2.4f * u, cy - 2.4f * u, 4.8f * u, 4.8f * u);
+                for (var a = 0; a < 6; a++)
+                {
+                    var rad = a * MathF.PI / 3f;
+                    g.DrawLine(pen, cx + MathF.Cos(rad) * 3.1f * u, cy + MathF.Sin(rad) * 3.1f * u, cx + MathF.Cos(rad) * 4.8f * u, cy + MathF.Sin(rad) * 4.8f * u);
+                }
+            }
+            right -= slot + gap;
+        }
+    }
+
+    public static GraphicsPath Rounded(RectangleF r, float radius)
+    {
+        var p = new GraphicsPath();
+        var d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
+        if (d <= 0.5f) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
     static string _copied = "";
     /// <summary>Puts words on the clipboard, and tells whether that worked: another program may hold on to it.</summary>
     public static Func<string, bool> Copy { get; set; } = words =>
@@ -96,14 +199,18 @@ public static class Painter
         g.FillRectangle(fill, at.Right - Px(6, dpi), y, Px(3, dpi), high);
     }
 
-    public static void Draw(Graphics g, Card[] cards, Look.Theme theme, int wide, int top, int dpi, int step = 0)
+    public static void Draw(Graphics g, Card[] cards, Look.Theme theme, int wide, int top, int dpi, int step = 0, string hover = "")
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        var isDark = theme.Text.R > 128;
         using var name = new Font("Segoe UI Semibold", P(15), GraphicsUnit.Pixel);
         using var title = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
         using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
         using var line = new Pen(theme.Line, P(1));
-        using var back = new SolidBrush(Color.FromArgb(theme.Text.R > 128 ? 16 : 11, theme.Text));
+        using var cardBorder = new Pen(Color.FromArgb(isDark ? 95 : 130, theme.Line), 1f);
+        using var back = new SolidBrush(Color.FromArgb(isDark ? 22 : 12, theme.Text));
+        using var hoverBrush = new SolidBrush(Color.FromArgb(isDark ? 22 : 16, theme.Text));
+        using var treePen = new Pen(Color.FromArgb(isDark ? 95 : 110, theme.Line), Math.Max(1f, 1.2f * dpi / 96f));
         var now = DateTimeOffset.UtcNow;
         var end = (int)g.VisibleClipBounds.Bottom;
         for (var i = 0; i < cards.Length; i++)
@@ -130,21 +237,49 @@ public static class Painter
                 from = P(Edge + 58);
             }
             else Look.Sign(g, c.State, step, new(P(Edge), top + P(14), P(16), P(16)));
-            Pair(from, wide - P(Edge), name, c.Name, theme.Text, small, c.Word, theme.Text, top + P(11), P(22));
+            // State pill badge on the right when a tool has an active word.
+            if (c.Word != "" && c.State >= State.Idle)
+            {
+                var w = Wide(c.Word, small);
+                var pillW = w + P(12);
+                var pillR = new Rectangle(wide - P(Edge) - pillW, top + P(12), pillW, P(19));
+                var stColor = Look.Of(c.State);
+                using var pillPath = Rounded(pillR, P(9));
+                using var pillBg = new SolidBrush(Color.FromArgb(isDark ? 42 : 28, stColor));
+                g.FillPath(pillBg, pillPath);
+                TextRenderer.DrawText(g, c.Name, name, new Rectangle(from, top + P(11), pillR.Left - from - P(8), P(22)), theme.Text, Left);
+                TextRenderer.DrawText(g, c.Word, small, pillR, c.State == State.Idle ? theme.Soft : stColor, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            else Pair(from, wide - P(Edge), name, c.Name, theme.Text, small, c.Word, theme.Text, top + P(11), P(22));
             var about = c.Source == "" ? c.Main : $"{c.Main} · {c.Source}";
             Pair(from, wide - P(Edge), small, about, theme.Soft, small, Cards.Ago(c.LastAt, now), theme.Soft, top + P(35), P(18));
-            // Each session on a field of its own, with a bar in the color of its state.
-            g.SmoothingMode = SmoothingMode.None;
+            // Each session on a softly rounded card of its own, with a clipped state stripe on the left.
             foreach (var (y, high, state) in blocks)
             {
-                g.FillRectangle(back, P(Edge - 4), top + y, wide - 2 * P(Edge - 4), high);
+                var cardRect = new RectangleF(P(Edge - 4), top + y, wide - 2 * P(Edge - 4), high);
+                using var cardPath = Rounded(cardRect, P(7));
+                g.FillPath(back, cardPath);
+                var saved = g.Save();
+                g.SetClip(cardPath, CombineMode.Intersect);
                 using var bar = new SolidBrush(Look.Of(state));
-                g.FillRectangle(bar, P(Edge - 4), top + y, P(3), high);
+                g.FillRectangle(bar, cardRect.X, cardRect.Y, P(3.5f), cardRect.Height);
+                g.Restore(saved);
+                g.DrawPath(cardBorder, cardPath);
             }
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             foreach (var (s, y, high, isIn) in lines)
             {
                 if (top + y + high < 0 || top + y > end) continue;
+                var rowKey = s.Copy != "" ? Copying + s.Copy : s.Mark != Mark.Head ? s.Key : s.Seat is not null ? Going + s.Of : "";
+                if (hover != "" && rowKey == hover)
+                {
+                    using var hp = Rounded(new RectangleF(P(Edge), top + y + 1, wide - 2 * P(Edge), high - 2), P(4));
+                    g.FillPath(hoverBrush, hp);
+                }
+                if (s.Depth > 0)
+                {
+                    var gx = P((isIn ? Edge + 18 : Edge + 22) + Step * (s.Depth - 1));
+                    g.DrawLine(treePen, gx, top + y, gx, top + y + high);
+                }
                 if (s.Mark == Mark.Head)
                 {
                     Heading(s, P(Edge + 8), wide - P(Edge + 4), top + y);
@@ -227,15 +362,17 @@ public static class Painter
             if (share > 0) g.FillRectangle(done, x, y + P(SubRow), (float)((to - x) * share), P(2));
         }
 
-        // The task at a glance, as the panel has it: a piece for each step and agent.
+        // The task at a glance, as the panel has it: a piece for each step and agent, softly rounded.
         void Pieces(string bar, int x, int to, int y)
         {
             var gap = bar.Length > 20 ? P(1) : P(3);
             var each = (to - x - gap * (bar.Length - 1f)) / bar.Length;
+            var h = P(3.5f);
             for (var i = 0; i < bar.Length; i++)
             {
                 using var fill = new SolidBrush(bar[i] switch { 'd' => Look.Of(State.Idle), 'x' => Look.Of(State.Error), 'n' => Look.Of(State.Working), _ => Color.FromArgb(50, theme.Soft) });
-                g.FillRectangle(fill, x + i * (each + gap), y, Math.Max(1, each), P(3));
+                using var pill = Rounded(new RectangleF(x + i * (each + gap), y, Math.Max(1.5f, each), h), h / 2f);
+                g.FillPath(fill, pill);
             }
         }
 
@@ -300,10 +437,16 @@ public static class Painter
         {
             var color = Look.Of(used >= 85 ? State.Error : used >= 65 ? State.Waiting : State.Idle);
             Pair(x, to, small, s.About == "" ? s.Text : $"{s.Text} · {s.About}", theme.Text, small, s.Time, theme.Text, y, P(19));
+            var h = P(4.5f);
             using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
             using var fill = new SolidBrush(color);
-            g.FillRectangle(rail, x, y + P(21), to - x, P(4));
-            if (used > 0) g.FillRectangle(fill, x, y + P(21), Math.Max(P(4), (to - x) * Math.Min(100, used) / 100), P(4));
+            using var railP = Rounded(new RectangleF(x, y + P(21), to - x, h), h / 2f);
+            g.FillPath(rail, railP);
+            if (used > 0)
+            {
+                using var fillP = Rounded(new RectangleF(x, y + P(21), Math.Max(P(5), (to - x) * Math.Min(100, used) / 100f), h), h / 2f);
+                g.FillPath(fill, fillP);
+            }
         }
 
         // An agent as the panel shows it: who it is, what it does, what is left, what it is all for and how far it is.
@@ -324,9 +467,11 @@ public static class Painter
             if (to - x - left - P(14) is var room && room > P(50)) TextRenderer.DrawText(g, c.Task, small, new Rectangle(to - room, y + P(38), room, P(17)), theme.Soft, Left | TextFormatFlags.Right);
             using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
             using var fill = new SolidBrush(color);
-            var (at, high) = (y + P(57), P(4));
-            g.FillRectangle(rail, x, at, to - x, high);
-            g.FillRectangle(fill, x, at, c.Share is { } share ? Math.Max(P(4), (int)((to - x) * Math.Min(1, share))) : P(14), high);
+            var (at, high) = (y + P(57), P(4.5f));
+            using var railP = Rounded(new RectangleF(x, at, to - x, high), high / 2f);
+            g.FillPath(rail, railP);
+            using var fillP = Rounded(new RectangleF(x, at, c.Share is { } share ? Math.Max(P(5), (int)((to - x) * Math.Min(1, share))) : P(14), high), high / 2f);
+            g.FillPath(fill, fillP);
         }
         int Wide(string s, Font font) => s == "" ? 0 : TextRenderer.MeasureText(g, s, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
 

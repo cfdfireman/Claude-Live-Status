@@ -8,6 +8,7 @@ public sealed class Popup : Form
     Point _at;
     Card[] _all = [], _cards = [];
     int _scroll;
+    string _hover = "";
     Look.Theme _theme = Look.Current();
     public DateTime ClosedAt { get; private set; }
     // The figures move only while somebody can see them.
@@ -116,14 +117,16 @@ public sealed class Popup : Form
             !IsBelow ? screen.Top + gap : Math.Max(screen.Top + gap, screen.Bottom - Height - gap));
     }
 
-    int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)), Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
+    int BarHigh => Painter.Px(Painter.BarHigh, DeviceDpi);
+    Rectangle BarRect => new(0, ClientSize.Height - BarHigh, ClientSize.Width, BarHigh);
+    int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)) + BarHigh, Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
 
     /// <summary>The size was changed elsewhere.</summary>
     public void Resized() { if (Visible) { Fit(); Place(); Scroll(0); } }
 
     new void Scroll(int by)
     {
-        _scroll = Math.Clamp(_scroll + by, 0, Math.Max(0, Painter.Tall(_cards, DeviceDpi) - ClientSize.Height));
+        _scroll = Math.Clamp(_scroll + by, 0, Math.Max(0, Painter.Tall(_cards, DeviceDpi) - Math.Max(0, ClientSize.Height - BarHigh)));
         Invalidate();
     }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Scroll(-e.Delta * Painter.Px(60, DeviceDpi) / 120); }
@@ -139,7 +142,8 @@ public sealed class Popup : Form
             Scroll(0);
             return;
         }
-        var key = Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width).Key;
+        var key = e.Y >= BarRect.Top ? Painter.QuickAt(BarRect, e.Location, DeviceDpi) : Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width).Key;
+        if (key != _hover) { _hover = key; Invalidate(); }
         _hint.Of(key);
         Cursor = Sizer.CursorFor(Sizer.At(e.Location, ClientSize, Free, DeviceDpi)) is { } sizing ? sizing : key != "" ? Cursors.Hand : Cursors.Default;
     }
@@ -180,7 +184,14 @@ public sealed class Popup : Form
     {
         base.OnMouseClick(e);
         if (_held != Edges.None) return;
-        if (e.Button != MouseButtons.Left || Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width) is not { Key: { Length: > 0 } key } at) return;
+        if (e.Button != MouseButtons.Left) return;
+        if (e.Y >= BarRect.Top)
+        {
+            var quick = Painter.QuickAt(BarRect, e.Location, DeviceDpi);
+            if (quick != "") { Painter.Press(quick, null); Tell(_all); }
+            return;
+        }
+        if (Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width) is not { Key: { Length: > 0 } key } at) return;
         Painter.Press(key, at.Hit);
         Tell(_all);
     }
@@ -195,8 +206,14 @@ public sealed class Popup : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Painter.Draw(e.Graphics, _cards, _theme, ClientSize.Width, -_scroll, DeviceDpi, _step);
-        Painter.Bar(e.Graphics, _theme, ClientRectangle, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
+        var listArea = new Rectangle(0, 0, ClientSize.Width, Math.Max(0, ClientSize.Height - BarHigh));
+        var saved = e.Graphics.Save();
+        e.Graphics.SetClip(listArea);
+        Painter.Draw(e.Graphics, _cards, _theme, ClientSize.Width, -_scroll, DeviceDpi, _step, _hover);
+        Painter.Bar(e.Graphics, _theme, listArea, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
+        e.Graphics.Restore(saved);
+        using (var bg = new SolidBrush(_theme.Back)) e.Graphics.FillRectangle(bg, BarRect);
+        Painter.DrawQuickBar(e.Graphics, _theme, BarRect, DeviceDpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.Island && _settings.IslandDocked, _hover, withLine: true);
     }
 
     // Not shown among the windows of Alt+Tab.
