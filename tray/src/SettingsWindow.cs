@@ -420,19 +420,18 @@ public sealed class SettingsWindow : Form
         Line(before, "Once connected, it gets each tool's state and model, the names of sessions, projects and steps, and when a tool used the web and how much came. Your prompts go there to look up docs, which you can switch off.", 0);
         page.Controls.Add(before);
 
-        var row = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new(0, 6, 0, 0) };
+        var row = new TableLayoutPanel { ColumnCount = 4, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new(0, 6, 0, 0) };
         var url = new TextBox { Width = 250, PlaceholderText = "Address, such as emberjar.lan:8420", AccessibleName = "Server address", Margin = new(0, 5, 8, 3) };
         var code = new TextBox { Width = 120, PlaceholderText = "Pairing code", AccessibleName = "Pairing code", Margin = new(0, 5, 8, 3) };
         var act = Push("", "Connect", 88);
         act.Margin = new(0, 3, 0, 3);
+        var badge = new Label { Name = "HubSecurity", AutoSize = true, Padding = new(6, 2, 6, 2), Margin = new(8, 6, 0, 3), Font = new Font("Segoe UI Semibold", 8.5f), Visible = false };
         Tips.SetToolTip(url, "The address you open your server's page with.");
         Tips.SetToolTip(code, "On your server's page: Connect, then Make the install line. It works once, for 15 minutes.");
-        row.Controls.AddRange([url, code, act]);
+        row.Controls.AddRange([url, code, act, badge]);
         page.Controls.Add(row);
         var word = new Label { Name = "HubWord", AutoSize = true, MinimumSize = new(Wide, 20), MaximumSize = new(Wide, 0), Margin = new(0, 2, 0, 0) };
         page.Controls.Add(word);
-        var badge = new Label { Name = "HubSecurity", AutoSize = true, Padding = new(6, 2, 6, 2), Margin = new(0, 2, 0, 2), Font = new Font("Segoe UI Semibold", 8.5f), Visible = false };
-        page.Controls.Add(badge);
         // This one changes every second: always with room for two lines, so that nothing below it moves.
         var sent = new Label { Name = "HubReports", AutoSize = false, Size = new(Wide, 40), Margin = new(0, 0, 0, 0), ForeColor = SystemColors.GrayText };
         Tips.SetToolTip(sent, "This PC looks once a second how your AI tools are. It tells your server when something changed, or else every 15 seconds.");
