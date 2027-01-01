@@ -28,6 +28,11 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
     public double? Share { get; init; }
     /// <summary>What a click on it puts on the clipboard.</summary>
     public string Copy { get; init; } = "";
+    /// <summary>For the head of a session: which one it is, and whether it can be put away until something new happens in it.</summary>
+    public string Of { get; init; } = "";
+    public bool CanHide { get; init; }
+    /// <summary>For the head of a session: where a click on it leads.</summary>
+    public Seat? Seat { get; init; }
     /// <summary>For an agent at work: all that is known of how it gets on.</summary>
     public Crew? Crew { get; init; }
     public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", Mark.Warn => "!", _ => "" };

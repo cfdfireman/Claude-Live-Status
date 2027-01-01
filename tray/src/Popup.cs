@@ -16,6 +16,7 @@ public sealed class Popup : Form
     public void Pace(int often) => _moving.Interval = 1000 / often;
     int _step = 6;
     readonly Settings _settings;
+    readonly Hint _hint;
     Edges _held;
     Point _pressed;
     Rectangle _from;
@@ -34,6 +35,8 @@ public sealed class Popup : Form
         DoubleBuffered = true;
         KeyPreview = true;
         Text = AccessibleName = "Live status";
+        _hint = new(this);
+        Disposed += (_, _) => _hint.Dispose();
         _moving.Tick += (_, _) => { _step++; Invalidate(); };
         VisibleChanged += (_, _) => _moving.Enabled = Visible && Figures.MayMove;
         Deactivate += (_, _) => Close(quietly: true);
@@ -102,7 +105,9 @@ public sealed class Popup : Form
             Scroll(0);
             return;
         }
-        Cursor = Sizer.CursorFor(Sizer.At(e.Location, ClientSize, Free, DeviceDpi)) is { } sizing ? sizing : Painter.At(_cards, e.Y + _scroll, DeviceDpi).Key != "" ? Cursors.Hand : Cursors.Default;
+        var key = Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width).Key;
+        _hint.Of(key);
+        Cursor = Sizer.CursorFor(Sizer.At(e.Location, ClientSize, Free, DeviceDpi)) is { } sizing ? sizing : key != "" ? Cursors.Hand : Cursors.Default;
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -135,8 +140,8 @@ public sealed class Popup : Form
     {
         base.OnMouseClick(e);
         if (_held != Edges.None) return;
-        if (e.Button != MouseButtons.Left || Painter.At(_cards, e.Y + _scroll, DeviceDpi).Key is not { Length: > 0 } key) return;
-        Painter.Toggle(key);
+        if (e.Button != MouseButtons.Left || Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width) is not { Key: { Length: > 0 } key } at) return;
+        Painter.Press(key, at.Hit);
         Tell(_all);
     }
 

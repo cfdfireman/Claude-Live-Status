@@ -1334,7 +1334,7 @@ Test("the open island and the popup: dragged by an edge, let go, double-clicked"
         at.Offset(dx, dy); Picture.Mouse(on, "Move", from); Picture.Mouse(on, "Up", from);
     }
     var area = Screen.PrimaryScreen!.WorkingArea;
-    var settings = new Settings { Island = true, IslandX = area.Left + area.Width / 2, IslandY = area.Top + 60 };
+    var settings = new Settings { Island = true, IslandX = area.Left + area.Width / 2, IslandY = area.Top + 60, IslandYields = false };
     using var island = new Island(settings, null) { Pointer = () => at };
     island.Opened(); island.Tell([card]);
     var (dpi, was) = (island.DeviceDpi, island.Bounds);
@@ -1604,6 +1604,126 @@ Test("news comes once, and not for a short turn", () =>
     Same("Claude is done", At(State.Idle, 30));
     Same("", At(State.Idle, 32));
 });
+
+// --- to the window of a session --------------------------------------------------
+
+const string ID = "0a1b2c3d-1111-2222-3333-444455556666";
+// Windows, programs and processes made up; gives back what was brought to the front and what was opened.
+List<string> Desk(Action<List<string>> act, Pane[] panes, Dictionary<int, int[]>? line = null, Dictionary<string, int[]>? running = null, bool opens = true, bool comes = true, int inUse = 0)
+{
+    var (a, b, c, d, e, f, did) = (Jump.Panes, Jump.Line, Jump.Running, Jump.Front, Jump.InUse, Jump.Open, new List<string>());
+    (Jump.Panes, Jump.Line, Jump.Running) = (() => panes, pid => [.. (line?.GetValueOrDefault(pid) ?? [pid]).Select(p => (p, "x"))], name => running?.GetValueOrDefault(name) ?? []);
+    (Jump.Front, Jump.InUse, Jump.Open) = (w => { did.Add($"front {w}"); return comes; }, () => inUse, link => { did.Add(link); return opens; });
+    try { act(did); return did; }
+    finally { (Jump.Panes, Jump.Line, Jump.Running, Jump.Front, Jump.InUse, Jump.Open) = (a, b, c, d, e, f); }
+}
+Test("to a session's window: only what is plainly the number of a chat gets into an address", () =>
+{
+    Same(("claude://claude.ai/epitaxy/local_0a-1b", $"vscode://anthropic.claude-code/open?session={ID}", $"codex://threads/{ID}"), (Seat.ClaudeApp("local_0a-1b"), Seat.ClaudeInCode(ID), Seat.CodexApp(ID)));
+    foreach (var bad in new[] { "", "local_", "local_a/../b", "local_a?x=1", "local_a b", ID + "&prompt=rm", ID + "\n", "x" + ID, "file:///c:/x.exe", "local_" + new string('a', 65) }) Same("||", $"{Seat.ClaudeApp(bad)}|{Seat.ClaudeInCode(bad)}|{Seat.CodexApp(bad)}", bad);
+});
+Test("to a session's window: the one it runs in, by its process or by its program, and none rather than a wrong one", () =>
+{
+    Pane P(int h, int pid, string title) => new(h, pid, title);
+    string To(Seat seat, Pane[] panes, Dictionary<int, int[]>? line = null, Dictionary<string, int[]>? running = null, bool opens = true, bool comes = true) { var ok = false; return string.Join(",", Desk(_ => ok = Jump.To(seat), panes, line, running, opens, comes)) + (ok ? "" : " no"); }
+    // claude in a shell in a terminal: the nearest program with a window.
+    var line = new Dictionary<int, int[]> { [5] = [5, 6, 7] };
+    Same("front 70", To(new(Apps.Terminal, 5, "shop"), [P(1, 9, "other"), P(70, 7, "a tab")], line));
+    Same("front 71", To(new(Apps.Terminal, 5, "shop"), [P(70, 7, "house"), P(71, 7, "shop - pwsh")], line), "of two the one that names the project");
+    Same("front 70", To(new(Apps.Terminal, 5, "shop"), [P(70, 7, "my-shop"), P(71, 7, "shopping")], line), "none does: the one used last");
+    // No process is known, or it has no window above it: only where there is no doubt.
+    var code = new Dictionary<string, int[]> { ["code"] = [3], ["codex"] = [5] };
+    Same("front 30", To(new(Apps.Code, 0, "shop"), [P(30, 3, "a.ts - x"), P(4, 4, "shop")], null, code));
+    Same(" no|front 31|front 31", $"{To(new(Apps.Code, 0, "shop"), [P(30, 3, "x"), P(31, 3, "y")], null, code)}|{To(new(Apps.Code, 0, "shop"), [P(30, 3, "x"), P(31, 3, "b - shop - Code")], null, code)}|{To(new(Apps.Code, 5, "shop"), [P(30, 3, "x"), P(31, 3, "SHOP")], line, code)}");
+    Same(" no", To(new(Apps.Code, 0, ""), [P(30, 3, "x"), P(31, 3, "y")], null, code)); Same(" no", To(new("", 0, "shop"), [P(30, 3, "shop")], null, code)); Same(" no", To(new(Apps.Code, 0, "shop"), [], null, code));
+    Same("front 70", To(new(Apps.Terminal, 0, "shop", Exe: "codex"), [P(1, 8, "other"), P(70, 7, "a tab")], line, code), "a program for the terminal: the window it runs in");
+    Same("front 70 no", To(new(Apps.Terminal, 5, "shop"), [P(70, 7, "a tab")], line, comes: false), "Windows did not let it");
+    // Addresses: the app of the tool by itself; the editor only where no other window of it could take it.
+    Same("codex://x", To(new(Apps.Desktop, 5, "shop", "codex://x"), [P(70, 7, "t")], line));
+    Same("codex://x,front 70", To(new(Apps.Desktop, 5, "shop", "codex://x"), [P(70, 7, "t")], line, opens: false), "nobody takes it: then the window");
+    Same("front 70,vscode://x", To(new(Apps.Code, 5, "shop", "vscode://x"), [P(70, 7, "t")], line));
+    Same("front 70", To(new(Apps.Code, 5, "shop", "vscode://x"), [P(70, 7, "shop"), P(71, 7, "u")], line));
+    foreach (var app in new[] { Apps.Desktop, Apps.Cursor, Apps.Studio, Apps.JetBrains, Apps.Terminal }) Same(" no", To(new(app, 0, "shop"), [P(30, 3, "shop")], null, code), app);
+    // What the person has before them, as far as that can be said.
+    bool Seen(Seat? seat, int inUse) { var is_ = false; Desk(_ => is_ = Jump.IsSeen(seat), [P(70, 7, "t"), P(1, 9, "o")], line, inUse: inUse); return is_; }
+    Same((true, false, false, false), (Seen(new(Apps.Terminal, 5), 70), Seen(new(Apps.Terminal, 5), 1), Seen(new(Apps.Desktop, 5), 70), Seen(null, 70)));
+    Same((true, true, false, false, false), (Jump.Names("a/shop", "shop"), Jump.Names("SHOP", "shop"), Jump.Names("shop_2 shops", "shop"), Jump.Names("", "shop"), Jump.Names("my-shop", "shop")));
+});
+Test("to a session's window: the real ones of this computer are read, and a real one comes forward", () => Picture.OnScreen(() =>
+{
+    Same(true, Jump.Line(Environment.ProcessId)[0].Pid == Environment.ProcessId); Same(true, Jump.Running(Jump.Line(Environment.ProcessId)[0].Name.Replace(".exe", "")).Contains(Environment.ProcessId));
+    using var window = new Form { Text = "live status jump", Size = new(200, 100), Opacity = 0.01, StartPosition = FormStartPosition.Manual, Location = new(20, 20) };
+    window.Show(); Application.DoEvents();
+    Same((window.Handle, Environment.ProcessId), Jump.Panes().Where(p => p.Title == window.Text).Select(p => (p.Handle, p.Pid)).Single());
+    window.WindowState = FormWindowState.Minimized; Application.DoEvents();
+    Jump.To(new(Apps.Terminal, Environment.ProcessId, "live status jump")); Application.DoEvents();
+    Same(FormWindowState.Normal, window.WindowState);
+    Same(false, Jump.Open("live-status-no-such-program://x"));
+}));
+Test("Claude and Codex tell where a session can be seen, and one whose terminal is gone is nowhere", () =>
+{
+    var (me, chat) = (Environment.ProcessId, "local_0a1b");
+    object User(double ago, string entry) => new { type = "user", entrypoint = entry, cwd = @"C:\work\shop", timestamp = Ago(ago), message = new { role = "user", content = "y" } };
+    var source = new ClaudeSource(Path.Combine(temp, "seat"));
+    var rows = new List<object>();
+    Seat? Of(string entry, bool isOpen, string host = "")
+    {
+        // A log only grows.
+        rows.Add(User(1, entry)); Write($"seat/projects/a/{ID}.jsonl", [.. rows]);
+        var file = Path.Combine(temp, "seat", "sessions", $"{me}.json");
+        if (isOpen) { Write($"seat/sessions/{me}.json", new { sessionId = ID, hostSessionId = host }); File.SetLastWriteTimeUtc(file, NOW.UtcDateTime.AddSeconds(rows.Count)); } else File.Delete(file);
+        return source.Find(NOW).Sessions.Single().Seat;
+    }
+    Directory.CreateDirectory(Path.Combine(temp, "seat", "sessions"));
+    Same(null, Of("cli", false));
+    Same(new Seat(source.Find(NOW).Sessions.Single().App, me, "shop"), Of("cli", true)! with { App = source.Find(NOW).Sessions.Single().App, Link = "" });
+    Same(new Seat(Apps.Desktop, me, "shop", $"claude://claude.ai/epitaxy/{chat}"), Of("claude-desktop", true, chat));
+    Same(new Seat(Apps.Desktop, 0, "shop", $"claude://claude.ai/epitaxy/{chat}"), Of("claude-desktop", false), "its process ends while it rests, its chat stays");
+    Write("seatx/sessions/2026/12/28/rollout-a.jsonl", CodexMeta(ID, "codex_desktop", "app"), Ev(5, "event_msg", new { type = "task_started" }));
+    Write("seatx/sessions/2026/12/28/rollout-b.jsonl", CodexMeta("B", "codex-tui", "cli"), Ev(5, "event_msg", new { type = "task_started" }));
+    Same($"codex://threads/{ID}/,/codex", string.Join(",", new CodexSource(Path.Combine(temp, "seatx")).Find(NOW).Sessions.OrderBy(s => s.App).Select(s => $"{s.Seat!.Link}/{s.Seat.Exe}")));
+    // Others by the program they run in. Nothing of it goes to the server.
+    Told In(string app, bool none = false) => new("x", "m", Turn.Running, NOW) { Folder = "shop", App = app, HasNoSeat = none };
+    Seat? By(Told t) => new Found(true, [t]).Card("X", NOW) is var c ? c.Seat : null;
+    Same((new Seat(Apps.Cursor, 0, "shop"), null, null, null), (By(In(Apps.Cursor)), By(In("")), By(In(Apps.Desktop)), By(In(Apps.Terminal, true))));
+    var body = Hub.Body([new Found(true, [In(Apps.Code) with { Seat = new(Apps.Code, 4711, "shop", "vscode://secret") }]).Card("X", NOW)], "t");
+    Same((false, false), (body.Contains("4711"), body.Contains("vscode:")));
+});
+Test("the list: a session's name leads to its window, its cross puts it away until something happens", () => Picture.OnScreen(() =>
+{
+    var all = new List<Told> { new("Terminal", "m", Turn.Asking, NOW) { Folder = "a", Id = "1", Seat = new(Apps.Terminal, 5, "a") }, new("Terminal", "m", Turn.Running, NOW) { Folder = "b", Id = "2" } };
+    var watcher = new Watcher([new("x", "X", () => true, _ => new(true, [.. all]))], new());
+    Card Look() => watcher.Look(NOW).Single();
+    string Heads() => string.Join(",", Look().Subs.Where(s => s.Mark == Mark.Head).Select(s => $"{s.Text}{(s.CanHide ? " x" : "")}"));
+    Same("a x,b", Heads());
+    var (go, hide, went, put) = (Painter.Go, Painter.Hide, new List<string>(), new List<string>());
+    (Painter.Go, Painter.Hide) = (s => went.Add(s.Folder), s => { put.Add(s); watcher.Hide(s); });
+    try
+    {
+        var shown = Painter.Shown([Look()]);
+        var y = Enumerable.Range(0, Painter.Tall(shown, 96)).First(y => Painter.At(shown, y, 96).Key != "");
+        string At(int down, int x) => Painter.At(shown, y + down, 96, x, 400).Key;
+        Same(("go:X|1|", "hide:X|1|", "go:X|1|"), (At(5, 100), At(5, 385), At(25, 385)));
+        Same(("Goes to the window this runs in.", "Puts it away until something new happens in it.", "Copies it.", "", ""), (Painter.HintOf(At(5, 100)), Painter.HintOf(At(5, 385)), Painter.HintOf("copy:x"), Painter.HintOf("X|1|tips"), Painter.HintOf("")));
+        Same(false, Enumerable.Range(y + 60, 40).Any(d => Painter.At(shown, d, 96, 385, 400).Key != ""), "one at work, without a window: nothing to click");
+        // In the open island: going there closes it, putting away does not.
+        using var island = new Island(new() { Island = false }, null); island.Tell([Look()]); island.Click(5);
+        if (island.DeviceDpi == 96)
+        {
+            island.Click(y + 18 + 5, 100); Same(("a", false), (string.Join(",", went), island.IsOpen));
+            island.Click(5); island.Tell([Look()]); using var open = island.Picture(96); island.Size = open.Size; island.Click(y + 18 + 5, open.Width - 15); Same(("X|1|", true), (string.Join(",", put), island.IsOpen));
+        }
+        else { Painter.Press(At(5, 100), Painter.At(shown, y + 5, 96).Hit); Painter.Press(At(5, 385), null); }
+        Painter.Press("go:x", null); Painter.Press("", null);
+    }
+    finally { (Painter.Go, Painter.Hide) = (go, hide); }
+    Same(("b", State.Working, false), (Heads(), Look().State, Look().IsPutAway));
+    // The other one waits as well and is put away: the tool is at rest then, and not done.
+    all[1] = all[1] with { Turn = Turn.Failed }; Look(); watcher.Hide("X|2|"); watcher.Hide("X|nobody|");
+    Same(("", State.Idle, true), (Heads(), Look().State, Look().IsPutAway));
+    all[0] = all[0] with { LastAt = NOW.AddSeconds(1) };
+    Same(("a x", State.Waiting, false), (Heads(), Look().State, Look().IsPutAway));
+}));
 
 // --- warnings ------------------------------------------------------------------
 

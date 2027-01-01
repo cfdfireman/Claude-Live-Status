@@ -6,7 +6,7 @@ namespace LiveStatus;
 public static class Painter
 {
     public const int Wide = 400, Edge = 16;
-    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Strip = 8, Fine = 5, Pad = 8, Gap = 8, Stream = 70;
+    const int Row = 64, SubRow = 20, SubEnd = 8, Step = 16, Head = 40, Agent = 66, Meter = 30, Strip = 8, Fine = 5, Pad = 8, Gap = 8, Stream = 70, Cross = 18;
     public const TextFormatFlags Left = TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
 
     /// <summary>The lists a person has opened, in the popup or on the island.</summary>
@@ -17,7 +17,20 @@ public static class Painter
         else if (!Opened.Remove(key)) Opened.Add(key);
     }
 
-    const string Copying = "copy:";
+    const string Copying = "copy:", Going = "go:", Hiding = "hide:";
+    /// <summary>Leads to a session's window, and puts one away. The tray says how.</summary>
+    public static Action<Seat> Go { get; set; } = seat => Jump.To(seat);
+    public static Action<string> Hide { get; set; } = _ => { };
+    /// <summary>What a click on what At found does.</summary>
+    public static void Press(string key, Sub? hit)
+    {
+        if (Leads(key)) { if (hit?.Seat is { } seat) Go(seat); }
+        else if (key.StartsWith(Hiding, StringComparison.Ordinal)) Hide(key[Hiding.Length..]);
+        else if (key != "") Toggle(key);
+    }
+    public static bool Leads(string key) => key.StartsWith(Going, StringComparison.Ordinal);
+    public static string HintOf(string key) => Leads(key) ? "Goes to the window this runs in." : key.StartsWith(Hiding, StringComparison.Ordinal) ? "Puts it away until something new happens in it."
+        : key.StartsWith(Copying, StringComparison.Ordinal) ? "Copies it." : "";
     static string _copied = "";
     /// <summary>Puts words on the clipboard, and tells whether that worked: another program may hold on to it.</summary>
     public static Func<string, bool> Copy { get; set; } = words =>
@@ -38,15 +51,19 @@ public static class Painter
     public static int Tall(Card[] cards, int dpi) => cards.Sum(c => Lay(c, dpi).Tall);
 
     /// <summary>What a click there opens or closes: Top is the row of a tool itself, and Key a line that opens.</summary>
-    public static (bool IsTop, string Key) At(Card[] cards, int y, int dpi)
+    public static (bool IsTop, string Key, Sub? Hit) At(Card[] cards, int y, int dpi, int x = -1, int wide = 0)
     {
         foreach (var c in cards)
         {
             var (lines, _, tall) = Lay(c, dpi);
-            if (y < tall) return (y >= 0 && y < Px(Row, dpi) - Px(4, dpi), lines.FirstOrDefault(l => y >= l.Y && y < l.Y + l.High).Sub is { } hit ? hit.Copy != "" ? Copying + hit.Copy : hit.Key : "");
+            if (y < tall) return (y >= 0 && y < Px(Row, dpi) - Px(4, dpi), Hit() is { } hit ? KeyOf(hit.Sub, y - hit.Y) : "", Hit()?.Sub);
+            (Sub Sub, int Y)? Hit() => lines.FirstOrDefault(l => y >= l.Y && y < l.Y + l.High) is { Sub: { } s } l ? (s, l.Y) : null;
             y -= tall;
         }
-        return (false, "");
+        return (false, "", null);
+
+        string KeyOf(Sub s, int down) => s.Copy != "" ? Copying + s.Copy : s.Mark != Mark.Head ? s.Key
+            : s.CanHide && x >= wide - Px(Edge + 4 + Cross, dpi) && wide > 0 && down < Px(20, dpi) ? Hiding + s.Of : s.Seat is not null ? Going + s.Of : "";
     }
 
     // Where each line of a tool stands, counted from its top, and the blocks its sessions make.
@@ -130,7 +147,7 @@ public static class Painter
                 if (top + y + high < 0 || top + y > end) continue;
                 if (s.Mark == Mark.Head)
                 {
-                    Pair(P(Edge + 8), wide - P(Edge + 4), title, s.Text, theme.Text, small, s.Time, Look.Of(s.State), top + y, P(20));
+                    Heading(s, P(Edge + 8), wide - P(Edge + 4), top + y);
                     Pair(P(Edge + 8), wide - P(Edge + 4), small, s.About, theme.Soft, small, s.Due, theme.Soft, top + y + P(19), P(16));
                     if (s.Bar != "") Pieces(s.Bar, P(Edge + 8), wide - P(Edge + 4), top + y + P(40));
                 }
@@ -140,6 +157,27 @@ public static class Painter
         }
 
         int P(float x) => Px(x, dpi);
+
+        // Its name, an arrow where a click leads to its window, its state, and a cross where it can be put away.
+        void Heading(Sub s, int x, int to, int y)
+        {
+            using var ink = new Pen(theme.Soft, 1.3f * dpi / 96f);
+            if (s.CanHide)
+            {
+                var (cx, cy, r) = (to - P(5), y + P(10), 3.5f * dpi / 96f);
+                g.DrawLine(ink, cx - r, cy - r, cx + r, cy + r);
+                g.DrawLine(ink, cx - r, cy + r, cx + r, cy - r);
+                to -= P(Cross);
+            }
+            if (s.Seat is null) { Pair(x, to, title, s.Text, theme.Text, small, s.Time, Look.Of(s.State), y, P(20)); return; }
+            var time = TextRenderer.MeasureText(g, s.Time, small, Size.Empty, TextFormatFlags.NoPadding).Width;
+            var end = Math.Min(x + Wide(s.Text, title), to - time - P(8 + 14));
+            TextRenderer.DrawText(g, s.Text, title, new Rectangle(x, y, end - x, P(20)), theme.Text, Left);
+            TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - time, y, time, P(20)), Look.Of(s.State), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            var (ax, ay, u) = (end + P(6), y + P(14), dpi / 96f);
+            g.DrawLines(ink, [new PointF(ax + 1.5f * u, ay - 7 * u), new(ax + 7 * u, ay - 7 * u), new(ax + 7 * u, ay - 1.5f * u)]);
+            g.DrawLine(ink, ax, ay, ax + 7 * u, ay - 7 * u);
+        }
 
         void Beneath(Sub s, int y, bool isIn)
         {

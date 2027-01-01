@@ -16,6 +16,7 @@ public sealed class Island : Form
     // Black on any Windows, as it always was, unless light was asked for.
     static Look.Theme Theme => Look.Choice == "light" ? Look.Light : Black;
     readonly Settings _settings;
+    readonly Hint _hint;
     Card[] _all = [], _cards = [];
     int _scroll;
     bool _isOpen, _isMoved;
@@ -47,7 +48,7 @@ public sealed class Island : Form
 
     public Island(Settings settings, ContextMenuStrip? menu)
     {
-        _settings = settings;
+        (_settings, _hint) = (settings, new(this));
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -62,7 +63,7 @@ public sealed class Island : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); }
+        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); _hint.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -290,12 +291,14 @@ public sealed class Island : Form
     }
 
     /// <summary>What a click there does: a line that opens does so, the lid and the row of a tool close the island, all else is only read.</summary>
-    public void Click(int y)
+    public void Click(int y, int x = -1)
     {
-        var (isTop, key) = y < Painter.Px(Lid, DeviceDpi) ? (true, "") : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi);
+        var (isTop, key, hit) = At(y, x);
         if (!_isOpen || isTop) (_isOpen, _opensItself, _scroll) = (!_isOpen, false, 0);
-        else if (key != "") { Painter.Toggle(key); _cards = Painter.Shown(_all); }
+        // What lies over the window one goes to would only be in the way.
+        else if (key != "") { if (Painter.Leads(key)) (_isOpen, _opensItself, _scroll) = (false, false, 0); Painter.Press(key, hit); _cards = Painter.Shown(_all); }
     }
+    (bool IsTop, string Key, Sub? Hit) At(int y, int x) => y < Painter.Px(Lid, DeviceDpi) ? (true, "", null) : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi, x, Width);
 
     // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
     Point Place(Size size)
@@ -329,7 +332,7 @@ public sealed class Island : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!_isPressed) { Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
+        if (!_isPressed) { _hint.Of(_isOpen ? At(e.Y, e.X).Key : ""); Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
         var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
         if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
         _isMoved = true;
@@ -349,7 +352,7 @@ public sealed class Island : Form
             Drop(sized);
         }
         else if (_isMoved) Drop(Bounds);
-        else if (_held == Edges.None) Click(e.Y);
+        else if (_held == Edges.None) Click(e.Y, e.X);
         _held = Edges.None;
         Draw();
         Stack();

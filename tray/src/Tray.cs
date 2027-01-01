@@ -43,6 +43,9 @@ sealed class Tray : ApplicationContext
             Worker = Settings.IsOwn ? new(_settings, Worker.DefaultRoot(), (order, stop) => TaskWindow.Ask(_popup!, order, _hours, stop)) : null };
         _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
         _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
+        // What was found can be gone by now, such as a terminal that was closed.
+        Painter.Go = seat => { if (Jump.To(seat)) return; _icon.ShowBalloonTip(4000, "Live status", "Its window was not found. It may be closed, or several windows could be meant.", ToolTipIcon.None); };
+        Painter.Hide = _watcher.Hide;
         var menu = Menu();
         _island = new(_settings, menu);
         _hub.IsWatched = () => _popup.Visible || _island.IsOpen;

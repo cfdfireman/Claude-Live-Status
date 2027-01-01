@@ -173,6 +173,7 @@ public sealed class CodexSource(string home)
         var last = agents.Where(a => a.Parent == r.Id).Select(a => a.LastAt).Append(r.LastAt).Max();
         return new(r.Source, r.Model, r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now), last)
         {
+            Seat = new(r.App, 0, r.Folder, r.App == Apps.Desktop ? Seat.CodexApp(r.Id) : "", r.App is Apps.Terminal or "" ? "codex" : ""),
             Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
             Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
             Left = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Left(open) : "",
