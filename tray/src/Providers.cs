@@ -8,7 +8,7 @@ public sealed record Found(bool IsThere, IReadOnlyList<Told> Sessions, string? P
     public DateTimeOffset? LimitsAt { get; init; }
 
     /// <summary>How long earlier turns took, the last one last, where the logs tell.</summary>
-    public IReadOnlyList<TimeSpan> Past { get; init; } = [];
+    public IReadOnlyList<Lap> Past { get; init; } = [];
 
     /// <summary>What stands in their place while they are not known.</summary>
     public IReadOnlyList<Sub> LimitsHint { get; init; } = [];

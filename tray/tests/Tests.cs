@@ -1230,13 +1230,14 @@ Test("without steps the time left is a rough guess from earlier turns, and each 
 {
     TimeSpan S(double s) => TimeSpan.FromSeconds(s);
     // Of ten turns, those that went on longer than this one: half of them were over by then.
-    var past = Enumerable.Range(1, 10).Select(i => S(i * 60)).ToList();
-    Same((S(360), S(180), S(100)), (Turns.Left(past, S(0)), Turns.Left(past, S(300)), Turns.Left(past, S(500))));
+    List<Lap> Laps(params double[] s) => [.. s.Select(x => new Lap(S(x)))];
+    var past = Laps([.. Enumerable.Range(1, 10).Select(i => i * 60.0)]);
+    Same((S(360), S(180), S(100)), (Turns.Left(past, S(0)).Left, Turns.Left(past, S(300)).Left, Turns.Left(past, S(500)).Left));
     // Hardly any was as long, or this is the first one of all.
-    Same((S(300), S(20), S(240)), (Turns.Left(past, S(600)), Turns.Left([S(1), S(1), S(1), S(1), S(1), S(1), S(1), S(1)], S(10)), Turns.Left([], S(0))));
+    Same((S(300), S(20), S(240)), (Turns.Left(past, S(600)).Left, Turns.Left(Laps(1, 1, 1, 1, 1, 1, 1, 1), S(10)).Left, Turns.Left([], S(0)).Left));
     var turns = new Turns();
     Told Of(Turn turn, string left = "", DateTimeOffset? began = null) => new("Terminal", "m", turn, NOW) { Folder = "shop", Left = left, Began = began };
-    Told At(Told t, double after, params TimeSpan[] known) => turns.Guess([t], known, NOW.AddSeconds(after)).Single();
+    Told At(Told t, double after, params Lap[] known) => turns.Guess([t], known, NOW.AddSeconds(after)).Single();
     Same(("≈ 4 min left", true), (At(Of(Turn.Running), 0).Left, At(Of(Turn.Running), 1).IsRough));
     // What steps tell counts for more, and nobody guesses while it waits for the person.
     Same(("≈ 9 min left", false, ""), (At(Of(Turn.Running, "≈ 9 min left"), 2).Left, At(Of(Turn.Running, "x"), 2).IsRough, At(Of(Turn.Asking), 3).Left));
@@ -1256,6 +1257,40 @@ Test("without steps the time left is a rough guess from earlier turns, and each 
     Same(("≈ 4 min left, rough guess", "≈ 4 min left"), (card.Subs[0].Due, card.Left));
     Same("Read a · ≈ 4 min left", Island.Says([card]).Single().About);
     Same("working · ≈ 4 min left", Cards.Of("X", true, [new("", "", Turn.Running, NOW) { Left = "≈ 4 min left" }], NOW).Word, "where a session has no head of its own");
+});
+Test("the time left: prompts of about the same length count more, a range says where half ended, and it checks itself", () =>
+{
+    TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+    // Ten turns of a short prompt took a minute and some, ten of a long one about half an hour.
+    List<Lap> past = [.. Enumerable.Range(0, 20).Select(i => new Lap(S(i % 2 == 0 ? 60 + i : 1800 + i), i % 2 == 0 ? 30 : 3000, NOW.AddMinutes(i)))];
+    var (brief, large, unknown) = (Turns.Left(past, S(0), 30).Left, Turns.Left(past, S(0), 3000).Left, Turns.Left(past, S(0)).Left);
+    Same((true, true, S(1801)), (brief < S(80), large > S(1800), unknown));
+    // The range: a quarter ended before it, a quarter after it. None where there is too little to go by.
+    List<Lap> even = [.. Enumerable.Range(1, 12).Select(i => new Lap(S(i * 60)))];
+    Same((S(240), S(600)), Turns.Left(even, S(0)).Range!.Value); Same((S(120), S(300)), Turns.Left(even, S(360)).Range!.Value); Same((null, null), (Turns.Left(even, S(500)).Range, Turns.Left(even.Take(7).ToList(), S(0)).Range));
+    Same("2–12 min|10–50 s|40 s–3 min|80 min–3 h|2–5 h||10 s–2 min", string.Join("|", new[] { (100.0, 720.0), (3, 52), (40, 200), (4800, 10800), (7200, 18000), (290, 310), (1, 120) }.Select(r => Turns.InWords(S(r.Item1), S(r.Item2)))));
+    Told Run(IReadOnlyList<Lap> known, string left = "") => new Turns().Guess([new("", "", Turn.Running, NOW) { Left = left, Asked = 5 }], known, NOW).Single();
+    string Due(Told t) => Cards.Of("X", true, [t with { Folder = "a", Id = "1" }, new("", "", Turn.Running, NOW) { Folder = "b", Id = "2" }], NOW).Subs.First(s => s.Mark == Mark.Head).Due;
+    Same(("≈ 7 min left, often 4–10 min", "≈ 7 min left"), (Due(Run(even)), Run(even).Left)); Same("≈ 4 min left, rough guess", Due(Run([]))); Same("≈ 9 min left", Due(Run(even, "≈ 9 min left")));
+    // Only the last ones are kept, in the order they ended, and none too short to tell anything.
+    List<Lap> kept = []; for (var i = 0; i < 205; i++) Lap.Add(kept, S(10 + i), 1, NOW); Lap.Add(kept, S(4), 1, NOW); Lap.Add(kept, null, 1, NOW);
+    Same((200, S(15)), (kept.Count, kept[0].Took)); Same("2,3", string.Join(",", Lap.Last([new(S(9), 3, NOW.AddDays(2)), new(S(9), 2, NOW)]).Select(l => l.Asked)));
+    // Always the same: always right. Wild: seldom. Too few: nothing is said.
+    List<Lap> Many(int n, Func<int, double> took) => [.. Enumerable.Range(0, n).Select(i => new Lap(S(took(i)), 0, NOW.AddMinutes(i)))];
+    Same((32, 1.0, 1.0), Turns.Check(Many(40, _ => 50))!.Value); Same(null, Turns.Check(Many(27, _ => 50))); Same(null, Turns.Check([]));
+    Same(true, Turns.Check(Many(60, i => i % 2 == 0 ? 10 : 2000)) is { Turns: 52, Close: < 0.7 });
+    // What a log tells: how long, and with how many letters; never the letters.
+    Write("laps/projects/shop/s.jsonl", [.. Enumerable.Range(0, 30).SelectMany(i => new[] { Row("user", 200 - i * 5, new string('x', 7)), Row("assistant", 198 - i * 5, Say("ok"), "end_turn") }), Row("user", 1, "fix this")]);
+    var source = new ClaudeSource(Path.Combine(temp, "laps")); var found = source.Find(NOW);
+    Same((30, 7, S(120), 8), (found.Past.Count, found.Past[^1].Asked, found.Past[^1].Took, found.Sessions.Single().Asked));
+    var watcher = new Watcher([new("claude", "Claude", () => true, source.Find), new("x", "X", () => true, _ => new(true, []))], new());
+    Same(null, watcher.Accuracy()); watcher.Look(NOW); Same((22, 1.0, 1.0), watcher.Accuracy()!.Value);
+    Write("lapx/sessions/2026/12/28/rollout-a.jsonl", CodexMeta("A", "codex-tui", "cli"), Ev(30, "event_msg", new { type = "task_started" }), Ev(30, "event_msg", new { type = "user_message", message = "hello" }), Ev(29, "event_msg", new { type = "user_message", message = "more words" }),
+        Ev(20, "event_msg", new { type = "task_complete" }), Ev(19, "event_msg", new { type = "task_started" }), Ev(18, "event_msg", new { type = "task_complete", error = "no" }), Ev(17, "event_msg", new { type = "task_started" }), Ev(16, "event_msg", new { type = "turn_aborted" }), Ev(3, "event_msg", new { type = "task_started" }), Ev(3, "event_msg", new { type = "user_message", message = "abc" }));
+    var codex = new CodexSource(Path.Combine(temp, "lapx")).Find(NOW);
+    Same("00:10:00 5", string.Join("|", codex.Past.Select(l => $"{l.Took} {l.Asked}"))); Same((NOW.AddMinutes(-3), 3), (codex.Sessions.Single().Began!.Value, codex.Sessions.Single().Asked));
+    using var window = new SettingsWindow(new(), Tools.All(), () => { }, new Hub(new(), "t"));
+    Same(true, window.Guesses.Text.Contains("once there are enough")); window.Tell((52, 0.34, 0.5)); Same(true, window.Guesses.Text.Contains("last 52 turns: 34") && window.Guesses.Text.Contains("50"));
 });
 Test("what goes to a tool's AI model and what comes from it, each by its own time", () =>
 {

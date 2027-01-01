@@ -197,6 +197,7 @@ sealed class Tray : ApplicationContext
         if (_window is null)
         {
             var window = _window = new(_settings, _providers, Changed, _hub, page: page) { Sample = Test, IsSampling = () => _watcher.Demo is not null };
+            window.Tell(_watcher.Accuracy());
             window.FormClosed += (_, _) => { window.Dispose(); if (_window == window) _window = null; };
             if (at is { } there) (window.StartPosition, window.Location) = (FormStartPosition.Manual, there);
             window.Show();

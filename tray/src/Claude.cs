@@ -40,7 +40,9 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     public DateTimeOffset? Began { get; private set; }
     public DateTimeOffset? AskedAt { get; private set; }
     /// <summary>How long its turns took.</summary>
-    public List<TimeSpan> Took { get; } = [];
+    public List<Lap> Took { get; } = [];
+    /// <summary>How many letters this turn was asked with.</summary>
+    public int Wrote { get; private set; }
     /// <summary>The whole path of that folder, for its road map. It is not shown.</summary>
     public string At { get; private set; } = "";
     public Tokens Used { get; private set; } = new(0, 0);
@@ -188,7 +190,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             _open.Clear();
             _isHandedIn = false;
             if (isAgent && Hits.Length == 0) Hits = Trades.Count(said);
-            if (_turn != Turn.Running) (Began, Percent, PercentAt, Says) = (at, null, null, "");
+            if (_turn != Turn.Running) (Began, Wrote, Percent, PercentAt, Says) = (at, said.Length, null, null, "");
             // A turn also starts by itself, when an agent reports, and a message sent into a turn belongs to it.
             if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); Doing = ""; AskedAt = at; }
             if (!said.StartsWith("<task-notification", StringComparison.Ordinal)) _rounds.Begin();
@@ -206,7 +208,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
 
     void End(Turn how, DateTimeOffset? at)
     {
-        if (_turn == Turn.Running && how == Turn.Done && at - Began is { } took && took >= TimeSpan.FromSeconds(5)) { Took.Add(took); if (Took.Count > 200) Took.RemoveAt(0); }
+        if (_turn == Turn.Running && how == Turn.Done && at is { } end) Lap.Add(Took, end - Began, Wrote, end);
         _open.Clear(); _rounds.End(); _turn = how; Doing = "";
     }
 
@@ -281,7 +283,7 @@ public sealed class ClaudeSource(string home)
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
             .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), pids.GetValueOrDefault(IdOf(p)), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
         var (limits, limitsAt) = Limits.OfClaude(home);
-        return new(true, sessions) { Past = [.. paths.Reverse<string>().Where(read.ContainsKey).SelectMany(p => read[p].Took).TakeLast(200)], Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
+        return new(true, sessions) { Past = Lap.Last(paths.Where(read.ContainsKey).SelectMany(p => read[p].Took)), Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);
@@ -382,6 +384,7 @@ public sealed class ClaudeSource(string home)
                 + new string('n', steps.Count(s => s.Item1 == Mark.Now) + atWork.Count) + new string('o', steps.Count(s => s.Item1 == Mark.Open)),
             Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Began = main.Began,
+            Asked = main.Wrote,
             Left = PaceOf(main) is { } rest && steps.Any(s => s.Item1 != Mark.Done) ? rest.Left(steps.Count(s => s.Item1 == Mark.Open)) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,

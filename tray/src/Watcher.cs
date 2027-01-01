@@ -5,7 +5,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
 {
     static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
     readonly SemaphoreSlim _wake = new(0);
-    readonly Dictionary<string, Turns> _turns = [];
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, Turns> _turns = [];
     // What was last seen of each session, and what the person has put away as it was then.
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset?, Turn)> _seen = [], _away = [];
     volatile Demo? _demo;
@@ -19,6 +19,13 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
         if (Sample(now) is { } sample) return sample;
         var (offTools, offApps) = (settings.OffTools, settings.OffApps);
         return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now, TurnsOf(p.Id)) with { Tool = p.Id }).ToArray();
+    }
+
+    /// <summary>How good its guesses would have been so far, over all tools: in how many turns, and how often.</summary>
+    public (int Turns, double Close, double Within)? Accuracy()
+    {
+        var all = _turns.Values.ToArray().Select(t => Turns.Check(t.Past)).OfType<(int Turns, double Close, double Within)>().ToList();
+        return all.Sum(a => a.Turns) is > 0 and var sum ? (sum, all.Sum(a => a.Close * a.Turns) / sum, all.Sum(a => a.Within * a.Turns) / sum) : null;
     }
 
     Turns TurnsOf(string tool) => _turns.TryGetValue(tool, out var known) ? known : _turns[tool] = new();

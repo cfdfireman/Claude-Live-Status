@@ -33,6 +33,10 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     /// <summary>The same as a time that is left. Without steps it is guessed from how long earlier turns took, and is rough.</summary>
     public string Left { get; init; } = "";
     public bool IsRough { get; init; }
+    /// <summary>Beside a rough guess: in what time half of such turns were over.</summary>
+    public string Range { get; init; } = "";
+    /// <summary>How many letters the person wrote for this turn, where its log tells. Never what.</summary>
+    public int Asked { get; init; }
     /// <summary>When this turn began, where its log tells.</summary>
     public DateTimeOffset? Began { get; init; }
     /// <summary>Commands that go on in the background, also while it rests.</summary>
@@ -219,7 +223,7 @@ public static class Cards
         if (line != "") yield return line;
     }
 
-    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : told.Left == "" ? "" : told.Left + (told.IsRough ? ", rough guess" : "") }.Where(x => x != ""));
+    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : told.Left == "" ? "" : told.Left + (told.Range != "" ? $", often {told.Range}" : told.IsRough ? ", rough guess" : "") }.Where(x => x != ""));
 
     /// <summary>Without the lines behind one that is closed.</summary>
     public static List<Sub> Fold(IReadOnlyList<Sub> all, IReadOnlySet<string> opened) =>

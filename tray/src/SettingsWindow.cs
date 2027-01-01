@@ -22,6 +22,10 @@ public sealed class SettingsWindow : Form
     public ToolTip Tips { get; } = new() { AutoPopDelay = 20_000, InitialDelay = 400 };
     /// <summary>Light, dark or as Windows is.</summary>
     public ComboBox Colors { get; } = Choice("Colors", 140, "Same as Windows", "Light", "Dark");
+    /// <summary>How good the guesses at the time left were.</summary>
+    public Label Guesses { get; private set; } = null!;
+    public void Tell((int Turns, double Close, double Within)? good) => Guesses.Text = "Where a tool keeps no list of steps, the time left is guessed from your earlier turns, and the range beside it is where half of such turns ended. "
+        + (good is { } g ? $"Checked against your last {g.Turns} turns: {g.Close:0%} of the guesses were between half and double the real time, and {g.Within:0%} of the turns ended within the range." : "How good that is shows here once there are enough turns to check it with.");
     public ComboBox Quiet { get; } = Choice("Do not disturb", 200, "Off", "For an hour", "Until 8 in the morning", "Until I switch it off");
     /// <summary>The kinds of news, each with its switch.</summary>
     public TableLayoutPanel Kinds { get; private set; } = null!;
@@ -271,6 +275,10 @@ public sealed class SettingsWindow : Form
         Samples.Click += (_, _) => { Sample(); Stand(); };
         page.Controls.Add(Samples);
         Line(page, "Plays about a minute and a half of made-up work, to see how this app looks.", 0);
+
+        Head(page, "Time left", null);
+        Guesses = Line(page, "", 0);
+        Tell(null);
 
         Head(page, "This app", $"Version {Updater.Current}");
         Row(page, Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on, "Starts this app when you sign in to Windows."), null);
@@ -526,7 +534,12 @@ public sealed class SettingsWindow : Form
         box.AccessibleDescription = about;
         Line(page, about, 17);
     }
-    static void Line(TableLayoutPanel page, string text, int from) => page.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new(Wide - from, 0), ForeColor = SystemColors.GrayText, Margin = new(from, 0, 0, 4) });
+    static Label Line(TableLayoutPanel page, string text, int from)
+    {
+        var line = new Label { Text = text, AutoSize = true, MaximumSize = new(Wide - from, 0), ForeColor = SystemColors.GrayText, Margin = new(from, 0, 0, 4) };
+        page.Controls.Add(line);
+        return line;
+    }
 
     /// <summary>Choices with their names before them.</summary>
     static void Named(TableLayoutPanel page, params ComboBox[] all) =>
