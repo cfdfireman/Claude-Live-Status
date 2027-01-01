@@ -1369,6 +1369,9 @@ Test("taskbar: the arrow is found by what it is, and so is where the programs en
     Same(new Parts.Gap(1528, 736), Parts.Find([.. whole, .. apps, .. tray, Bit(TrayBit, 1528, 1560, "SystemTrayIcon")], bar));
     Same(new Parts.Gap(1560, 736), Parts.Find([.. whole, .. apps, .. tray], bar), "hidden icons are switched off");
     Same(new Parts.Gap(1700, 0), Parts.Find([.. whole, .. tray[1..]], bar), "no icons and no programs");
+    // Start11 lies over the buttons of Windows, which are still there, but squeezed, and says nothing of its own. Then no place is taken for free, and none for full.
+    Same(new Parts.Gap(1560, null), Parts.Find([.. whole, .. apps, .. tray, new("#32770", "", new(48, bar.Top + 4, 1480, 40))], bar)); Same(new Parts.Gap(1560, null), Parts.Find([.. whole, Bit(AppBit, 600, 620), Bit(AppBit, 620, 640), .. tray], bar));
+    Same(new Parts.Gap(1560, 736), Parts.Find([.. whole, .. apps, .. tray, new("#32770", "", new(0, bar.Bottom - 1, bar.Width, 1))], bar), "a line at the edge hides nothing");
     Same(null, Parts.Find([.. whole, .. apps], bar), "a Windows that names them differently"); Same(null, Parts.Find([], bar));
     // What lies outside of it, has no width or belongs to another screen does not count.
     Same(new Parts.Gap(1560, 736), Parts.Find([.. apps, .. tray, Bit(TrayBit, 100, 100), Bit(TrayBit, -60, -20), Bit(TrayBit, 2000, 2040), Bit(TrayBit, 50, 90, "", 0), Bit(AppBit, 1800, 1850)], bar));
@@ -1393,7 +1396,7 @@ Test("the real taskbar of this computer tells where its things are", () =>
 {
     if (Taskbar.Find() is not { } bar || bar.At.Width <= bar.At.Height) return;
     IReadOnlyList<Parts.Part> all = []; Task.Run(() => all = Parts.Read()).Wait(20_000);
-    Same(true, all.Count > 0); if (Parts.Find(all, bar.At) is { } gap) Same(true, gap.Arrow > bar.At.Left + bar.At.Width / 2 && gap.Apps < gap.Arrow && Math.Abs(gap.Arrow - bar.Clock) < 200);
+    Same(true, all.Count > 0); if (Parts.Find(all, bar.At) is { } gap) Same(true, gap.Arrow > bar.At.Left + bar.At.Width / 2 && (gap.Apps is not { } end || end < gap.Arrow) && Math.Abs(gap.Arrow - bar.Clock) < 200);
 });
 Test("the pill on the taskbar: one tool, one short thing, and how many others", () =>
 {

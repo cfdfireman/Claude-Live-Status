@@ -9,8 +9,8 @@ namespace LiveStatus;
 public sealed class Parts
 {
     public sealed record Part(string Kind, string Id, Rectangle At);
-    /// <summary>Where the things by the clock begin, with the arrow for the hidden ones if it is there, and where the buttons of the programs end.</summary>
-    public readonly record struct Gap(int Arrow, int Apps);
+    /// <summary>Where the things by the clock begin, with the arrow for the hidden ones if it is there, and where the buttons of the programs end, or null where that can't be told.</summary>
+    public readonly record struct Gap(int Arrow, int? Apps);
 
     /// <summary>Nobody tells when a program was opened, so it is looked at this often.</summary>
     public static readonly TimeSpan Every = TimeSpan.FromSeconds(10);
@@ -33,6 +33,9 @@ public sealed class Parts
         var tray = all.Where(p => p.Kind.StartsWith("SystemTray.", StringComparison.Ordinal)).ToList();
         if (tray.Count == 0) return null;
         var arrow = tray.Min(p => p.At.Left);
+        // Start11 and its like draw buttons of their own in a window over those of Windows, which they squeeze out of sight, and tell nobody where theirs end.
+        if (parts.Any(p => p.Kind == "#32770" && p.At.Width >= bar.Width / 2 && p.At.Height > bar.Height / 2 && p.At.IntersectsWith(bar)
+            || p.Kind.StartsWith("Taskbar.TaskListButton", StringComparison.Ordinal) && p.At.Width > 0 && p.At.Width < p.At.Height / 2)) return new(arrow, null);
         var apps = all.Where(p => (p.Kind.StartsWith("Taskbar.", StringComparison.Ordinal) || p.Kind.EndsWith("Button", StringComparison.Ordinal)) && p.At.Right <= arrow && !tray.Contains(p)).Select(p => p.At.Right);
         return new(arrow, apps.Append(bar.Left).Max());
     }

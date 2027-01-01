@@ -56,7 +56,8 @@ Right-click it for a short menu: **Show status**, **Open Emberjar** (or **Connec
 
 The floating island is a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full
 list, drag it anywhere, or onto the taskbar to pin it there. Pinned, it sits small to the left of the arrow for hidden icons: the most urgent tool, one short
-thing about it and how many others are at work. It moves along with the icons, and gets smaller where programs need the room. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
+thing about it and how many others are at work. It moves along with the icons, and gets smaller where programs need the room. Where Start11 or the like draws the
+taskbar's buttons, nobody tells where those end: the pill then keeps its size, and can be dragged along the taskbar if it covers one. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
 only when you click it.
 
 The settings have four pages. The window opens on the one you had open last, and Ctrl and Tab goes through them:
