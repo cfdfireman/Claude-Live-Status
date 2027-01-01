@@ -14,6 +14,8 @@ public sealed class Settings
     public bool Notify { get; set; }
     /// <summary>A short tone when a tool is done, a double one when it needs the person.</summary>
     public bool Sound { get; set; }
+    /// <summary>Questions for permission of Claude Code and Codex can be answered here. Only ever on by the person's own choice.</summary>
+    public bool Permits { get; set; }
     /// <summary>The kinds of news that are off.</summary>
     public string[] OffAlerts { get; set; } = [];
     /// <summary>No news of a session whose window is in front.</summary>

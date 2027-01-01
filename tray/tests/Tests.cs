@@ -1759,6 +1759,118 @@ Test("the list: a session's name leads to its window, its cross puts it away unt
     Same(("a x", State.Waiting, false), (Heads(), Look().State, Look().IsPutAway));
 }));
 
+// --- permissions ---------------------------------------------------------------
+
+byte[] Asks(object o) => System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o));
+object ByClaude(object? input, string tool = "Bash", string on = "PermissionRequest") => new { hook_event_name = on, tool_name = tool, tool_input = input, cwd = @"C:\work\shop", session_id = ID };
+Test("a question for permission: all of it is shown, and nothing in it can pass for something else", () =>
+{
+    string Words(object? input) => Permit.Read(Asks(ByClaude(input)), 0)!.Text;
+    Same("npm test\n\ndescription: Runs them", Words(new { description = "Runs them", command = "npm test" }), "the command first");
+    Same("file_path: a.ts\n\nnew_string:\none\ntwo\n\nall: true\n\nmore: {\"a\":[1]}", Words(new { file_path = "a.ts", new_string = "one\r\ntwo", all = true, more = new { a = new[] { 1 } } }));
+    Same("a\n(40 empty lines)\nrm -rf x|a\n\n\nb|a (200 spaces) b", string.Join("|", Words(new { command = "a\n" + new string('\n', 40) + "rm -rf x" }), Words(new { command = "a\n\n \nb" }), Words(new { command = "a" + new string(' ', 200) + "b" })));
+    foreach (var bad in new[] { "\u202E", "\u200B", "\0", "\r", "\u2028", "\u001b[2K" }) Same(false, Words(new { command = "x" + bad + "y" }).Contains(bad[0]), $"{(int)bad[0]:x}");
+    Same("It did not say for what.|It did not say for what.|text", string.Join("|", Words(null), Words(new { }), Words("text")));
+    var large = Permit.Read(Asks(ByClaude(new { command = new string('a', 30_000) })), 0)!; Same((20_000, false), (large.Text.Length, large.IsWhole));
+    var claude = Permit.Read(Asks(ByClaude(new { command = "x" })), 0)!; Same(("Claude Code", "Bash", @"C:\work\shop", true, Permit.ForClaude, Apps.Desktop), (claude.By, claude.Tool, claude.Folder, claude.IsWhole, claude.Patience, claude.Seat.App));
+    var codex = Permit.Read(Asks(new { hook_event_name = "PermissionRequest", tool_name = "apply_patch", turn_id = "t", tool_input = new { command = "p" } }), 0)!; Same(("Codex", Permit.ForCodex), (codex.By, codex.Patience));
+    // What this app does not answer: questions that want words, other moments, and what is no such question.
+    Same(true, new[] { Asks(ByClaude(new { }, "AskUserQuestion")), Asks(ByClaude(new { }, "ExitPlanMode")), Asks(ByClaude(new { }, on: "PreToolUse")), Asks(ByClaude(new { }, "")), Asks(new[] { 1 }), Asks("x"), "{"u8.ToArray(), [] }.All(b => Permit.Read(b, 0) is null));
+    Same("|{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}|deny|", string.Join("|", Permit.Answer(Reply.None), Permit.Answer(Reply.Allow), JsonNode.Parse(Permit.Answer(Reply.Deny))!["hookSpecificOutput"]!["decision"]!["behavior"], Permit.Answer((Reply)77)));
+});
+Test("a question for permission: only a person's answer goes back to the tool, all else is none", () =>
+{
+    var n = 0;
+    string Go(Func<Plea, CancellationToken, Task<Reply>>? ask, bool wants = true, byte[]? what = null, TimeSpan? patience = null, bool runs = true)
+    {
+        var name = $"live-status-test-{Environment.ProcessId}-{n++}";
+        using var pleas = new Pleas(_ => wants, ask ?? ((_, _) => throw new InvalidOperationException("not to be asked")), name);
+        if (runs) pleas.Start();
+        using var to = new MemoryStream();
+        Permit.Run(new MemoryStream(what ?? Asks(ByClaude(new { command = "x" }))), to, name, patience).GetAwaiter().GetResult();
+        return System.Text.Encoding.UTF8.GetString(to.ToArray());
+    }
+    Plea? seen = null;
+    Same((true, true, ""), (Go((p, _) => { seen = p; return Task.FromResult(Reply.Allow); }).Contains("\"allow\""), Go((_, _) => Task.FromResult(Reply.Deny)).Contains("\"deny\""), Go((_, _) => Task.FromResult(Reply.None))));
+    Same(("x", Environment.ProcessId), (seen!.Text, seen.Seat.Pid)); Same(true, seen.Patience > TimeSpan.FromSeconds(100) && seen.Patience < Permit.ForClaude);
+    Same(("", "", "", ""), (Go(null, wants: false), Go(null), Go(null, runs: false), Go(null, what: "no json"u8.ToArray())));
+    Same("", Go(null, what: new byte[(1 << 20) + 1]));
+    // The tool has gone on without it: then the question goes away.
+    var left = new TaskCompletionSource();
+    Same("", Go(async (_, stop) => { try { await Task.Delay(20_000, stop); } catch (OperationCanceledException) { left.SetResult(); throw; } return Reply.Allow; }, patience: TimeSpan.FromMilliseconds(700)));
+    Same(true, left.Task.Wait(5000));
+    // One at a time, and not more than five.
+    var (pipe, at, most, asked) = ($"live-status-test-{Environment.ProcessId}-many", 0, 0, 0);
+    using var many = new Pleas(_ => true, async (_, _) => { Interlocked.Increment(ref asked); most = Math.Max(most, Interlocked.Increment(ref at)); await Task.Delay(400); Interlocked.Decrement(ref at); return Reply.Allow; }, pipe); many.Start();
+    var all = Enumerable.Range(0, 7).Select(_ => Task.Run(async () => { using var to = new MemoryStream(); await Permit.Run(new MemoryStream(Asks(ByClaude(new { command = "x" }))), to, pipe); return to.Length > 0; })).ToArray();
+    Task.WaitAll(all); Same((1, 5, 5), (most, asked, all.Count(a => a.Result)));
+    // Something else that talks to it gets no answer but "none", and does it no harm.
+    foreach (var junk in new byte[][] { [1, 2], [255, 255, 255, 255], [0, 0, 0, 0], [2, 0, 0, 0, 65, 66] })
+    {
+        using var raw = new System.IO.Pipes.NamedPipeClientStream(".", pipe, System.IO.Pipes.PipeDirection.InOut); raw.Connect(2000); raw.Write(junk);
+        if (junk.Length == 2) continue;
+        Same(true, raw.ReadByte() is 0 or -1);
+    }
+    Same(true, Task.Run(async () => { using var to = new MemoryStream(); await Permit.Run(new MemoryStream(Asks(ByClaude(new { command = "x" }))), to, pipe); return to.Length > 0; }).Result);
+});
+Test("the window for a permission: no yes before all was seen, none by a key, and none by a click that came too soon", () => Picture.OnScreen(() =>
+{
+    var now = NOW; var went = new List<Seat>(); var go = Painter.Go; Painter.Go = went.Add;
+    Plea Of(string text, bool isWhole = true) => new("Claude Code", "Bash", @"C:\work\shop", text, isWhole, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110));
+    PermitWindow Show(Plea p) { now = NOW; var w = new PermitWindow(p, () => now) { Opacity = 0, ShowInTaskbar = false, Location = new(50, 50) }; w.Show(); Application.DoEvents(); w.Look(); return w; }
+    try
+    {
+        using (var w = Show(Of("npm test")))
+        {
+            Same((false, false, true, null, w.There), (w.Allow.Enabled, w.Deny.Enabled, w.There.Enabled, w.AcceptButton, w.ActiveControl));
+            w.Allow.PerformClick(); w.Deny.PerformClick(); Same(false, w.Said.IsCompleted);
+            now = NOW.AddSeconds(1); w.Look(); Same((true, true, "Without an answer it asks there in 109 s."), (w.Allow.Enabled, w.Deny.Enabled, w.Word.Text));
+            w.Allow.PerformClick(); Same(Reply.Allow, w.Said.Result);
+        }
+        using (var w = Show(Of("x"))) { now = NOW.AddSeconds(2); w.Look(); w.Deny.PerformClick(); Same(Reply.Deny, w.Said.Result); }
+        using (var w = Show(Of("x"))) { w.There.PerformClick(); Same((Reply.None, 1), (w.Said.Result, went.Count)); }
+        using (var w = Show(Of("x"))) { w.Close(); Same(Reply.None, w.Said.Result); }
+        using (var w = Show(Of(string.Join("\n", Enumerable.Range(0, 80)))))
+        {
+            now = NOW.AddSeconds(5); w.Look(); Same((false, true, true), (w.Allow.Enabled, w.Deny.Enabled, w.Word.Text.StartsWith("There is more")));
+            w.What.SelectionStart = w.What.TextLength; w.What.ScrollToCaret(); w.Look(); Same(true, w.Allow.Enabled);
+            w.What.SelectionStart = 0; w.What.ScrollToCaret(); w.Look(); Same(true, w.Allow.Enabled, "once is enough");
+        }
+        using (var w = Show(Of("x", false))) { now = NOW.AddSeconds(5); w.Look(); w.Allow.PerformClick(); Same((false, false, true), (w.Allow.Enabled, w.Said.IsCompleted, w.Word.Text.StartsWith("This is too long"))); }
+        // Asked from another thread; when the tool has gone on, it closes.
+        using var ui = new Form { Opacity = 0, ShowInTaskbar = false }; ui.Show(); using var stop = new CancellationTokenSource();
+        var said = Task.Run(() => PermitWindow.Ask(ui, Of("x"), () => new(300, 20, 200, 36), stop.Token)); Picture.Wait(400); Same((false, 1), (said.IsCompleted, Application.OpenForms.OfType<PermitWindow>().Count()));
+        stop.Cancel(); Picture.Wait(400); Same((Reply.None, 0), (said.Result, Application.OpenForms.OfType<PermitWindow>().Count()));
+        said = Task.Run(() => PermitWindow.Ask(ui, Of("x"), () => null, stop.Token)); Picture.Wait(400); Same(Reply.None, said.Result, "gone before it was shown");
+    }
+    finally { Painter.Go = go; }
+    Rectangle screen = new(0, 40, 1000, 760); Size size = new(500, 300);
+    Same((new Point(490, 490), new Point(250, 96), new Point(250, 390), new Point(0, 96), new Point(500, 96)), (PermitWindow.PlaceOf(size, null, screen), PermitWindow.PlaceOf(size, new(400, 50, 200, 36), screen), PermitWindow.PlaceOf(size, new(400, 700, 200, 36), screen), PermitWindow.PlaceOf(size, new(10, 50, 200, 36), screen), PermitWindow.PlaceOf(size, new(790, 50, 200, 36), screen)));
+}));
+Test("permissions: switched on by the person alone, one entry in each file, and taken out without a trace", () =>
+{
+    var dir = Path.Combine(temp, "permit"); Directory.CreateDirectory(dir); var (claude, codex) = (Path.Combine(dir, "settings.json"), Path.Combine(dir, "hooks.json"));
+    const string had = """{"model":"x","hooks":{"PermissionRequest":[{"matcher":"Bash","hooks":[{"type":"command","command":"mine"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"C:/a.exe --emberjar-docs","timeout":10}]}]}}""";
+    File.WriteAllText(claude, had);
+    var real = Permit.Places(); Same("Claude Code settings.json 120 Alone,Codex hooks.json 60 Shell", string.Join(",", real.Select(p => $"{p.Name} {Path.GetFileName(p.Path)} {p.Patience} {p.Form}")));
+    Same(true, real[0].Patience > Permit.ForClaude.TotalSeconds && real[1].Patience > Permit.ForCodex.TotalSeconds);
+    DocsHook.Place[] places = [real[0] with { Path = claude, IsThere = () => true }, real[1] with { Path = codex, IsThere = () => true }];
+    Same(0, DocsHook.On(places).Length);
+    using var window = new SettingsWindow(new(), Tools.All(), () => { }, new Hub(new(), "t"), permits: places); var box = Picture.All(window).OfType<CheckBox>().Single(c => c.Text == "Ask me here when a tool needs permission");
+    Same((false, false), (box.Checked, new Settings().Permits)); box.Checked = true;
+    Same((2, true), (DocsHook.On(places).Length, Settings.Load().Permits));
+    DocsHook.Set(places, true, @"C:\My Apps\LiveStatusTray.exe");
+    JsonArray In(string file) => (JsonArray)JsonNode.Parse(File.ReadAllText(file))!["hooks"]!["PermissionRequest"]!;
+    Same((2, 1), (In(claude).Count, In(codex).Count));
+    Same("""{"type":"command","command":"C:/My Apps/LiveStatusTray.exe","args":["--emberjar-allow"],"timeout":120,"onFailure":"continue"}""", In(claude)[1]!["hooks"]![0]!.ToJsonString());
+    Same("""{"type":"command","command":"\"C:/My Apps/LiveStatusTray.exe\" --emberjar-allow","timeout":60}""", In(codex)[0]!["hooks"]![0]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+    // The one for docs is another one, and neither touches the other.
+    DocsHook.Place docs = new("Claude Code", claude, "UserPromptSubmit", 10, () => true, DocsHook.Form.Direct); Same((1, 0), (DocsHook.On([docs]).Length, DocsHook.On([docs with { Event = "PermissionRequest" }]).Length));
+    DocsHook.Follow(places, @"D:\x.exe"); Same("D:/x.exe", (string?)In(claude)[1]!["hooks"]![0]!["command"]);
+    box.Checked = false; Same((0, false), (DocsHook.On(places).Length, Settings.Load().Permits));
+    Same((JsonNode.Parse(had)!.ToJsonString(), had), (JsonNode.Parse(File.ReadAllText(claude))!.ToJsonString(), File.ReadAllText(claude + ".before-live-status")));
+});
+
 // --- notices -------------------------------------------------------------------
 
 Test("news: a limit that is used up, and that it is back, once each and only when it helps", () =>

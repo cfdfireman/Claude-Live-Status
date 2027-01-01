@@ -15,6 +15,7 @@ sealed class Tray : ApplicationContext
     readonly Hub _hub;
     readonly Vault _vault;
     readonly Runner _runner;
+    readonly Pleas _pleas;
     readonly Hours _hours = new();
     VaultWindow? _credentials;
     // Only the installed copy updates itself.
@@ -45,6 +46,11 @@ sealed class Tray : ApplicationContext
             Worker = Settings.IsOwn ? new(_settings, Worker.DefaultRoot(), (order, stop) => TaskWindow.Ask(_popup!, order, _hours, stop)) : null };
         _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
         _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
+        _pleas = new(WantsToSay, (plea, stop) =>
+        {
+            if (_settings.Sound) Tone.Play(true);
+            return PermitWindow.Ask(_popup, plea, () => _island is { Visible: true } ? _island.Bounds : null, stop);
+        });
         // What was found can be gone by now, such as a terminal that was closed.
         Painter.Go = seat => { if (Jump.To(seat)) return; Balloon(4000, "Live status", "Its window was not found. It may be closed, or several windows could be meant."); };
         Painter.Hide = _watcher.Hide;
@@ -62,7 +68,7 @@ sealed class Tray : ApplicationContext
         // Made now, so that the watcher has a window to hand its findings to.
         var window = _popup.Handle;
         _ = Task.Run(() => _hub.Run(_stop.Token));
-        if (Settings.IsOwn) { _runner.Start(); if (_vault.IsIn) VaultChanged(); }
+        if (Settings.IsOwn) { _runner.Start(); _pleas.Start(); if (_vault.IsIn) VaultChanged(); }
         Microsoft.Win32.SystemEvents.SessionSwitch += Locked;
         _ = Task.Run(() => _watcher.Run(cards =>
         {
@@ -287,6 +293,9 @@ sealed class Tray : ApplicationContext
         Draw();
     }
 
+    /// <summary>Whether a question for permission is asked here. Else the tool asks by itself: also where the person wants quiet, plays, or sits right before it.</summary>
+    bool WantsToSay(Plea plea) => _settings.Permits && !_settings.IsQuiet(DateTimeOffset.UtcNow) && !Jump.IsSeen(plea.Seat) && Screen.AllScreens.All(s => Layer.Filling(s.Bounds, Layer.InUse(), IntPtr.Zero) == IntPtr.Zero);
+
     void Balloon(int shown, string title, string text, Seat? seat = null) { _told = seat; _icon.ShowBalloonTip(shown, title, text, ToolTipIcon.None); }
 
     static bool IsAtWork(Card[] cards) => cards.Any(c => c.State == State.Working);
@@ -324,6 +333,7 @@ sealed class Tray : ApplicationContext
         _stop.Cancel();
         Microsoft.Win32.SystemEvents.SessionSwitch -= Locked;
         _runner.Dispose();
+        _pleas.Dispose();
         _credentials?.Dispose();
         _watcher.Demo?.Dispose();
         _turning.Dispose();

@@ -15,6 +15,11 @@ static class Program
             DocsHook.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), Settings.Load()).GetAwaiter().GetResult();
             return;
         }
+        if (args is [Permit.Argument])
+        {
+            Permit.Run(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
+            return;
+        }
         // An AI tool that can only start a program asks the hub through this one.
         if (args is [Bridge.Argument])
         {
@@ -34,6 +39,7 @@ static class Program
         if (Settings.IsOwn)
         {
             DocsHook.Follow(DocsHook.Places(), Environment.ProcessPath!);
+            DocsHook.Follow(Permit.Places(), Environment.ProcessPath!);
             if (Settings.Load().HubUrl is { Length: > 0 } at) ToolSetup.Follow(ToolSetup.Places(), at, at);
         }
         ApplicationConfiguration.Initialize();

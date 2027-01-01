@@ -204,7 +204,8 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
         }
         finally { Interlocked.Decrement(ref _waiting); await gone.CancelAsync().ConfigureAwait(false); await leaves.ConfigureAwait(false); }
     }
-    static async Task Gone(Stream pipe, CancellationTokenSource gone)
+    public static int PidOf(NamedPipeServerStream pipe) => GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid) ? pid : 0;
+    internal static async Task Gone(Stream pipe, CancellationTokenSource gone)
     {
         // Nothing is read here, only seen that the other end is still there: what it sends next is for the command.
         while (!gone.IsCancellationRequested)

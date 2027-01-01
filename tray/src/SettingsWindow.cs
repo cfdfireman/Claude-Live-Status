@@ -55,7 +55,7 @@ public sealed class SettingsWindow : Form
 
     static readonly string[] Ways = [History.Off, History.New, History.All];
 
-    public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed, Hub hub, IReadOnlyList<DocsHook.Place>? places = null, string? page = null)
+    public SettingsWindow(Settings settings, IReadOnlyList<Provider> providers, Action changed, Hub hub, IReadOnlyList<DocsHook.Place>? places = null, string? page = null, IReadOnlyList<DocsHook.Place>? permits = null)
     {
         (_settings, _changed) = (settings, changed);
         Text = "Live status settings";
@@ -88,7 +88,8 @@ public sealed class SettingsWindow : Form
             _pages[name] = (tab, body);
         }
 
-        AddAiTools(_pages[AiTools].Page, providers);
+        permits ??= Settings.IsOwn ? Permit.Places() : [];
+        AddAiTools(_pages[AiTools].Page, providers, permits);
         AddIsland(_pages[Floating].Page);
 
         // A trial with other settings leaves the real files of the AI tools alone.
@@ -190,7 +191,7 @@ public sealed class SettingsWindow : Form
         finally { _isFitting = false; }
     }
 
-    void AddAiTools(TableLayoutPanel page, IReadOnlyList<Provider> providers)
+    void AddAiTools(TableLayoutPanel page, IReadOnlyList<Provider> providers, IReadOnlyList<DocsHook.Place> permits)
     {
         CheckBox Of(Provider p) => Box(p.Name, !_settings.OffTools.Contains(p.Id), on => _settings.OffTools = Settings.With(_settings.OffTools, p.Id, on), $"Shows what {p.Name} is doing. Off, its files are not read.");
         var here = providers.ToLookup(p => p.IsThere());
@@ -210,6 +211,13 @@ public sealed class SettingsWindow : Form
         Head(page, "Apps they run in", "Sessions in an app that is off are not shown.");
         Grid(page, 3, Apps.All.Select(a => Box(a.Name, !_settings.OffApps.Contains(a.Id), on => _settings.OffApps = Settings.With(_settings.OffApps, a.Id, on),
             $"Shows AI tools that run in: {a.Name}.{(a.Name.Contains("Android") ? " Agents such as Claude and Codex count there. Its built-in Gemini cannot be seen." : "")}")));
+
+        if (permits.Any(p => p.IsThere()))
+        {
+            Head(page, "Permissions", null);
+            Row(page, Box("Ask me here when a tool needs permission", _settings.Permits && DocsHook.On(permits).Length > 0, on => { _settings.Permits = on; _settings.Save(); DocsHook.Set(permits, on, Environment.ProcessPath!); }, "For Claude Code and Codex. It takes effect in sessions you start from then on. Nothing is ever allowed without your click, and no key allows it."),
+                "A window by the island shows all of what the tool wants to do, and you choose Allow once or Deny. Read it first: a yes runs it. Without an answer, or while its own window is in front, the tool asks as usual. Codex wants the new hook confirmed once with /hooks.");
+        }
 
         // Without Cursor there is nothing to switch.
         if (!Directory.Exists(CursorSource.DefaultHome())) return;
