@@ -192,9 +192,10 @@ var only = Environment.GetEnvironmentVariable("TEST_ONLY");
 // 1/2 and 2/2 run side by side, each in a process and with settings of its own.
 var part = Environment.GetEnvironmentVariable("TEST_PART")?.Split('/').Select(int.Parse).ToArray();
 var nth = 0;
-void Test(string name, Action act)
+bool Mine(string name) => !(only is not null && !name.Contains(only) || part is [var own, var all] && nth++ % all != own - 1);
+void Test(string name, Action act) { if (Mine(name)) Tell(name, act); }
+void Tell(string name, Action act)
 {
-    if (only is not null && !name.Contains(only) || part is [var own, var all] && nth++ % all != own - 1) return;
     try { act(); passed++; Console.WriteLine($"ok    {name}"); }
     catch (Exception e) { failed++; Console.WriteLine($"FAIL  {name}\n      {e.Message}"); }
 }
@@ -3842,7 +3843,7 @@ Test("the settings window switches the history, and forgets it with the hub", ()
 }));
 
 VaultTests.All(Test, temp);
-WorkerTests.All(Test);
+WorkerTests.All(Tell, Mine);
 Order Job(string text = "Do it", int unsaved = 0, string tool = "claude", string folder = "C:\\shop") => new(new("a", "b", tool, "shop", "Sum it", text), "Claude Code", folder, unsaved);
 Test("tools on tasks: the window shows all that the tool is told, and what was allowed for an hour ends", () => Picture.OnScreen(() =>
 {
