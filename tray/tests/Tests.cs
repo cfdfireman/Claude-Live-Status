@@ -2725,6 +2725,10 @@ Test("the settings window on a small screen: the page scrolls, between the tabs 
     bool Shows(Control c) => window.RectangleToScreen(window.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)) && (c == close || host.RectangleToScreen(host.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)));
     // Full high definition with a taskbar, at 100 %: no page has to scroll.
     if (window.DeviceDpi == 96) foreach (var page in SettingsWindow.Pages) { window.Go(page); window.Fit(new(0, 0, 1920, 1032)); Same((false, true), (host.VerticalScroll.Visible, window.Height <= 1032), $"{page}: {window.Height}"); }
+    // Where only some pages have to scroll, the window is as wide on all of them.
+    window.Fit(new(0, 0, 1024, window.LogicalToDeviceUnits(728))); HashSet<int> widths = []; HashSet<bool> scroll = [];
+    foreach (var page in SettingsWindow.Pages) { window.Go(page); widths.Add(window.Width); scroll.Add(host.VerticalScroll.Visible); }
+    Same((1, 2), (widths.Count, scroll.Count));
     window.Go(SettingsWindow.Server); window.Fit(new(0, 0, 1280, 600));
     Same(600, window.Height);
     // Windows lets no window get higher than its screen. After one that would have been, the frame is still measured right.

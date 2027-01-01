@@ -185,7 +185,8 @@ public sealed class SettingsWindow : Form
             var room = screen.Height - SizeFromClientSize(Size.Empty).Height - rest;
             var scrolls = high > room;
             _host.AutoScroll = scrolls;
-            ClientSize = new(wide + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0), rest + Math.Min(high, room));
+            // Room for the scroll bar on every page as soon as one of them needs it, or the window would change its width from page to page.
+            ClientSize = new(wide + (_pages.Values.Any(p => p.Page.PreferredSize.Height > room) ? SystemInformation.VerticalScrollBarWidth : 0), rest + Math.Min(high, room));
             if (Bottom > screen.Bottom && Top <= screen.Bottom || Top < screen.Top && Bottom > screen.Top) Top = Math.Max(screen.Top, screen.Bottom - Height);
         }
         finally { _isFitting = false; }
