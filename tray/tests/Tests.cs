@@ -61,6 +61,18 @@ if (args is ["deny", var forSecs])
     pleas.Start(); Thread.Sleep(int.Parse(forSecs) * 1000); return 0;
 }
 if (args is ["new", var toDir]) { Picture.New(toDir); return 0; }
+// Whether reading the real taskbar, and drawing the pill, keeps memory: many times what a day does in an hour.
+if (args is ["memory"])
+{
+    var me = System.Diagnostics.Process.GetCurrentProcess();
+    for (var round = 0; round <= 5; round++)
+    {
+        if (round > 0) { Task.Run(() => { for (var i = 0; i < 120; i++) Parts.Read(); }).Wait(); Picture.Redraw(400); }
+        var before = GC.GetTotalMemory(false); me.Refresh(); var held = me.PrivateMemorySize64; GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); me.Refresh();
+        Console.WriteLine($"round {round}: {held / 1048576} MB, after cleaning {me.PrivateMemorySize64 / 1048576} MB, of them {GC.GetTotalMemory(true) / 1024} KB in use, {me.HandleCount} handles");
+    }
+    return 0;
+}
 if (args is ["icons", var iconsTo]) { Icons.Sheet(iconsTo); return 0; }
 if (args is ["pills", var pillsTo]) { Picture.Pills(pillsTo); return 0; }
 if (args is ["cost"]) { Picture.Cost(); return 0; }

@@ -166,6 +166,13 @@ static partial class Picture
             }
     }
 
+    static Island? _pill;
+    public static void Redraw(int times) => OnScreen(() =>
+    {
+        _pill ??= new Island(new Settings { Island = true, IslandDocked = true }, null);
+        for (var i = 0; i < times; i++) { _pill.Tell(PinCards(i % 6)); _pill.Turn(i); Application.DoEvents(); }
+    });
+
     /// <summary>On the real taskbar, with tools that are made up: how it looks, whether it stays where it belongs, and how much of the processor it takes.</summary>
     public static void Pinned(string into, int seconds = 12)
     {
