@@ -6,6 +6,11 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.26.0:
+
+- **The open list can be moved again.** Drag it anywhere, whether you opened it from the icon or from the pill on the taskbar. It opens there again next time. Drop it back where it was, or press "Usual size and place" in the settings under Island, and it stands by the taskbar or the icon as before.
+- **Pinned to the taskbar, the pill is always there.** "Hide it while nothing is working" used to hide it there too, so that it seemed not to be pinned at all. It now also stays on the taskbar while the list is open; a click on it closes the list.
+
 New in 0.25.0:
 
 - **Glass:** the list and the island let what is behind them shine through, frosted at first. Choose the kind and how strong it is in the settings under General, or switch it off there. Words stay readable over light and dark windows.

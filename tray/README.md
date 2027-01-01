@@ -47,7 +47,7 @@ The × puts a session away that is done, failed or needs you, until something ne
 Each session has a block of its own: its name, its project and the program it runs in, and a bar in the color of its state.
 A thin strip beneath has a piece for each step and agent, green once done, orange at work, red if it failed and grey still to come, with the percentage above it. What is
 done is out of the way: "15 finished agents" or "3 steps done" is one line, and a click on it opens the list with the time each took.
-A list longer than the screen scrolls with the mouse wheel. Drag its edges to make it larger or smaller; a double-click on an edge gives it its usual size back. The island closes by the arrow at its top or by a click on a tool's row.
+A list longer than the screen scrolls with the mouse wheel. Drag its edges to make it larger or smaller; a double-click on an edge gives it its usual size back. Drag it by any other place to move it: it opens there again next time. The island closes by the arrow at its top or by a click on a tool's row.
 
 Each tool has a little figure that acts out its state: at the laptop, asking, glad, in trouble or asleep. Claude's is the one of the
 panel. They can be switched off in the settings, and stand still where Windows is set to show no animations. How often a second they, the
@@ -58,7 +58,7 @@ Right-click it for a short menu: **Show status**, **Open Emberjar** (or **Connec
 
 The floating island is a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full
 list, drag it anywhere, or onto the taskbar to pin it there. Pinned, it sits small to the left of the arrow for hidden icons: the most urgent tool, one short
-thing about it and how many others are at work. It moves along with the icons, and gets smaller where programs need the room. Where Start11 or the like draws the
+thing about it and how many others are at work. It is always there, also while nothing works and while the list is open; a click on it opens and closes the list, which you can drag anywhere. To take it off the taskbar, close the list and pull the pill away, or press the pin. It moves along with the icons, and gets smaller where programs need the room. Where Start11 or the like draws the
 taskbar's buttons, nobody tells where those end: the pill then keeps its size, and can be dragged along the taskbar if it covers one. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
 only when you click it.
 
@@ -75,10 +75,10 @@ The settings have four pages. The window opens on the one you had open last, and
   - **Games and full screens:** the island hides while a game, film or other program fills its screen, and comes back after. The app keeps
     running meanwhile. This can be switched off. A game in a window that does not fill the screen is not noticed: use "Only when I click it" there.
   - **Compact or expanded:** "When a tool starts working" lets the island open to the full list by itself. It closes again
-    8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins. Pinned to the taskbar it stays compact.
+    8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins. Pinned to the taskbar it stays there, and compact.
   - **Open it when the pointer rests on it**, off at first: the list opens without a click, and closes when the pointer leaves it.
   - **Beside the step it shows** the time left, the time so far, the steps done, or nothing.
-  - **Usual list size** undoes what you dragged at the edges of the list.
+  - **Usual size and place** undoes where you dragged the list and its edges.
 - **Emberjar:** the connection with your own server, and what goes there (below).
 - **General:** a notification and a tone, both off at first (if the plugin plays its own tone, you would hear both), with a switch for each kind: done, needs you,
   stopped with an error, may be stuck or full, and a usage limit that is used up or back. There is none for a session whose window is in front, unless you switch that off. "Do not disturb" keeps all of them quiet

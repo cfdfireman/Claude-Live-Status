@@ -52,7 +52,7 @@ public sealed class SettingsWindow : Form
     /// <summary>Plays the sample agents, or ends them.</summary>
     public Button Samples { get; } = Push("Samples", "Test with sample agents", 180);
     /// <summary>Gives the list its usual size back.</summary>
-    public Button Usual { get; } = Push("Usual", "Usual list size", 120);
+    public Button Usual { get; } = Push("Usual", "Usual size and place", 150);
     /// <summary>Shows the AI tools that were not found here, to switch them too.</summary>
     public LinkLabel Missing { get; } = Link("Missing", "");
     public Action Sample = () => { };
@@ -241,7 +241,7 @@ public sealed class SettingsWindow : Form
 
     void AddIsland(TableLayoutPanel page)
     {
-        var hides = Box("Hide it while nothing is working", _settings.IslandHides, on => _settings.IslandHides = on, "It comes back by itself as soon as a tool starts working.");
+        var hides = Box("Hide it while nothing is working", _settings.IslandHides, on => _settings.IslandHides = on, "It comes back by itself as soon as a tool starts working. Pinned to the taskbar it always stays there.");
         var docks = Box("Pin it to the taskbar", _settings.IslandDocked, on => { if (on != _settings.IslandDocked) (_settings.IslandDocked, _settings.IslandDockX) = (on, null); }, "It then sits small on the taskbar, left of the arrow for hidden icons. Drag it along the taskbar to move it, or close to the arrow to put it back.");
         var yields = Box("Hide it during games and full screens", _settings.IslandYields, on => _settings.IslandYields = on, "It stays away while a game, film or other program fills its screen, and comes back after. The app keeps running.");
         var opens = Choice("When a tool starts working", 230, "Compact", "Expanded");
@@ -256,19 +256,19 @@ public sealed class SettingsWindow : Form
         var above = Choice("On top of other windows", 230, "Always", "While a tool works or needs me", "Only when I click it");
         Tips.SetToolTip(above, "Only when I click it: any window you click next can cover it. A click on the tray icon brings it back. Pinned to the taskbar it is always on top.");
         Follow(above, Array.IndexOf(when, _settings.IslandAbove), n => _settings.IslandAbove = when[n]);
-        void Allow() => (shows.Enabled, hovers.Enabled, opens.Enabled, docks.Enabled, hides.Enabled, yields.Enabled, above.Enabled) = (_settings.Island, _settings.Island, _settings.Island, _settings.Island, _settings.Island, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked);
+        void Allow() => (shows.Enabled, hovers.Enabled, opens.Enabled, docks.Enabled, hides.Enabled, yields.Enabled, above.Enabled) = (_settings.Island, _settings.Island, _settings.Island, _settings.Island, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked);
         docks.CheckedChanged += (_, _) => Allow();
         Allow();
         Head(page, "Floating island", null);
         Row(page, Box("Show it on the desktop", _settings.Island, on => { _settings.Island = on; Allow(); }, "A small pill with the tool at work and its step. It is in the icon's menu too."), "A small pill with the tool at work. Click it for details, and drag it anywhere. Close to an edge of the screen it stays at that edge.");
-        Row(page, docks, "Small, left of the arrow for hidden icons. There it is always on top, and a click opens the list.");
+        Row(page, docks, "Small, left of the arrow for hidden icons. It stays there, also while nothing works, and a click opens the list. You can drag that one anywhere.");
         Row(page, hides, null);
         Row(page, yields, null);
         Row(page, hovers, null);
         Named(page, shows, opens, above);
-        Head(page, "Size of the list", "Drag the edges of the open list. Double-click an edge for its usual size.");
-        Usual.Click += (_, _) => { Sizer.Forget(_settings, Edges.Left | Edges.Top); Saving.Try(_settings.Save); _changed(); Stand(); };
-        Tips.SetToolTip(Usual, "For the list and the open island, after you dragged their edges.");
+        Head(page, "Size and place of the list", "Drag the open list to move it, and its edges to resize it. Double-click an edge for its usual size.");
+        Usual.Click += (_, _) => { Sizer.Forget(_settings, Edges.Left | Edges.Top); (_settings.ListX, _settings.ListY) = (null, null); Saving.Try(_settings.Save); _changed(); Stand(); };
+        Tips.SetToolTip(Usual, "For the list, after you dragged it or its edges.");
         page.Controls.Add(Usual);
     }
 
@@ -410,7 +410,7 @@ public sealed class SettingsWindow : Form
         if (Quiet.SelectedIndex > 0 && QuietNow() == 0) Quiet.SelectedIndex = 0;
         Rest();
     }
-    void Rest() => (Usual.Enabled, Samples.Text) = (_settings.ListWide + _settings.ListHigh > 0, IsSampling() ? "Stop the sample agents" : "Test with sample agents");
+    void Rest() => (Usual.Enabled, Samples.Text) = (_settings.ListWide + _settings.ListHigh > 0 || _settings.ListX is not null, IsSampling() ? "Stop the sample agents" : "Test with sample agents");
 
     void AddServer(TableLayoutPanel page, Hub hub)
     {

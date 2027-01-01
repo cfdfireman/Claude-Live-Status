@@ -105,6 +105,7 @@ if (args is ["sample"])
     w.Look(from);
     return 0;
 }
+if (args is ["grab", var grabs]) { Picture.Grab(grabs); return 0; }
 if (args is ["pinned", var pins]) { Picture.Pinned(pins); return 0; }
 if (args is ["pinned", var pinsTo, var pinsFor]) { Picture.Pinned(pinsTo, int.Parse(pinsFor)); return 0; }
 if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
@@ -1556,7 +1557,10 @@ Test("the open island and the popup: dragged by an edge, let go, double-clicked"
         Same((true, false), (island.IsOpen, bar.At.IntersectsWith(island.Bounds)), "open, it stands by it");
         var open = island.Bounds;
         if (bar.At.Top > bar.Screen.Top) { Drag(island, new(open.Width / 2, 1), 0, -50); Same((true, open.Bottom), (settings.IslandDocked, island.Bottom), "its foot stays"); }
+        // The list goes where it is put, and the pill stays; only the pill itself can be pulled off.
         island.Drop(new(bar.At.Left + 300, bar.Free.Top + 300, 200, 30));
+        Same((true, true), (settings.IslandDocked, settings.ListY == bar.Free.Top + 300)); (settings.ListX, settings.ListY) = (null, null);
+        island.Click(5); island.Drop(new(bar.At.Left + 300, bar.Free.Top + 300, 200, 30));
         Same(false, settings.IslandDocked, "pulled off");
     }
     settings.Island = false; island.Tell([card]);
@@ -1576,6 +1580,80 @@ Test("the open island and the popup: dragged by an edge, let go, double-clicked"
     Picture.Mouse(popup, "DoubleClick", new(1, 1), 2);
     Same((before.Size, 0, 0), (popup.Size, own.ListWide, own.ListHigh));
     Picture.Mouse(popup, "DoubleClick", new(100, 100), 2);
+}));
+Test("pinned: the pill is always on the taskbar, and the open list can be dragged anywhere and stays there", () => Picture.OnScreen(() =>
+{
+    var screen = Screen.PrimaryScreen!.Bounds;
+    foreach (var isTop in new[] { true, false })
+    {
+        var (at, now, clicks) = (new Point(-5000, -5000), NOW, 0);
+        Rectangle strip = new(screen.Left, isTop ? screen.Top : screen.Bottom - 48, screen.Width, 48), free = new(screen.Left, isTop ? screen.Top + 48 : screen.Top, screen.Width, screen.Height - 48);
+        var settings = new Settings { Island = true, IslandDocked = true, IslandHides = true, IslandYields = false };
+        using var island = new Island(settings, null) { Where = () => new(strip, screen.Right - 200, screen, free), Parts = new(() => []), Now = () => now, Pointer = () => at, InUse = () => IntPtr.Zero, Filling = (_, _, _) => IntPtr.Zero, ListOpened = () => clicks++ };
+        Pin? Small() => Application.OpenForms.OfType<Pin>().FirstOrDefault(p => p.Visible);
+        Card[] In(State state) => [new("Claude", state, "", "", "", NOW) { Tool = "claude", Subs = [new(Mark.Now, "x")] }];
+        void Drag(Control on, Point from, int dx, int dy)
+        {
+            at = on.PointToScreen(from); Picture.Mouse(on, "Move", from); Picture.Mouse(on, "Down", from);
+            at.Offset(dx, dy); Picture.Mouse(on, "Move", from); Picture.Mouse(on, "Up", from);
+        }
+        island.Tell(In(State.Idle));
+        Same((true, true, false), (island.Visible, strip.Contains(island.Bounds), Small() is not null), $"nothing works, and it is there all the same, top {isTop}");
+        var pill = island.Bounds;
+        Same(true, island.Present()); var usual = island.Bounds;
+        Same((true, false, pill), (island.IsOpen, strip.IntersectsWith(usual), Small()!.Bounds), "the list beside it, the pill where it was");
+        // By the middle of the strip with the buttons, to the middle of the screen.
+        var (dx, dy) = (screen.Left + screen.Width / 2 - usual.Width / 2 - usual.X, isTop ? 90 : -90);
+        Drag(island, new(usual.Width / 2, 6), dx, dy); usual.Offset(dx, dy); if (usual.Top < free.Top) usual.Y = free.Top;
+        Same((usual.Location, true, true), (island.Location, island.IsOpen, settings.IslandDocked), "moved, still open, still pinned");
+        Same(pill, Small()!.Bounds, "the pill did not move"); Same(true, settings.ListX is not null && Settings.Load().ListX == settings.ListX, "kept");
+        island.Tell(In(State.Idle)); Same(usual.Location, island.Location, "news leave it there");
+        // A click on the pill shuts the list, the icon opens it where it was put.
+        Picture.Mouse(Small()!, "Move", new(5, 5)); Picture.Mouse(Small()!, "Up", new(5, 5)); Same((false, pill, true), (island.IsOpen, island.Bounds, Small() is null));
+        Same(true, island.Present()); Same(usual.Location, island.Location); Same(pill, Small()!.Bounds);
+        Small()!.Close(); Same(true, Small() is not null, "Alt+F4 does not end it");
+        // Its edges: the one that is dragged moves, and the list stays put.
+        Drag(island, new(usual.Width - 2, usual.Height / 2), 60, 0); Same((usual.Location, usual.Width + 60), (island.Location, island.Width)); Sizer.Forget(settings, Edges.Left);
+        // Put back beside the taskbar it holds on to it again.
+        island.Drop(new(Taskbar.Place(new(strip, screen.Right - 200, screen, free), island.Size, null, true, Painter.Px(8, island.DeviceDpi)) + new Size(5, 3), island.Size)); Same((null, null), (settings.ListX, settings.ListY));
+        // Unpinned, there is no second pill.
+        settings.IslandDocked = false; island.Tell(In(State.Working)); Same(null, Small()); settings.IslandDocked = true; island.Tell(In(State.Working)); Same(true, Small() is not null);
+        settings.Island = false; island.Tell(In(State.Working)); Same((false, null), (island.Visible, Small()), "switched off, both are gone");
+    }
+}));
+Test("hidden while nothing works: the icon still opens the list on the island, and shut it is gone again", () => Picture.OnScreen(() =>
+{
+    var settings = new Settings { Island = true, IslandHides = true, IslandX = 300, IslandY = 200, IslandYields = false }; var at = new Point(0, 0);
+    using var island = new Island(settings, null) { Pointer = () => at }; Card[] idle = [new("Claude", State.Idle, "", "", "", NOW)];
+    island.Tell(idle); Same(false, island.Visible); Same((true, true, true), (island.Present(), island.Visible, island.IsOpen)); island.Tell(idle); Same(true, island.Visible, "it is being read");
+    at = island.PointToScreen(new(island.Width / 2, 5)); var head = new Point(island.Width / 2, 5); Picture.Mouse(island, "Down", head); Picture.Mouse(island, "Up", head); Same((false, false), (island.IsOpen, island.Visible));
+    settings.Island = false; Same(false, island.Present(), "without an island the icon opens its own");
+}));
+Test("the list by the icon: dragged it goes along, stays there, and presses nothing on the way", () => Picture.OnScreen(() =>
+{
+    var area = Screen.PrimaryScreen!.WorkingArea; var at = new Point(0, 0); var pressed = 0; var before = Painter.Quick; Painter.Quick = _ => pressed++;
+    try
+    {
+        var own = new Settings(); var icon = new Point(area.Right - 60, area.Bottom - 5); Card[] one = [new("Claude", State.Idle, "", "", "", NOW)];
+        using var popup = new Popup(own) { Pointer = () => at, IsClicked = () => false, InUse = () => IntPtr.Zero }; popup.Tell(one); popup.ShowAt(icon); var usual = popup.Bounds;
+        void Drag(Point from, int dx, int dy)
+        {
+            at = popup.PointToScreen(from); Picture.Mouse(popup, "Move", from); Picture.Mouse(popup, "Down", from); at.Offset(dx, dy); Picture.Mouse(popup, "Move", from);
+            popup.Tell(one); Picture.Mouse(popup, "Click", from); Picture.Mouse(popup, "Up", from);
+        }
+        // By a button at its foot: that is held, not pressed.
+        var quick = Enumerable.Range(0, popup.Width).Select(x => new Point(x, popup.BarRect.Top + popup.BarRect.Height / 2)).First(p => Painter.QuickAt(popup.BarRect, p, popup.DeviceDpi) != "");
+        Drag(quick, -200, -60); usual.Offset(-200, -60); Same((usual.Location, 0), (popup.Location, pressed)); Same(own.ListX, Settings.Load().ListX, "kept");
+        Drag(quick, 1, 1); Same((usual.Location, 1), (popup.Location, pressed), "a hand that shakes still presses");
+        popup.Hide(); popup.ShowAt(icon); Same(usual.Location, popup.Location, "opened again it is there");
+        Drag(new(popup.Width / 2, popup.Height - 1), 0, 50); Same((usual.Top, true), (popup.Top, popup.Height > usual.Height), "there it grows down"); Sizer.Forget(own, Edges.Top); popup.Resized();
+        // Taken away in the middle of it, the next move moves nothing.
+        at = popup.PointToScreen(new(50, 50)); Picture.Mouse(popup, "Down", new(50, 50)); popup.Hide(); popup.ShowAt(icon); at.Offset(90, 0); Picture.Mouse(popup, "Move", new(50, 50)); Same(usual.Location, popup.Location);
+        Drag(new(popup.Width / 2, 20), 195, 63); Same((null, null), (own.ListX, own.ListY), "back by the icon"); Same(usual.Location + new Size(200, 60), popup.Location);
+        // A screen that is gone: it comes onto one that is there.
+        (own.ListX, own.ListY) = (90000, 90000); popup.Hide(); popup.ShowAt(icon); Same(true, Screen.PrimaryScreen!.WorkingArea.Contains(popup.Bounds) || Screen.AllScreens.Any(s => s.WorkingArea.Contains(popup.Bounds)));
+    }
+    finally { Painter.Quick = before; }
 }));
 Test("the list: opened without the focus it still closes, by a click beside it or once another window is in use", () => Picture.OnScreen(() =>
 {
@@ -1704,6 +1782,8 @@ Test("what left the menu is in the settings: the usual size, the sample agents, 
     using var tray = new Tray(); tray.Open(new Point(-20000, -20000)); var w = tray.Window!;
     CheckBox Tick(string text) => Picture.All(w).OfType<CheckBox>().Single(c => c.Text == text);
     w.Go(SettingsWindow.Floating); Same(true, w.Usual.Enabled); w.Usual.PerformClick(); Same((0, false), (Settings.Load().ListWide, w.Usual.Enabled));
+    new Settings { Island = true, ListX = 500, ListY = 300 }.Save(); using (var other = new Tray()) { other.Open(new Point(-20000, -20000)); other.Window!.Go(SettingsWindow.Floating); Same(true, other.Window.Usual.Enabled, "moved"); other.Window.Usual.PerformClick(); Same((null, null, false), (Settings.Load().ListX, Settings.Load().ListY, other.Window.Usual.Enabled)); other.Window.Close(); }
+    new Settings { Island = true }.Save();
     Tick("Pin it to the taskbar").Checked = true; Same(true, Settings.Load().IslandDocked); Tick("Pin it to the taskbar").Checked = false; Same(false, Settings.Load().IslandDocked, "it floats again");
     Tick("Notify me when done or needed").Checked = true; Same(true, Settings.Load().Notify);
     w.Go(SettingsWindow.General); Same("Test with sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Stop the sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Test with sample agents", w.Samples.Text);

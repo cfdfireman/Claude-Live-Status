@@ -1,12 +1,11 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 
 namespace LiveStatus;
 
 /// <summary>
 /// A small pill that floats above other windows: who is at work, and at what. A click opens it to the full list, dragging
-/// moves it, and dropped on the taskbar it stays there. Opened, its edges can be dragged too. It does not take the keyboard from the window a
+/// moves it, and dropped on the taskbar it stays there, also while the list is open somewhere else. Opened, its edges can be dragged too. It does not take the keyboard from the window a
 /// person works in, except where it was asked to be on top only once it is clicked: then a click makes it the window in use, as with any other.
 /// </summary>
 public sealed class Island : Form
@@ -68,7 +67,7 @@ public sealed class Island : Form
         DpiChanged += (_, _) => Draw();
         // Alt+F4 would end this window for good.
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; _isOpen = _opensItself = false; if (Visible) Draw(); } };
-        VisibleChanged += (_, _) => { if (!Visible) LetGo(); };
+        VisibleChanged += (_, _) => { if (!Visible) { LetGo(); _pin?.Hide(); } };
         _watch.Tick += (_, _) => Follow();
         _hover.Tick += (_, _) => _hover.Enabled = Hover();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Screens;
@@ -76,7 +75,7 @@ public sealed class Island : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); _hover.Dispose(); _hint.Dispose(); }
+        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); _hover.Dispose(); _hint.Dispose(); _pin?.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -111,7 +110,8 @@ public sealed class Island : Form
 
     void Show(Card[] cards)
     {
-        var isWanted = _settings.Island && !_isFull && (!_settings.IslandHides || _isOpen || cards.Any(c => c.State >= State.Working));
+        // Whoever pins it wants to find it there, also while nothing works.
+        var isWanted = _settings.Island && !_isFull && (!_settings.IslandHides || _settings.IslandDocked || _isOpen || cards.Any(c => c.State >= State.Working));
         if (isWanted && !Visible) { Draw(); Show(); Draw(); Stack(true); }
         // Not out of the hand of somebody who drags it, unless a game or a film begins.
         else if (!isWanted && Visible && (!_isPressed || _isFull)) { _isOpen = false; Hide(); }
@@ -139,15 +139,15 @@ public sealed class Island : Form
     /// <summary>Somebody opened the list here: the one by the icon has to go.</summary>
     public Action ListOpened = () => { };
 
-    /// <summary>A click on the icon: the list opens here, before all other windows, or comes to the front where it was open. False where there is no island to be seen.</summary>
+    /// <summary>A click on the icon: the list opens here, before all other windows, or comes to the front where it was open. It comes out for it where it hides while nothing works. False where there is none, or a game keeps it away.</summary>
     public bool Present()
     {
-        if (!Visible) return false;
+        if (!_settings.Island || _isFull || _cards.Length == 0) return false;
         if (_isPressed) return true;
         if (!_isOpen) _scroll = 0;
         // Asked for, so it stays until it is closed.
         (_isOpen, _opensItself, _hovers, _isShut) = (true, false, false, false);
-        Draw();
+        if (Visible) Draw(); else Show(_cards);
         if (_isAbove = WantsAbove) Layer.Above(Handle); else Layer.Front(Handle);
         return true;
     }
@@ -168,6 +168,7 @@ public sealed class Island : Form
         if (!Visible) return;
         if (Place(Size) != Location || (bar.Clock, bar.Apps) != _drawnFor || _lessSince is not null) Draw();
         Taskbar.Raise(Handle);
+        if (_pin is { Visible: true } pin) Taskbar.Raise(pin.Handle);
     }
 
     public void Turn(int step) { _step = step; if (Visible) Draw(); }
@@ -379,23 +380,24 @@ public sealed class Island : Form
     {
         if (_cards.Length == 0) return;
         _ = Handle;
-        using var image = Picture(DeviceDpi);
-        var at = _sizing?.Location ?? (_isPressed && _isMoved ? Location : Place(image.Size));
-        if (Bounds != new Rectangle(at, image.Size)) Bounds = new(at, image.Size);
-        var screen = GetDC(IntPtr.Zero);
-        var memory = CreateCompatibleDC(screen);
-        var bits = image.GetHbitmap(Color.FromArgb(0));
-        var old = SelectObject(memory, bits);
-        try
-        {
-            var (size, zero) = (image.Size, Point.Empty);
-            var blend = new Blend { Alpha = 255, Format = 1 };
-            UpdateLayeredWindow(Handle, screen, ref at, ref size, memory, ref zero, 0, ref blend, 2);
-        }
-        finally { SelectObject(memory, old); DeleteObject(bits); DeleteDC(memory); ReleaseDC(IntPtr.Zero, screen); }
+        using (var image = Picture(DeviceDpi)) Layer.Paint(this, image, _sizing?.Location ?? (_isPressed && _isMoved ? Location : Place(image.Size)));
+        DrawPin();
     }
 
-    Rectangle MostRoom() => (_settings.IslandDocked ? Screen.PrimaryScreen! : Screen.FromPoint(new(_settings.IslandX ?? 0, _settings.IslandY ?? 0))).WorkingArea;
+    // Open, this window is the list. Whoever pinned it still finds the pill on the taskbar.
+    Pin? _pin;
+    void DrawPin()
+    {
+        if (!_settings.IslandDocked || !_isOpen || !Visible || Bar is not { } bar) { _pin?.Hide(); return; }
+        _pin ??= new(ContextMenuStrip, () => InFull, () => { Click(0); Show(_cards); });
+        _ = _pin.Handle;
+        using var image = Compact(_pin.DeviceDpi);
+        if (bar.HasRoom(image.Height)) _pin.ShowAt(image, Taskbar.Place(bar, image.Size, _settings.IslandDockX, false, Painter.Px(8, _pin.DeviceDpi))); else _pin.Hide();
+    }
+
+    /// <summary>Where the person put the open list, while the pill itself is pinned. Opened by the pointer it has to be beside the pill, or the pointer could not get there.</summary>
+    Point? Spot => _settings.IslandDocked && _isOpen && !_hovers ? Sizer.Spot(_settings) : null;
+    Rectangle MostRoom() => (Spot is { } spot ? Screen.FromPoint(spot) : _settings.IslandDocked ? Screen.PrimaryScreen! : Screen.FromPoint(new(_settings.IslandX ?? 0, _settings.IslandY ?? 0))).WorkingArea;
     // A small taskbar gets a smaller pill.
     int Pill(int dpi) => _settings.IslandDocked && Where() is { } bar && bar.At.Width > bar.At.Height ? Math.Clamp(bar.At.Height - Painter.Px(4, dpi), Painter.Px(26, dpi), Painter.Px(High, dpi)) : Painter.Px(High, dpi);
 
@@ -433,6 +435,7 @@ public sealed class Island : Form
     // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
     Point Place(Size size)
     {
+        if (Spot is { } spot) return Within(spot, size, Screen.FromPoint(spot).WorkingArea);
         if (_settings.IslandDocked && Bar is { } bar) return Taskbar.Place(bar, size, _settings.IslandDockX, _isOpen, Painter.Px(8, DeviceDpi));
         var first = Screen.PrimaryScreen!.WorkingArea;
         var middle = new Point(_settings.IslandX ?? first.Left + first.Width / 2, _settings.IslandY ?? first.Top + Painter.Px(8, DeviceDpi));
@@ -500,11 +503,11 @@ public sealed class Island : Form
         _held = EdgesAt(e.Location);
     }
 
-    // On the taskbar the open list stands on it, so its foot stays.
+    // Beside the taskbar the open list stands on it, so its foot stays.
     // The same goes for the edges of the screen it was put to.
     Edges EdgesAt(Point p) => !_isOpen ? Edges.None : Sizer.At(p, Size, (Edge.Contains("left") ? Edges.Right : Edge.Contains("right") ? Edges.Left : Edges.Left | Edges.Right) | (GrowsUp ? Edges.Top : Edges.Bottom), DeviceDpi);
     string Edge => _settings.IslandDocked ? "" : _settings.IslandEdge;
-    bool GrowsUp => _settings.IslandDocked ? !IsHung : Edge.Contains("bottom");
+    bool GrowsUp => _settings.IslandDocked ? Spot is null && !IsHung : Edge.Contains("bottom");
     bool IsHung => Where() is { } bar && bar.At.Width > bar.At.Height && bar.At.Top + bar.At.Height / 2 < bar.Screen.Top + bar.Screen.Height / 2;
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -548,16 +551,21 @@ public sealed class Island : Form
         else if (_isMoved) Drop(Bounds);
         else if (_held == Edges.None) Click(e.Y, e.X);
         _held = Edges.None;
-        Draw();
-        Stack();
+        Show(_cards);
     }
 
-    /// <summary>Where it was let go: on the taskbar it stays on it, pulled off it floats again.</summary>
+    /// <summary>Where it was let go: on the taskbar it stays on it, pulled off it floats again. The open list of a pinned one goes wherever it is put, and the pill stays.</summary>
     public void Drop(Rectangle at)
     {
         var bar = Where() is { } found ? Parts.On(found, Now()) : null;
-        // The open list only stands by the taskbar: to widen it is not to pull it off.
-        var isOn = bar is not null && (_held != Edges.None ? _settings.IslandDocked : Taskbar.Holds(bar, at, _settings.IslandDocked, Painter.Px(40, DeviceDpi)));
+        if (_settings.IslandDocked && _isOpen)
+        {
+            (_hovers, var gap) = (false, Painter.Px(8, DeviceDpi));
+            Sizer.Put(_settings, at, bar is null ? null : Taskbar.Place(bar, at.Size, _settings.IslandDockX, true, gap), Painter.Px(20, DeviceDpi));
+            Saving.Try(_settings.Save);
+            return;
+        }
+        var isOn = bar is not null && _held == Edges.None && Taskbar.Holds(bar, at, _settings.IslandDocked, Painter.Px(40, DeviceDpi));
         // Let go close to the arrow it holds on to it from then on, as it does when it is newly pinned.
         if (isOn) (_settings.IslandDocked, _settings.IslandDockX) = (true, Math.Abs(bar!.Clock - Painter.Px(8, DeviceDpi) - at.Right) <= Painter.Px(24, DeviceDpi) ? null : at.X + at.Width / 2);
         else
@@ -582,8 +590,7 @@ public sealed class Island : Form
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); _isAbove = true; }
-    // Layered, above all at first, not in Alt+Tab, not active by itself.
-    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x8 | 0x80 | 0x8000000; return p; } }
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= Layer.Floating; return p; } }
     protected override bool ShowWithoutActivation => true;
     protected override void WndProc(ref Message m)
     {
@@ -591,13 +598,4 @@ public sealed class Island : Form
         if (m.Msg == 0x21) { m.Result = 3; return; }
         base.WndProc(ref m);
     }
-
-    [StructLayout(LayoutKind.Sequential)] struct Blend { public byte Op, Flags, Alpha, Format; }
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Point at, ref Size size, IntPtr from, ref Point fromAt, int key, ref Blend blend, int flags);
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr what);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr what);
 }

@@ -50,6 +50,12 @@ public static class Sizer
         if ((edges & (Edges.Top | Edges.Bottom)) != 0) s.ListHigh = (int)Math.Round(size.Height * 96f / dpi);
     }
 
+    /// <summary>The middle of the upper edge of the list, where the person put it, or null: then it stands by the icon or the taskbar.</summary>
+    public static Point? Spot(Settings s) => s.ListX is { } x && s.ListY is { } y ? new(x, y) : null;
+    /// <summary>It was let go there. Close to where it stands anyway, it stands there again.</summary>
+    public static void Put(Settings s, Rectangle at, Point? usual, int near) =>
+        (s.ListX, s.ListY) = usual is { } u && Math.Abs(at.X - u.X) <= near && Math.Abs(at.Y - u.Y) <= near ? ((int?)null, (int?)null) : (at.X + at.Width / 2, at.Y);
+
     /// <summary>A double click on an edge gives that side back its own size.</summary>
     public static void Forget(Settings s, Edges edges)
     {

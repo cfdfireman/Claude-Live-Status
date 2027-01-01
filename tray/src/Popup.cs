@@ -1,9 +1,10 @@
 namespace LiveStatus;
 
-/// <summary>The small window over the tray: a row for each tool. Its edges can be dragged. Closes as soon as something else is clicked.</summary>
+/// <summary>The small window over the tray: a row for each tool. It can be moved, and its edges can be dragged. Closes as soon as something else is clicked.</summary>
 public sealed class Popup : Form
 {
-    Point _at;
+    // Where it is now, and the icon.
+    Point _at, _icon;
     Card[] _all = [], _cards = [];
     int _scroll;
     string _hover = "";
@@ -19,7 +20,7 @@ public sealed class Popup : Form
     Edges _held;
     Point _pressed;
     Rectangle _from;
-    bool _isSized;
+    bool _isSized, _isPressed, _isMoved;
     /// <summary>Where the mouse is, on the screen.</summary>
     public Func<Point> Pointer = () => Cursor.Position;
     /// <summary>The window in use, and whether a mouse button is down or was since the last look.</summary>
@@ -55,7 +56,7 @@ public sealed class Popup : Form
             _moving.Enabled = Visible && Figures.MayMove;
             _leaving.Enabled = Visible;
             // Closed while an edge was held: nobody tells it any more that the button was let go.
-            if (!Visible) (_held, _isSized) = (Edges.None, false);
+            if (!Visible) LetGo();
         };
         Deactivate += (_, _) => Close(quietly: true);
         // Alt+F4 would end this window for good, and all that goes through it.
@@ -63,6 +64,7 @@ public sealed class Popup : Form
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(quietly: true); };
     }
 
+    void LetGo() => (_held, _isSized, _isPressed, _isMoved) = (Edges.None, false, false, false);
     void Close(bool quietly) { if (quietly && Visible) { ClosedAt = DateTime.UtcNow; Hide(); } }
 
     /// <summary>Closes it once another window than before is in use, or a button was pressed beside it.</summary>
@@ -70,7 +72,7 @@ public sealed class Popup : Form
     {
         // Each look takes the click with it, so it comes first.
         var (isClicked, front) = (IsClicked(), InUse());
-        if (!Visible || _held != Edges.None) return;
+        if (!Visible || _isPressed) return;
         if (front == Handle || Now() - _openedAt < Settles) _before = front;
         var isLeft = front != IntPtr.Zero && front != _before;
         if (isLeft || isClicked && !Bounds.Contains(Pointer())) Close(quietly: true);
@@ -82,7 +84,7 @@ public sealed class Popup : Form
         AccessibleDescription = Painter.InWords(_cards);
         if (!Visible) return;
         // More or fewer steps: it grows away from the taskbar.
-        if (_held == Edges.None && ClientSize.Height != High()) { Fit(); Place(); }
+        if (!_isPressed && ClientSize.Height != High()) { Fit(); Place(); }
         Scroll(0);
         Invalidate();
     }
@@ -90,7 +92,8 @@ public sealed class Popup : Form
     public void ShowAt(Point at)
     {
         _theme = Look.Current();
-        _at = at;
+        _icon = at;
+        at = _at = Sizer.Spot(_settings) ?? at;
         _scroll = 0;
         // Moved there first: the size depends on that screen's scale.
         Location = Screen.FromPoint(at).WorkingArea.Location;
@@ -103,16 +106,17 @@ public sealed class Popup : Form
         (_before, _, _openedAt) = (InUse(), IsClicked(), Now());
     }
 
-    // It stands by the taskbar and grows away from it.
-    bool IsBelow { get { var screen = Screen.FromPoint(_at).WorkingArea; return _at.Y >= screen.Top + screen.Height / 2; } }
+    // By the icon it stands at the taskbar and grows away from it. Where the person put it, it grows down.
+    bool IsBelow { get { if (Sizer.Spot(_settings) is not null) return false; var screen = Screen.FromPoint(_at).WorkingArea; return _at.Y >= screen.Top + screen.Height / 2; } }
     Edges Free => Edges.Left | Edges.Right | (IsBelow ? Edges.Top : Edges.Bottom);
 
-    void Place()
+    void Place() => Location = Sizer.Spot(_settings) is { } spot ? Island.Within(spot, Size, Screen.FromPoint(spot).WorkingArea) : ByIcon(_at);
+    Point ByIcon(Point at)
     {
-        var (at, screen) = (_at, Screen.FromPoint(_at).WorkingArea);
+        var screen = Screen.FromPoint(at).WorkingArea;
         var gap = Painter.Px(10, DeviceDpi);
-        Location = new(Math.Clamp(at.X - Width / 2, screen.Left + gap, Math.Max(screen.Left + gap, screen.Right - Width - gap)),
-            !IsBelow ? screen.Top + gap : Math.Max(screen.Top + gap, screen.Bottom - Height - gap));
+        return new(Math.Clamp(at.X - Width / 2, screen.Left + gap, Math.Max(screen.Left + gap, screen.Right - Width - gap)),
+            at.Y < screen.Top + screen.Height / 2 ? screen.Top + gap : Math.Max(screen.Top + gap, screen.Bottom - Height - gap));
     }
 
     int BarHigh => Painter.Px(Painter.BarHigh, DeviceDpi);
@@ -121,7 +125,7 @@ public sealed class Popup : Form
     int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)) + BarHigh, Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
 
     /// <summary>The size or glass style was changed elsewhere.</summary>
-    public void Resized() { if (Visible) { Fit(); Place(); Scroll(0); } else if (IsHandleCreated) ApplyStyle(); }
+    public void Resized() { if (Sizer.Spot(_settings) is null) _at = _at with { Y = _icon.Y }; if (Visible) { Fit(); Place(); Scroll(0); } else if (IsHandleCreated) ApplyStyle(); }
 
     public void ApplyStyle()
     {
@@ -149,6 +153,14 @@ public sealed class Popup : Form
             Scroll(0);
             return;
         }
+        if (_isPressed)
+        {
+            var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
+            if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
+            _isMoved = true;
+            Location = new(_from.X + dx, _from.Y + dy);
+            return;
+        }
         var key = e.Y >= BarRect.Top ? Painter.QuickAt(BarRect, e.Location, DeviceDpi) : Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width).Key;
         if (key != _hover) { _hover = key; Invalidate(); }
         _hint.Of(key);
@@ -157,27 +169,33 @@ public sealed class Popup : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left) (_held, _pressed, _from, _isSized) = (Sizer.At(e.Location, ClientSize, Free, DeviceDpi), Pointer(), Bounds, false);
+        if (e.Button == MouseButtons.Left) (_held, _pressed, _from, _isSized, _isPressed, _isMoved) = (Sizer.At(e.Location, ClientSize, Free, DeviceDpi), Pointer(), Bounds, false, true, false);
     }
     // The mouse was taken away in the middle of it, as by a window that came up: no button will be let go here any more.
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (!Capture && _held != Edges.None && IsHandleCreated) BeginInvoke(() => { if (!Capture) (_held, _isSized) = (Edges.None, false); });
+        if (!Capture && _isPressed && IsHandleCreated) BeginInvoke(() => { if (!Capture) LetGo(); });
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (_held == Edges.None) return;
-        if (_isSized)
+        var (held, isSized, isMoved) = (_held, _isSized, _isMoved);
+        LetGo();
+        if (isMoved)
         {
-            Sizer.Keep(_settings, _held, Size, DeviceDpi);
-            // It stays where it was dragged to, for as long as it is open.
-            _at.X = Left + Width / 2;
-            Saving.Try(_settings.Save);
+            Sizer.Put(_settings, Bounds, ByIcon(_icon), Painter.Px(20, DeviceDpi));
+            _at = Sizer.Spot(_settings) ?? _icon;
         }
-        _held = Edges.None;
-        Resized();
+        else if (isSized)
+        {
+            Sizer.Keep(_settings, held, Size, DeviceDpi);
+            // By the icon it stays where it was dragged to for as long as it is open.
+            _at.X = Left + Width / 2;
+            if (Sizer.Spot(_settings) is not null) Sizer.Put(_settings, Bounds, null, 0);
+        }
+        if (isMoved || isSized) Saving.Try(_settings.Save);
+        if (isMoved || held != Edges.None) Resized();
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
@@ -190,7 +208,7 @@ public sealed class Popup : Form
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
-        if (_held != Edges.None) return;
+        if (_held != Edges.None || _isMoved) return;
         if (e.Button != MouseButtons.Left) return;
         if (e.Y >= BarRect.Top)
         {

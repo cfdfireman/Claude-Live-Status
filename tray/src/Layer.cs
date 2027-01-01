@@ -7,6 +7,8 @@ namespace LiveStatus;
 public static class Layer
 {
     public const int TopMost = 0x8;
+    /// <summary>Layered, above all at first, not in Alt+Tab, not active by itself.</summary>
+    public const int Floating = 0x80000 | TopMost | 0x80 | 0x8000000;
     const int Stay = 0x1 | 0x2 | 0x10, Caption = 0xC00000;
 
     public static void Above(IntPtr window) => SetWindowPos(window, -1, 0, 0, 0, 0, Stay);
@@ -43,6 +45,32 @@ public static class Layer
     static string KindOf(IntPtr window) { var name = new StringBuilder(64); _ = GetClassNameW(window, name, name.Capacity); return name.ToString(); }
     static Rectangle? Of(IntPtr window) => window != IntPtr.Zero && GetWindowRect(window, out var r) ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : null;
 
+    /// <summary>Shows a picture with soft edges as the whole of a layered window, at this place.</summary>
+    public static void Paint(Form window, Bitmap image, Point at)
+    {
+        _ = window.Handle;
+        if (window.Bounds != new Rectangle(at, image.Size)) window.Bounds = new(at, image.Size);
+        var screen = GetDC(IntPtr.Zero);
+        var memory = CreateCompatibleDC(screen);
+        var bits = image.GetHbitmap(Color.FromArgb(0));
+        var old = SelectObject(memory, bits);
+        try
+        {
+            var (size, zero) = (image.Size, Point.Empty);
+            var blend = new Blend { Alpha = 255, Format = 1 };
+            UpdateLayeredWindow(window.Handle, screen, ref at, ref size, memory, ref zero, 0, ref blend, 2);
+        }
+        finally { SelectObject(memory, old); DeleteObject(bits); DeleteDC(memory); ReleaseDC(IntPtr.Zero, screen); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct Blend { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Point at, ref Size size, IntPtr from, ref Point fromAt, int key, ref Blend blend, int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr what);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr what);
     [StructLayout(LayoutKind.Sequential)] struct Sides { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int wide, int high, int how);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

@@ -255,6 +255,56 @@ static partial class Picture
         }, seconds + 40);
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct Input { public int Size, At; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Input last);
+    [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int data, IntPtr more);
+    /// <summary>With the real mouse on the real taskbar: opens the list from the pill and by the icon, drags it, and tells where it went. Only while nobody uses the mouse.</summary>
+    public static void Grab(string into)
+    {
+        Directory.CreateDirectory(into);
+        ApplicationConfiguration.Initialize();
+        OnScreen(() =>
+        {
+            int Idle() { var last = new Input { Size = 8 }; GetLastInputInfo(ref last); return Environment.TickCount - last.At; }
+            for (var i = 0; i < 80 && Idle() < 5000; i++) Wait(500);
+            if (Idle() < 5000) { Console.WriteLine("somebody uses the mouse: not tried"); return; }
+            var (home, screen) = (Cursor.Position, Screen.PrimaryScreen!.Bounds);
+            void Drag(Point from, Point to)
+            {
+                Cursor.Position = from; Wait(60); mouse_event(2, 0, 0, 0, 0); Wait(60);
+                for (var i = 1; i <= 8; i++) { Cursor.Position = new(from.X + (to.X - from.X) * i / 8, from.Y + (to.Y - from.Y) * i / 8); Wait(25); }
+                mouse_event(4, 0, 0, 0, 0); Wait(150);
+            }
+            void Shot(string name, Rectangle area)
+            {
+                area = Rectangle.Intersect(Rectangle.Inflate(area, 30, 30), screen);
+                using var image = new Bitmap(area.Width, area.Height);
+                using (var g = Graphics.FromImage(image)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+                image.Save(Path.Combine(into, name + ".png"), ImageFormat.Png);
+            }
+            Pin? Small() => Application.OpenForms.OfType<Pin>().FirstOrDefault(p => p.Visible);
+            try
+            {
+                // Away from the clock, where the pill of the installed app may be.
+                var settings = new Settings { Island = true, IslandDocked = true, IslandHides = true, IslandDockX = screen.Left + screen.Width * 7 / 10, Glass = "clear" };
+                using (var island = new Island(settings, null))
+                {
+                    island.Tell([new("Claude", State.Idle, "idle", "", "", DateTimeOffset.UtcNow) { Tool = "claude" }]); Wait(1200);
+                    Console.WriteLine($"idle: pill {island.Bounds} visible {island.Visible}, taskbar {Taskbar.Find()?.At}"); Shot("grab-idle", island.Bounds);
+                    var pill = island.Bounds; var middle = new Point(pill.X + pill.Width / 2, pill.Y + pill.Height / 2);
+                    Drag(middle, middle); Console.WriteLine($"clicked: open {island.IsOpen} at {island.Bounds}, pill {Small()?.Bounds}"); Shot("grab-open", Rectangle.Union(pill, island.Bounds));
+                    var from = new Point(island.Left + island.Width / 2, island.Top + 5); Drag(from, new(from.X - 500, from.Y + 260));
+                    Console.WriteLine($"dragged: open {island.IsOpen} at {island.Bounds}, pill {Small()?.Bounds}, pinned {settings.IslandDocked}"); Shot("grab-moved", Rectangle.Union(pill, island.Bounds));
+                    Wait(1000); Console.WriteLine($"a second later: {island.Bounds}");
+                    Drag(middle, middle); Console.WriteLine($"pill clicked: open {island.IsOpen}, {island.Bounds}, second pill {Small() is not null}");
+                }
+                using var popup = new Popup(new Settings()); popup.Tell(PinCards(0)); popup.ShowAt(new(screen.Left + screen.Width * 7 / 10, screen.Top + 20)); Wait(400);
+                var was = popup.Bounds; var hold = new Point(was.X + was.Width / 2, was.Y + 12); Drag(hold, new(hold.X - 400, hold.Y + 200)); Console.WriteLine($"by the icon: {was.Location} to {popup.Location}, open {popup.Visible}");
+            }
+            finally { Cursor.Position = home; }
+        }, 90);
+    }
+
     public static void Desktop(string into)
     {
         Directory.CreateDirectory(into);
