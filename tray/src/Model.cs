@@ -89,6 +89,9 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public IReadOnlyList<Lookup> Lookups { get; init; } = [];
     /// <summary>The warnings of its sessions at work, each with the session it is from.</summary>
     public IReadOnlyList<(string Session, Warn Is)> Warns { get; init; } = [];
+    /// <summary>How long its turn goes on by now, and how many of its steps are done. Empty where that is not known.</summary>
+    public string Going { get; init; } = "";
+    public string Steps { get; init; } = "";
     /// <summary>How much of the plan is used.</summary>
     public IReadOnlyList<Limit> Limits { get; init; } = [];
     /// <summary>It looks at rest only because the person put away all there was to see.</summary>
@@ -155,7 +158,7 @@ public static class Cards
         var left = active.Count == 1 && state == State.Working ? shown.Left : "";
         if (left != "" && !subs.Any(s => s.Mark == Mark.Head)) word += $" · {left}";
         if (shown.Tokens is { } used && active.Count <= 1 && !subs.Any(s => s.Mark == Mark.Head)) source = source == "" ? used.Text : $"{source} · {used.Text}";
-        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, Seat = shown.Seat, All = subs, Subs = Fold(subs, new HashSet<string>()), Warns = [.. active.SelectMany(x => x.told.Warns.Select(w => (x.told.Id != "" ? x.told.Id : x.told.Folder, w)))] };
+        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, Going = shown.Turn == Turn.Running && shown.Began is { } began ? Span(now - began) : "", Steps = shown.Total > 0 ? $"{shown.Done} of {shown.Total}" : "", Seat = shown.Seat, All = subs, Subs = Fold(subs, new HashSet<string>()), Warns = [.. active.SelectMany(x => x.told.Warns.Select(w => (x.told.Id != "" ? x.told.Id : x.told.Folder, w)))] };
     }
 
     static string WordOf(State state) => state switch

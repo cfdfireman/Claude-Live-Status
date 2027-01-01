@@ -58,12 +58,13 @@ public sealed class Island : Form
         Cursor = Cursors.Hand;
         DpiChanged += (_, _) => Draw();
         _watch.Tick += (_, _) => Follow();
+        _hover.Tick += (_, _) => _hover.Enabled = Hover();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Screens;
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); _hint.Dispose(); }
+        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Screens; _watch.Dispose(); _hover.Dispose(); _hint.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -143,14 +144,15 @@ public sealed class Island : Form
     // ---- What it says ----
 
     /// <summary>One tool at work: its step. Several: their names. The most urgent one comes first.</summary>
-    public static IReadOnlyList<(State State, string Name, string About)> Says(Card[] cards)
+    public static IReadOnlyList<(State State, string Name, string About)> Says(Card[] cards, string shows = "left")
     {
         var active = cards.Where(c => c.State >= State.Working).OrderByDescending(c => c.State).ToList();
         if (active.Count == 0) return [(cards.Max(c => c.State), cards.Any(c => c.State == State.Idle) ? "All idle" : "Nothing active", "")];
         if (active.Count > 1) return [.. active.Take(4).Select(c => (c.State, c.Name, ""))];
         var one = active[0];
         var at = one.Subs.FirstOrDefault(s => s.Mark == Mark.Now)?.Text;
-        return [(one.State, one.Name, one.State != State.Working || at is null ? one.Word : one.Left == "" ? at : $"{at} · {one.Left}")];
+        var beside = shows switch { "spent" => one.Going, "steps" => one.Steps, "none" => "", _ => one.Left };
+        return [(one.State, one.Name, one.State != State.Working || at is null ? one.Word : beside == "" ? at : $"{at} · {beside}")];
     }
 
     // ---- How it looks: drawn whole into a picture with soft edges, which Windows then shows ----
@@ -160,7 +162,7 @@ public sealed class Island : Form
         int P(float x) => Painter.Px(x, dpi);
         using var name = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
         using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
-        var says = Says(_cards);
+        var says = Says(_cards, _settings.IslandShows);
         var parts = says.Select(s => (s, Name: Width(s.Name, name), About: s.About == "" ? 0 : P(8) + Width(s.About, small))).ToList();
         // With a figure before its name the sign becomes a small one at the figure's foot.
         // With nobody at work, whoever was the last to work sleeps there.
@@ -189,7 +191,7 @@ public sealed class Island : Form
                 using var arrow = new Pen(Theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 // It points to where the list goes when it closes.
-                var (foot, tip) = _settings.IslandDocked && !IsHung ? (P(7), P(12)) : (P(12), P(7));
+                var (foot, tip) = GrowsUp ? (P(7), P(12)) : (P(12), P(7));
                 g.DrawLines(arrow, [new Point(wide / 2 - P(7), foot), new(wide / 2, tip), new(wide / 2 + P(7), foot)]);
             }
             else
@@ -294,9 +296,11 @@ public sealed class Island : Form
     public void Click(int y, int x = -1)
     {
         var (isTop, key, hit) = At(y, x);
-        if (!_isOpen || isTop) (_isOpen, _opensItself, _scroll) = (!_isOpen, false, 0);
+        // It opened under the pointer just as the person was about to click it: they want it open, not shut.
+        if (_isOpen && isTop && _hovers && Now() - _openedAt < Hesitates) _hovers = false;
+        else if (!_isOpen || isTop) (_isOpen, _opensItself, _hovers, _scroll, _isShut) = (!_isOpen, false, false, 0, _isOpen);
         // What lies over the window one goes to would only be in the way.
-        else if (key != "") { if (Painter.Leads(key)) (_isOpen, _opensItself, _scroll) = (false, false, 0); Painter.Press(key, hit); _cards = Painter.Shown(_all); }
+        else if (key != "") { if (Painter.Leads(key)) (_isOpen, _opensItself, _hovers, _scroll, _isShut) = (false, false, false, 0, true); Painter.Press(key, hit); _cards = Painter.Shown(_all); }
     }
     (bool IsTop, string Key, Sub? Hit) At(int y, int x) => y < Painter.Px(Lid, DeviceDpi) ? (true, "", null) : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi, x, Width);
 
@@ -306,7 +310,52 @@ public sealed class Island : Form
         if (_settings.IslandDocked && Taskbar.Find() is { } bar) return Taskbar.Place(bar, size, _settings.IslandDockX, _isOpen, Painter.Px(8, DeviceDpi));
         var first = Screen.PrimaryScreen!.WorkingArea;
         var middle = new Point(_settings.IslandX ?? first.Left + first.Width / 2, _settings.IslandY ?? first.Top + Painter.Px(8, DeviceDpi));
-        return Within(middle, size, Screen.FromPoint(middle).WorkingArea);
+        return AtEdge(Within(middle, size, Screen.FromPoint(middle).WorkingArea), size, Screen.FromPoint(middle).WorkingArea, _settings.IslandEdge, Painter.Px(8, DeviceDpi));
+    }
+
+    /// <summary>The edges of a screen that something let go there is close to: "", "left", "right bottom" and so on.</summary>
+    public static string EdgeOf(Rectangle at, Rectangle screen, int near) => string.Join(" ", new[]
+    {
+        Math.Abs(at.Left - screen.Left) <= near ? "left" : Math.Abs(screen.Right - at.Right) <= near ? "right" : "",
+        Math.Abs(at.Top - screen.Top) <= near ? "top" : Math.Abs(screen.Bottom - at.Bottom) <= near ? "bottom" : "",
+    }.Where(e => e != ""));
+
+    public static Point AtEdge(Point at, Size size, Rectangle screen, string edge, int gap) => new(
+        edge.Contains("left") ? screen.Left + gap : edge.Contains("right") ? Math.Max(screen.Left, screen.Right - gap - size.Width) : at.X,
+        edge.Contains("top") ? screen.Top + gap : edge.Contains("bottom") ? Math.Max(screen.Top, screen.Bottom - gap - size.Height) : at.Y);
+
+    // ---- Opened by the pointer resting on it ----
+
+    /// <summary>So long it has to rest there, so long it may be away, and so long after it opened a click still means the small one.</summary>
+    public static readonly TimeSpan Rests = TimeSpan.FromMilliseconds(250), Leaves = TimeSpan.FromMilliseconds(500), Hesitates = TimeSpan.FromMilliseconds(700);
+    readonly System.Windows.Forms.Timer _hover = new() { Interval = 100 };
+    // Opened that way; or shut by hand, and then not opened that way before the pointer has left.
+    bool _hovers, _isShut;
+    DateTimeOffset? _inSince, _outSince;
+    DateTimeOffset _openedAt;
+    Rectangle _pill;
+
+    /// <summary>Looks where the pointer is. False once there is nothing left to wait for.</summary>
+    public bool Hover()
+    {
+        if (!_settings.IslandHovers || !Visible) { (_hovers, _isShut, _inSince, _outSince) = (false, false, null, null); return false; }
+        if (_isPressed) return true;
+        // On the taskbar the list opens beside the pill, so the way from one to the other counts as well.
+        var isIn = Bounds.Contains(Pointer()) || _hovers && _pill.Contains(Pointer());
+        if (isIn)
+        {
+            (_outSince, _inSince) = (null, _inSince ?? Now());
+            if (_isOpen || _isShut || Now() - _inSince < Rests) return true;
+            (_pill, _isOpen, _hovers, _openedAt, _scroll) = (Bounds, true, true, Now(), 0);
+            Draw(); Stack();
+            return true;
+        }
+        (_inSince, _isShut, _outSince) = (null, false, _outSince ?? Now());
+        if (!_hovers) { _outSince = null; return false; }
+        if (Now() - _outSince < Leaves) return true;
+        (_isOpen, _hovers, _outSince) = (false, false, null);
+        Show(_cards);
+        return false;
     }
 
     public static Point Within(Point middle, Size size, Rectangle screen) => new(
@@ -326,12 +375,16 @@ public sealed class Island : Form
     }
 
     // On the taskbar the open list stands on it, so its foot stays.
-    Edges EdgesAt(Point p) => _isOpen ? Sizer.At(p, Size, Edges.Left | Edges.Right | (_settings.IslandDocked && !IsHung ? Edges.Top : Edges.Bottom), DeviceDpi) : Edges.None;
+    // The same goes for the edges of the screen it was put to.
+    Edges EdgesAt(Point p) => !_isOpen ? Edges.None : Sizer.At(p, Size, (Edge.Contains("left") ? Edges.Right : Edge.Contains("right") ? Edges.Left : Edges.Left | Edges.Right) | (GrowsUp ? Edges.Top : Edges.Bottom), DeviceDpi);
+    string Edge => _settings.IslandDocked ? "" : _settings.IslandEdge;
+    bool GrowsUp => _settings.IslandDocked ? !IsHung : Edge.Contains("bottom");
     bool IsHung => Taskbar.Find() is { } bar && bar.At.Width > bar.At.Height && bar.At.Top + bar.At.Height / 2 < bar.Screen.Top + bar.Screen.Height / 2;
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_settings.IslandHovers) _hover.Enabled = true;
         if (!_isPressed) { _hint.Of(_isOpen ? At(e.Y, e.X).Key : ""); Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
         var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
         if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
@@ -365,7 +418,13 @@ public sealed class Island : Form
         // The open list only stands by the taskbar: to widen it is not to pull it off.
         var isOn = bar is not null && (_held != Edges.None ? _settings.IslandDocked : Taskbar.Holds(bar, at, _settings.IslandDocked, Painter.Px(40, DeviceDpi)));
         if (isOn) (_settings.IslandDocked, _settings.IslandDockX) = (true, at.X + at.Width / 2);
-        else (_settings.IslandDocked, _settings.IslandX, _settings.IslandY) = (false, at.X + at.Width / 2, at.Y);
+        else
+        {
+            var middle = new Point(at.X + at.Width / 2, at.Y);
+            // Widened, it stays at its edge; moved, it goes to the edge it is close to by now.
+            if (_held == Edges.None) _settings.IslandEdge = EdgeOf(at, Screen.FromPoint(middle).WorkingArea, Painter.Px(20, DeviceDpi));
+            (_settings.IslandDocked, _settings.IslandX, _settings.IslandY) = (false, middle.X, middle.Y);
+        }
         _watch.Enabled = IsWatched;
         Saving.Try(_settings.Save);
     }

@@ -2229,6 +2229,67 @@ Test("data flow: the hub is asked while somebody looks, and an older one is left
     }
     Same(1, hub.Lanes.Count, "what was known stays");
 });
+Test("the island: put to an edge or a corner it stays there at any size", () => Picture.OnScreen(() =>
+{
+    Rectangle screen = new(0, 40, 1000, 760); Size pill = new(200, 36), list = new(400, 500);
+    string Of(int x, int y) => Island.EdgeOf(new(new(x, y), pill), screen, 20);
+    Same("left top|right bottom|left|bottom|top||", string.Join("|", Of(5, 50), Of(790, 760), Of(-15, 300), Of(300, 750), Of(300, 30), Of(25, 300), Of(300, 65)));
+    Same((new Point(8, 48), new Point(792, 756), new Point(592, 292), new Point(300, 300)), (Island.AtEdge(new(300, 300), pill, screen, "left top", 8), Island.AtEdge(new(300, 300), pill, screen, "right bottom", 8), Island.AtEdge(new(300, 300), list, screen, "right bottom", 8), Island.AtEdge(new(300, 300), list, screen, "", 8)));
+    Same(new Point(0, 40), Island.AtEdge(new(3, 3), new(1200, 900), screen, "right bottom", 8), "larger than the screen: its beginning can be seen");
+    var at = new Point(-5000, -5000); var area = Screen.PrimaryScreen!.WorkingArea;
+    var settings = new Settings { Island = true, IslandYields = false, IslandX = area.Left + area.Width / 2, IslandY = area.Top + 200 };
+    using var island = new Island(settings, null) { Pointer = () => at };
+    Card[] card = [Cards.Of("Claude", true, [new("Terminal", "m", Turn.Running, NOW) { Folder = "a", Id = "edge", Subs = [new(Mark.Now, "x")] }], NOW)];
+    island.Tell(card); int P(int x) => Painter.Px(x, island.DeviceDpi);
+    // A taskbar at the foot would take it: then only its right edge is tried.
+    var foot = Taskbar.Find() is { } bar && bar.At.Top > bar.Screen.Top ? area.Top + area.Height / 2 : area.Bottom - island.Height - P(12);
+    island.Drop(new(area.Right - island.Width - P(5), foot, island.Width, island.Height)); island.Tell(card);
+    var isLow = settings.IslandEdge.Contains("bottom");
+    Same((isLow ? "right bottom" : "right", area.Right - P(8)), (settings.IslandEdge, island.Right));
+    island.Click(5); island.Tell(card);
+    Same((true, area.Right - P(8)), (island.IsOpen, island.Right), "open it still stands there"); if (isLow) Same(area.Bottom - P(8), island.Bottom);
+    // Widened by the edge that is free, it stays at the other one.
+    var was = island.Bounds; var from = new Point(1, was.Height / 2); at = island.PointToScreen(from);
+    Picture.Mouse(island, "Move", from); Picture.Mouse(island, "Down", from); at.Offset(-50, 0); Picture.Mouse(island, "Move", from); Picture.Mouse(island, "Up", from);
+    Same((was.Right, was.Width + 50, isLow ? "right bottom" : "right"), (island.Right, island.Width, settings.IslandEdge));
+    Same(Cursors.Hand, new Func<Cursor>(() => { Picture.Mouse(island, "Move", new(island.Width - 2, was.Height / 2)); return island.Cursor; })(), "at the screen's edge there is nothing to drag");
+    island.Drop(new(area.Left + area.Width / 2, area.Top + 200, 200, 36)); Same("", settings.IslandEdge, "pulled away");
+}));
+Test("the island: opens under a resting pointer, if asked to, and shuts when it leaves", () => Picture.OnScreen(() =>
+{
+    var (now, pointer, away) = (NOW, new Point(-5000, -5000), new Point(-5000, -5000));
+    var settings = new Settings { Island = true, IslandYields = false };
+    using var island = new Island(settings, null) { Now = () => now, Pointer = () => pointer };
+    Card[] card = [new("Claude", State.Working, "", "", "", NOW)]; island.Tell(card);
+    Point On() => new(island.Left + 20, island.Top + 5);
+    (bool More, bool IsOpen) After(int ms) { now = now.AddMilliseconds(ms); return (island.Hover(), island.IsOpen); }
+    pointer = On(); Same((false, false), After(1000), "not asked to");
+    settings.IslandHovers = true; pointer = away; Same((false, false), After(100));
+    pointer = On(); Same(((true, false), (true, false), (true, true)), (After(0), After(200), After(100)), "only passing over it does nothing");
+    pointer = away; Same(((true, true), (true, true)), (After(0), After(300))); pointer = On(); Same((true, true), After(100), "back in time"); pointer = away; After(0); Same((false, false), After(600));
+    // A click just as it opens means the same as before: open. It then stays when the pointer leaves.
+    pointer = On(); After(0); After(300); now = now.AddMilliseconds(200); island.Click(5); Same(true, island.IsOpen); pointer = away; After(0); Same((false, true), After(900));
+    island.Click(5); Same(false, island.IsOpen); After(0);
+    // Shut by hand it does not open again under the same pointer.
+    pointer = On(); After(0); After(300); now = now.AddSeconds(3); island.Click(5); Same((false, (true, false)), (island.IsOpen, After(2000))); pointer = away; After(0); pointer = On(); After(0); Same((true, true), After(300));
+    // Switched off or out of sight, it forgets.
+    settings.IslandHovers = false; Same(false, island.Hover()); settings.IslandHovers = true; settings.Island = false; island.Tell(card); Same(false, island.Hover());
+    settings.Island = true; island.Tell(card); if (island.IsOpen) island.Click(5); pointer = away; island.Hover(); pointer = On(); Picture.Mouse(island, "Move", new(20, 5)); now = now.AddSeconds(1); Picture.Wait(250); now = now.AddSeconds(1); Picture.Wait(250);
+    Same(true, island.IsOpen, "by its own clock"); Picture.Mouse(island, "Down", new(50, 5)); Same(true, island.Hover()); Picture.Mouse(island, "Up", new(50, 5));
+}));
+Test("the island: what stands beside the step is for the person to choose", () =>
+{
+    Card Of(Told t) => Cards.Of("Claude", true, [t with { Folder = "a", Id = "1" }], NOW);
+    var at = new Told("", "m", Turn.Running, NOW) { Subs = [new(Mark.Now, "Read")], Left = "≈ 4 min left", Began = NOW.AddMinutes(-3), Done = 2, Total = 7 };
+    Same("Read · ≈ 4 min left|Read · 3m 0s|Read · 2 of 7|Read", string.Join("|", new[] { "left", "spent", "steps", "none" }.Select(s => Island.Says([Of(at)], s).Single().About)));
+    Same("Read|Read", string.Join("|", new[] { "spent", "steps" }.Select(s => Island.Says([Of(at with { Began = null, Total = 0 })], s).Single().About)));
+    Same(("", ""), (Of(at with { Turn = Turn.Done }).Going, Of(at with { Total = 0 }).Steps));
+    Same(NOW, new Turns().Guess([at with { Began = null }], [], NOW).Single().Began, "where no log tells, from when it was first seen");
+    Same("left,left,spent", string.Join(",", new[] { "{}", "{\"IslandShows\":\"x\"}", "{\"IslandShows\":\"spent\"}" }.Select(j => Settings.Read(j).IslandShows))); Same(("", false), (Settings.Read("{\"IslandEdge\":null}").IslandEdge, new Settings().IslandHovers));
+    using var window = new SettingsWindow(new() { Island = true }, Tools.All(), () => { }, new Hub(new(), "t"), page: SettingsWindow.Floating);
+    var shows = Picture.All(window).OfType<ComboBox>().Single(c => c.AccessibleName == "Beside the step it shows"); var hovers = Picture.All(window).OfType<CheckBox>().Single(c => c.Text == "Open it when the pointer rests on it");
+    Same((0, false), (shows.SelectedIndex, hovers.Checked)); hovers.Checked = true; shows.SelectedIndex = 2; Same(("steps", true), (Settings.Load().IslandShows, Settings.Load().IslandHovers));
+});
 Test("the island opens by itself when work begins, if asked to, and closes when all rest", () => Picture.OnScreen(() =>
 {
     var (now, pointer) = (NOW, new Point(-5000, -5000));

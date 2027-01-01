@@ -43,6 +43,12 @@ public sealed class Settings
     /// <summary>It stays away while a game, a film or another program fills its screen.</summary>
     public bool IslandYields { get; set; } = true;
     /// <summary>The middle of the island's upper edge.</summary>
+    /// <summary>The pointer resting on it opens it.</summary>
+    public bool IslandHovers { get; set; }
+    /// <summary>What stands beside the step: left, spent, steps or none.</summary>
+    public string IslandShows { get; set => field = value is "spent" or "steps" or "none" ? value : "left"; } = "left";
+    /// <summary>The edges of the screen it was put to, such as "right bottom": it stays there, whatever its size. Empty: it stands free.</summary>
+    public string IslandEdge { get; set => field = value ?? ""; } = "";
     public int? IslandX { get; set; }
     public int? IslandY { get; set; }
     /// <summary>It lies on the taskbar: by the clock, or with its middle where the person dragged it.</summary>

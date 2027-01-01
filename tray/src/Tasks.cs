@@ -181,8 +181,9 @@ public sealed class Turns
                 return t;
             }
             if (!_since.TryGetValue(key, out var since)) _since[key] = since = now;
+            t = t with { Began = t.Began ?? since };
             if (t.Left != "") return t;
-            var (left, range) = Left(past.Count > 0 ? past : _took, now - (t.Began ?? since), t.Asked);
+            var (left, range) = Left(past.Count > 0 ? past : _took, now - t.Began!.Value, t.Asked);
             return t with { Left = Trades.LeftText(left), IsRough = true, Range = range is { } r ? InWords(r.From, r.To) : "" };
         })];
     }
