@@ -293,6 +293,7 @@ sealed class Tray : ApplicationContext
     {
         if (Look.Choice != _settings.Theme) Recolor();
         Pace();
+        _popup.ApplyStyle();
         if (_cards.Length > 0) Show();
         _popup.Resized();
         _watcher.Wake();

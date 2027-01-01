@@ -3581,7 +3581,7 @@ Test("light, dark or as Windows is: at once, everywhere", () => Picture.OnScreen
         Same((theme, theme, back), (Settings.Load().Theme, Look.Choice, Look.Current()));
         Same((true, n, new Point(-20000, -20000)), (window.IsDisposed, tray.Window!.Colors.SelectedIndex, tray.Window.Location), "made anew in its place");
         Same(theme == "dark", tray.Window.BackColor.GetBrightness() < 0.5, "the window itself");
-        using var island = new Island(new Settings { Island = true }, null);
+        using var island = new Island(new Settings { Island = true, Glass = "off" }, null);
         island.Tell([Cards.Of("Claude", true, [new("Terminal", "opus", Turn.Running, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow)]);
         using var pill = island.Picture(96);
         Same(theme == "dark", pill.GetPixel(pill.Width / 2, 3).GetBrightness() < 0.5, "the island");
@@ -3898,6 +3898,50 @@ Test("Emberjar warm theme, quick-action bar and server security badge", () => Pi
         Same((true, want), (badge.Visible, badge.Text));
         Same(4, w.Colors.Items.Count);
     }
+}));
+Test("glass effect: settings clamp, translucent background with crisp text, and live controls in Settings", () => Picture.OnScreen(() =>
+{
+    var parsed = Settings.Read("{\"Glass\":\"mica\",\"GlassOpacity\":20,\"GlassSheen\":150,\"GlassBorder\":-5}");
+    Same(("mica", 35, 100, 0), (parsed.Glass, parsed.GlassOpacity, parsed.GlassSheen, parsed.GlassBorder));
+    Same("acrylic", Settings.Read("{\"Glass\":\"frosted\"}").Glass);
+    Same(("acrylic", 78, 45, 50), (new Settings().Glass, new Settings().GlassOpacity, new Settings().GlassSheen, new Settings().GlassBorder));
+
+    // Glass on: background is translucent (matching GlassOpacity), while bright text stays crisp & opaque.
+    var glassOn = new Settings { Island = true, Glass = "acrylic", GlassOpacity = 65, GlassSheen = 50, GlassBorder = 60 };
+    var glassOff = new Settings { Island = true, Glass = "off" };
+    Card[] one = [Cards.Of("Claude", true, [new("Terminal", "opus", Turn.Running, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow)];
+    using (var islOn = new Island(glassOn, null))
+    using (var islOff = new Island(glassOff, null))
+    {
+        islOn.Tell(one);
+        islOff.Tell(one);
+        using var bmpOn = islOn.Picture(96);
+        using var bmpOff = islOff.Picture(96);
+        var bgAlphaOn = bmpOn.GetPixel(bmpOn.Width / 2, bmpOn.Height - 5).A;
+        var bgAlphaOff = bmpOff.GetPixel(bmpOff.Width / 2, bmpOff.Height - 5).A;
+        Same(true, bgAlphaOn is > 140 and < 210, $"translucent glass alpha {bgAlphaOn}");
+        Same(255, bgAlphaOff, "solid when glass is off");
+        var maxTextAlpha = Enumerable.Range(30, bmpOn.Width - 60).SelectMany(x => Enumerable.Range(8, 20).Select(y => (int)bmpOn.GetPixel(x, y).A)).Max();
+        Same(255, maxTextAlpha, "text pixels stay fully opaque");
+    }
+
+    // Settings controls wire live changes, disable sliders when Off, and Reset defaults restores defaults.
+    var s = new Settings();
+    var changes = 0;
+    using var w = new SettingsWindow(s, Tools.All(), () => changes++, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.General) { Opacity = 0, ShowInTaskbar = false };
+    w.Show();
+    Same((1, 78, 45, 50, true), (w.GlassStyle.SelectedIndex, w.GlassOpacity.Value, w.GlassSheen.Value, w.GlassBorder.Value, w.GlassOpacity.Enabled));
+    w.GlassOpacity.Value = 55;
+    w.GlassSheen.Value = 80;
+    w.GlassBorder.Value = 25;
+    Same((55, 80, 25), (s.GlassOpacity, s.GlassSheen, s.GlassBorder));
+    Same(true, changes >= 3, "sliders notify live");
+    w.GlassStyle.SelectedIndex = 0; // Off
+    Same(("off", false, false, false), (s.Glass, w.GlassOpacity.Enabled, w.GlassSheen.Enabled, w.GlassBorder.Enabled));
+    var reset = Picture.All(w).OfType<LinkLabel>().Single(l => l.Name == "ResetGlass");
+    Picture.Click(reset);
+    Same(("acrylic", 78, 45, 50, true), (s.Glass, s.GlassOpacity, s.GlassSheen, s.GlassBorder, w.GlassOpacity.Enabled));
+    w.Close();
 }));
 
 Console.WriteLine($"\n{passed} passed, {failed} failed");

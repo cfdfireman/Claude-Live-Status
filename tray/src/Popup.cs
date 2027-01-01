@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace LiveStatus;
 
 /// <summary>The small window over the tray: a row for each tool. Its edges can be dragged. Closes as soon as something else is clicked.</summary>
@@ -121,8 +119,16 @@ public sealed class Popup : Form
     Rectangle BarRect => new(0, ClientSize.Height - BarHigh, ClientSize.Width, BarHigh);
     int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)) + BarHigh, Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
 
-    /// <summary>The size was changed elsewhere.</summary>
-    public void Resized() { if (Visible) { Fit(); Place(); Scroll(0); } }
+    /// <summary>The size or glass style was changed elsewhere.</summary>
+    public void Resized() { if (Visible) { Fit(); Place(); Scroll(0); } else if (IsHandleCreated) ApplyStyle(); }
+
+    public void ApplyStyle()
+    {
+        _theme = Look.Current();
+        BackColor = _theme.Back;
+        if (IsHandleCreated) Glass.ApplyBackdrop(Handle, _settings, _theme.Text.R > 128);
+        if (Visible) Invalidate();
+    }
 
     new void Scroll(int by)
     {
@@ -198,26 +204,41 @@ public sealed class Popup : Form
 
     public void Fit()
     {
+        _theme = Look.Current();
         BackColor = _theme.Back;
         ClientSize = new(Sizer.Wide(_settings, Screen.FromPoint(_at).WorkingArea, DeviceDpi), High());
-        var round = 2;
-        DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+        Glass.ApplyBackdrop(Handle, _settings, _theme.Text.R > 128);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        if (Glass.IsOn(_settings)) return;
+        base.OnPaintBackground(e);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var listArea = new Rectangle(0, 0, ClientSize.Width, Math.Max(0, ClientSize.Height - BarHigh));
-        var saved = e.Graphics.Save();
-        e.Graphics.SetClip(listArea);
-        Painter.Draw(e.Graphics, _cards, _theme, ClientSize.Width, -_scroll, DeviceDpi, _step, _hover);
-        Painter.Bar(e.Graphics, _theme, listArea, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
-        e.Graphics.Restore(saved);
-        using (var bg = new SolidBrush(_theme.Back)) e.Graphics.FillRectangle(bg, BarRect);
-        Painter.DrawQuickBar(e.Graphics, _theme, BarRect, DeviceDpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.Island && _settings.IslandDocked, _hover, withLine: true);
+        void PaintContent(Graphics g)
+        {
+            var listArea = new Rectangle(0, 0, ClientSize.Width, Math.Max(0, ClientSize.Height - BarHigh));
+            var saved = g.Save();
+            g.SetClip(listArea);
+            Painter.Draw(g, _cards, _theme, ClientSize.Width, -_scroll, DeviceDpi, _step, _hover);
+            Painter.Bar(g, _theme, listArea, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
+            g.Restore(saved);
+            using (var bg = new SolidBrush(_theme.Back)) g.FillRectangle(bg, BarRect);
+            Painter.DrawQuickBar(g, _theme, BarRect, DeviceDpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.Island && _settings.IslandDocked, _hover, withLine: true);
+        }
+
+        if (!Glass.IsOn(_settings))
+        {
+            PaintContent(e.Graphics);
+            return;
+        }
+        using var surface = Glass.Render(ClientSize.Width, ClientSize.Height, _theme.Back, _settings, _theme.Text.R > 128, DeviceDpi, PaintContent);
+        Glass.Blit(e.Graphics, surface);
     }
 
     // Not shown among the windows of Alt+Tab.
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80; p.ClassStyle |= 0x20000; return p; } }
-
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
 }

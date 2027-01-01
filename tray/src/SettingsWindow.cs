@@ -22,6 +22,13 @@ public sealed class SettingsWindow : Form
     public ToolTip Tips { get; } = new() { AutoPopDelay = 20_000, InitialDelay = 400 };
     /// <summary>Light, dark, Emberjar warm or as Windows is.</summary>
     public ComboBox Colors { get; } = Choice("Colors", 150, "Same as Windows", "Light", "Dark", "Emberjar warm");
+    /// <summary>Glass effect style: off, acrylic, mica or clear.</summary>
+    public ComboBox GlassStyle { get; } = Choice("Glass effect", 180, "Off", "Frosted (Acrylic)", "Desktop tint (Mica)", "Clear glass");
+    public TrackBar GlassOpacity { get; private set; } = null!;
+    public TrackBar GlassSheen { get; private set; } = null!;
+    public TrackBar GlassBorder { get; private set; } = null!;
+    readonly System.Windows.Forms.Timer _saveGlass = new() { Interval = 200 };
+    bool _glassDirty;
     /// <summary>How good the guesses at the time left were.</summary>
     public Label Guesses { get; private set; } = null!;
     public void Tell((int Turns, double Close, double Within)? good) => Guesses.Text = "Where a tool keeps no list of steps, the time left is guessed from your earlier turns, and the range beside it is where half of such turns ended. "
@@ -118,7 +125,9 @@ public sealed class SettingsWindow : Form
         // The list may get another size meanwhile, and the sample agents end by themselves.
         var look = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };
         look.Tick += (_, _) => Stand();
-        Disposed += (_, _) => { look.Dispose(); Tips.Dispose(); };
+        _saveGlass.Tick += (_, _) => { _saveGlass.Stop(); if (_glassDirty) { _glassDirty = false; Saving.Try(_settings.Save); } };
+        FormClosing += (_, _) => { if (_glassDirty) { _glassDirty = false; _saveGlass.Stop(); Saving.Try(_settings.Save); } };
+        Disposed += (_, _) => { look.Dispose(); _saveGlass.Dispose(); Tips.Dispose(); };
         Stand();
         Go(page ?? settings.Page);
     }
@@ -288,6 +297,7 @@ public sealed class SettingsWindow : Form
         Tips.SetToolTip(often, "How often the icon, the island and the figures move. Less often spares the processor.");
         Follow(often, _settings.Refresh - 1, n => _settings.Refresh = n + 1);
         Named(page, Colors, often);
+        AddGlass(page);
         Row(page, Box("Show the little figures", _settings.Figures, on => Figures.AreOn = _settings.Figures = on, "The little figure beside each tool that acts out what it is doing."), null);
         Tips.SetToolTip(Samples, "Two made-up tools go through every state. No AI is used.");
         Samples.Click += (_, _) => { Sample(); Stand(); };
@@ -301,6 +311,93 @@ public sealed class SettingsWindow : Form
         Head(page, "This app", $"Version {Updater.Current}");
         Row(page, Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on, "Starts this app when you sign in to Windows."), null);
         Row(page, Box("Update automatically", _settings.AutoUpdate, on => _settings.AutoUpdate = on, "Checks the new version, and restarts when you are not using it. \"Check for updates now\" in the icon's menu does it at once."), "Asks GitHub for a newer version every six hours.");
+    }
+
+    void AddGlass(TableLayoutPanel page)
+    {
+        string[] modes = ["off", "acrylic", "mica", "clear"];
+        Tips.SetToolTip(GlassStyle, "Frosted glass for the list and floating island. Off keeps a solid background; Frosted blurs behind the list; Desktop tint samples your wallpaper; Clear is see-through glass.");
+
+        var topRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new(0, 2, 0, 2) };
+        topRow.Controls.Add(new Label { Text = "Glass effect", AutoSize = true, Margin = new(0, 5, 12, 2) });
+        topRow.Controls.Add(GlassStyle);
+        var reset = Link("ResetGlass", "Reset defaults");
+        reset.Margin = new(14, 5, 0, 2);
+        Tips.SetToolTip(reset, "Sets glass effect, opacity, sheen and edge rim back to their defaults.");
+        topRow.Controls.Add(reset);
+        page.Controls.Add(topRow);
+
+        var preview = new GlassPreview(_settings) { Size = new(Wide - 8, 54), Margin = new(0, 2, 0, 4), AccessibleName = "Glass preview" };
+        Tips.SetToolTip(preview, "Live preview of how the glass settings look on the list and floating island.");
+
+        (Panel Cell, TrackBar Bar, Label Value) Slider(string label, string name, int min, int max, int value, string tip, bool isLast)
+        {
+            const int cellWide = 158;
+            var cell = new Panel { Size = new(cellWide, 42), Margin = new(0, 0, isLast ? 0 : 12, 0) };
+            var cap = new Label { Text = label, AutoSize = true, Location = new(0, 0) };
+            var val = new Label { Text = $"{Math.Clamp(value, min, max)} %", AutoSize = false, Size = new(44, 16), Location = new(cellWide - 44, 0), TextAlign = ContentAlignment.MiddleRight, ForeColor = SystemColors.GrayText };
+            var bar = new TrackBar { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), TickStyle = TickStyle.None, AutoSize = false, Size = new(cellWide, 24), Location = new(0, 17), SmallChange = 1, LargeChange = 5, AccessibleName = name };
+            Tips.SetToolTip(bar, tip);
+            cell.Controls.AddRange([cap, val, bar]);
+            return (cell, bar, val);
+        }
+
+        var (opCell, opBar, opVal) = Slider("Opacity", "Glass opacity", 35, 95, _settings.GlassOpacity, "How solid the glass tint is. Lower is more see-through; text stays sharp.", false);
+        var (shCell, shBar, shVal) = Slider("Sheen", "Glass sheen", 0, 100, _settings.GlassSheen, "Strength of the soft specular glass reflection across the top edge.", false);
+        var (bdCell, bdBar, bdVal) = Slider("Edge rim", "Glass edge rim", 0, 100, _settings.GlassBorder, "Brightness of the frosted glass border around the list and island.", true);
+        (GlassOpacity, GlassSheen, GlassBorder) = (opBar, shBar, bdBar);
+
+        var sliders = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new(0, 2, 0, 2) };
+        sliders.Controls.AddRange([opCell, shCell, bdCell]);
+        page.Controls.Add(sliders);
+        page.Controls.Add(preview);
+
+        var isSettingGlass = false;
+        void SyncGlassControls()
+        {
+            var on = _settings.Glass != "off";
+            (opBar.Enabled, shBar.Enabled, bdBar.Enabled) = (on, on, on);
+            (opVal.Text, shVal.Text, bdVal.Text) = ($"{_settings.GlassOpacity} %", $"{_settings.GlassSheen} %", $"{_settings.GlassBorder} %");
+            preview.Invalidate();
+        }
+        void ApplySlider()
+        {
+            if (isSettingGlass) return;
+            (_settings.GlassOpacity, _settings.GlassSheen, _settings.GlassBorder) = (opBar.Value, shBar.Value, bdBar.Value);
+            SyncGlassControls();
+            _changed();
+            _glassDirty = true;
+            _saveGlass.Stop();
+            _saveGlass.Start();
+        }
+        opBar.ValueChanged += (_, _) => ApplySlider();
+        shBar.ValueChanged += (_, _) => ApplySlider();
+        bdBar.ValueChanged += (_, _) => ApplySlider();
+
+        GlassStyle.SelectedIndex = Math.Max(0, Array.IndexOf(modes, _settings.Glass));
+        GlassStyle.SelectedIndexChanged += (_, _) =>
+        {
+            if (isSettingGlass) return;
+            _settings.Glass = modes[GlassStyle.SelectedIndex];
+            SyncGlassControls();
+            Saving.Try(_settings.Save);
+            _changed();
+        };
+        reset.LinkClicked += (_, _) =>
+        {
+            isSettingGlass = true;
+            try
+            {
+                (_settings.Glass, _settings.GlassOpacity, _settings.GlassSheen, _settings.GlassBorder) = ("acrylic", 78, 45, 50);
+                GlassStyle.SelectedIndex = Array.IndexOf(modes, _settings.Glass);
+                (opBar.Value, shBar.Value, bdBar.Value) = (_settings.GlassOpacity, _settings.GlassSheen, _settings.GlassBorder);
+            }
+            finally { isSettingGlass = false; }
+            SyncGlassControls();
+            Saving.Try(_settings.Save);
+            _changed();
+        };
+        SyncGlassControls();
     }
 
     int QuietNow() => _settings.QuietUntil is not { } until || until <= Now() ? 0 : until == DateTimeOffset.MaxValue ? 3 : until - Now() <= TimeSpan.FromHours(1) ? 1 : 2;
@@ -618,6 +715,104 @@ public sealed class SettingsWindow : Form
             using var line = new SolidBrush(Checked ? Accent : SystemColors.ControlLight);
             g.FillRectangle(line, 0, Height - (Checked ? thick : 1), Width, Checked ? thick : 1);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -4, -5));
+        }
+    }
+
+    /// <summary>Live miniature backdrop + glass card and pill preview that reacts immediately to slider tweaks.</summary>
+    sealed class GlassPreview : Control
+    {
+        readonly Settings _settings;
+        public GlassPreview(Settings settings)
+        {
+            _settings = settings;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var w = Width;
+            var h = Height;
+            if (w < 10 || h < 10) return;
+
+            var theme = Look.Current();
+            var isDark = theme.Text.R > 128;
+            var dpi = DeviceDpi;
+            int P(float x) => Painter.Px(x, dpi);
+
+            using var outer = Painter.Rounded(new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), P(10));
+            var saved = g.Save();
+            g.SetClip(outer);
+
+            // Stylized desktop backdrop behind the glass so translucency & blur differences are immediately visible.
+            using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,
+                isDark ? Color.FromArgb(24, 34, 58) : Color.FromArgb(196, 218, 244),
+                isDark ? Color.FromArgb(52, 28, 48) : Color.FromArgb(244, 216, 206), 18f))
+                g.FillRectangle(bg, ClientRectangle);
+
+            var isBlurred = _settings.Glass is "acrylic" or "mica";
+            var blobAlpha = _settings.Glass == "mica" ? (isDark ? 95 : 115) : isBlurred ? (isDark ? 130 : 145) : (isDark ? 180 : 195);
+            void Blob(float cx, float cy, float rx, float ry, Color c)
+            {
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                path.AddEllipse(cx - rx, cy - ry, rx * 2, ry * 2);
+                using var brush = new System.Drawing.Drawing2D.PathGradientBrush(path) { CenterColor = Color.FromArgb(blobAlpha, c), SurroundColors = [Color.FromArgb(0, c)] };
+                g.FillPath(brush, path);
+            }
+            Blob(w * 0.18f, h * 0.30f, w * 0.24f, h * 0.85f, Color.FromArgb(244, 114, 72));
+            Blob(w * 0.52f, h * 0.72f, w * 0.28f, h * 0.90f, Color.FromArgb(56, 168, 210));
+            Blob(w * 0.84f, h * 0.28f, w * 0.22f, h * 0.80f, Color.FromArgb(230, 174, 54));
+
+            // Crisp background grid marks visible through Clear glass, softened when frosted.
+            if (_settings.Glass == "clear")
+            {
+                using var stripe = new Pen(Color.FromArgb(isDark ? 42 : 55, 255, 255, 255), 1f);
+                for (var x = P(16); x < w; x += P(22)) g.DrawLine(stripe, x, 0, x - P(14), h);
+            }
+
+            // Left: mini glass status card.
+            var cardW = Math.Max(P(140), (int)(w * 0.50f));
+            var cardH = h - P(12);
+            var cardX = P(10);
+            var cardY = (h - cardH) / 2;
+            using (var cardBmp = Glass.Render(cardW, cardH, theme.Back, _settings, isDark, dpi, cg =>
+            {
+                cg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var title = new Font("Segoe UI Semibold", P(12), GraphicsUnit.Pixel);
+                using var sub = new Font("Segoe UI", P(10.5f), GraphicsUnit.Pixel);
+                Look.Sign(cg, State.Working, 2, new(P(10), (cardH - P(14)) / 2, P(14), P(14)));
+                TextRenderer.DrawText(cg, "Claude", title, new Rectangle(P(30), P(5), cardW - P(96), P(15)), theme.Text, Painter.Left);
+                TextRenderer.DrawText(cg, "Write the fix", sub, new Rectangle(P(30), P(21), cardW - P(42), P(14)), theme.Soft, Painter.Left);
+                var pillR = new Rectangle(cardW - P(64), P(6), P(54), P(15));
+                using var pp = Painter.Rounded(pillR, P(7.5f));
+                using var pb = new SolidBrush(Color.FromArgb(isDark ? 42 : 28, Look.Of(State.Working)));
+                cg.FillPath(pb, pp);
+                TextRenderer.DrawText(cg, "working", sub, pillR, Look.Of(State.Working), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }, radius: P(9), rimState: State.None, clipRounded: true))
+                g.DrawImageUnscaled(cardBmp, cardX, cardY);
+
+            // Right: mini floating island pill.
+            var pillW = Math.Max(P(120), w - cardX - cardW - P(22));
+            var pillH = P(32);
+            var pillX = cardX + cardW + P(12);
+            var pillY = (h - pillH) / 2;
+            var pillBack = Look.Choice == "emberjar" ? Look.WarmPill.Back : isDark ? Color.FromArgb(20, 20, 20) : Look.Light.Back;
+            using (var pillBmp = Glass.Render(pillW, pillH, pillBack, _settings, isDark, dpi, pg =>
+            {
+                pg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var title = new Font("Segoe UI Semibold", P(12), GraphicsUnit.Pixel);
+                using var sub = new Font("Segoe UI", P(11), GraphicsUnit.Pixel);
+                Look.Sign(pg, State.Working, 2, new(P(10), (pillH - P(13)) / 2, P(13), P(13)));
+                TextRenderer.DrawText(pg, "Claude", title, new Rectangle(P(28), 0, P(46), pillH), theme.Text, Painter.Left);
+                TextRenderer.DrawText(pg, "≈ 2 min", sub, new Rectangle(P(76), 0, pillW - P(86), pillH), theme.Soft, Painter.Left);
+            }, radius: pillH / 2f, rimState: State.Working, clipRounded: true))
+                g.DrawImageUnscaled(pillBmp, pillX, pillY);
+
+            g.Restore(saved);
+            using var frame = new Pen(Color.FromArgb(isDark ? 60 : 45, theme.Line), 1f);
+            g.DrawPath(frame, outer);
         }
     }
 }

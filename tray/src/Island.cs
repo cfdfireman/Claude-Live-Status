@@ -253,10 +253,9 @@ public sealed class Island : Form
         var wide = Steady(widths[form], Math.Max(room, widths[form]));
         var isDark = Theme.Text.R > 128;
         var pillFill = Look.Choice == "emberjar" ? Theme.Back : isDark ? TaskbarDarkPill : Color.FromArgb(255, 255, 255);
-        return Drawn(wide, tall, tall / 2f, g =>
+        return Glass.Render(wide, tall, pillFill, _settings, isDark, dpi, g =>
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(pillFill)) g.FillRectangle(bg, 0, 0, wide, tall);
             var x = edge;
             if (tool == "") Look.Sign(g, state, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
             else Figure(g, tool, card!, state, x, tall, dpi);
@@ -277,8 +276,7 @@ public sealed class Island : Form
                 else TextRenderer.DrawText(g, word, font, new Rectangle(x, 0, w, tall), i == 1 && state <= State.Working ? Theme.Soft : Theme.Text, Painter.Left);
                 x += w;
             }
-            Rim(g, wide, tall, tall / 2f, state, isDark, dpi);
-        });
+        }, radius: tall / 2f, rimState: state, clipRounded: true);
     }
 
     // With a figure the sign becomes a small one at its foot.
@@ -317,7 +315,8 @@ public sealed class Island : Form
         _scroll = _isOpen ? Math.Clamp(_scroll, 0, Math.Max(0, whole - (tall - P(Lid)))) : 0;
         var topState = _cards.Length == 0 ? State.None : _cards.Max(c => c.State);
         var isDark = Theme.Text.R > 128;
-        return Drawn(wide, tall, _isOpen ? P(18) : tall / 2f, g =>
+        var radius = _isOpen ? P(18) : tall / 2f;
+        return Glass.Render(wide, tall, Theme.Back, _settings, isDark, dpi, g =>
         {
             if (_isOpen)
             {
@@ -330,7 +329,6 @@ public sealed class Island : Form
                 var (foot, tip) = GrowsUp ? (P(7), P(12)) : (P(12), P(7));
                 g.DrawLines(arrow, [new Point(wide / 2 - P(7), foot), new(wide / 2, tip), new(wide / 2 + P(7), foot)]);
                 Painter.DrawQuickBar(g, Theme, new Rectangle(0, 0, wide, P(Lid)), dpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.IslandDocked, _hoverKey);
-                Rim(g, wide, tall, P(18), State.None, isDark, dpi);
             }
             else
             {
@@ -362,9 +360,8 @@ public sealed class Island : Form
                     using var fill = new SolidBrush(Look.Of(State.Working));
                     g.FillPath(fill, fillP);
                 }
-                Rim(g, wide, tall, tall / 2f, topState, isDark, dpi);
             }
-        });
+        }, radius: radius, rimState: _isOpen ? State.None : topState, clipRounded: true);
     }
 
     static double? ProgressOf(Card? card)
@@ -373,67 +370,6 @@ public sealed class Island : Form
         if (card.Subs.FirstOrDefault(s => s.Mark == Mark.Head && s.Bar != "") is { Bar: { Length: > 0 } bar })
             return bar.Count(ch => ch is 'd' or 'x') / (double)bar.Length;
         return card.Subs.FirstOrDefault(s => s.Share is not null)?.Share;
-    }
-
-    static void Rim(Graphics g, int wide, int tall, float radius, State state, bool isDark, int dpi)
-    {
-        var isUrgent = state is State.Waiting or State.Maybe or State.Error;
-        var stroke = (isUrgent ? 1.5f : 1f) * dpi / 96f;
-        var inset = stroke / 2f + 0.25f;
-        var color = isUrgent ? Look.Of(state) : isDark ? Color.FromArgb(38, 255, 255, 255) : Color.FromArgb(32, 0, 0, 0);
-        using var path = Painter.Rounded(new RectangleF(inset, inset, wide - inset * 2, tall - inset * 2), Math.Max(1f, radius - inset));
-        using var pen = new Pen(color, stroke);
-        g.DrawPath(pen, path);
-    }
-
-    // Drawn as on a screen and then copied: right into a picture Windows draws text as if on black, which looks torn on a light island.
-    Bitmap Drawn(int wide, int tall, float radius, Action<Graphics> draw)
-    {
-        using var flat = new Bitmap(wide, tall, PixelFormat.Format32bppRgb);
-        using (var onto = Graphics.FromImage(flat))
-        using (var buffer = BufferedGraphicsManager.Current.Allocate(onto, new(0, 0, wide, tall)))
-        {
-            buffer.Graphics.Clear(Theme.Back);
-            draw(buffer.Graphics);
-            buffer.Render(onto);
-        }
-        var image = flat.Clone(new Rectangle(Point.Empty, flat.Size), PixelFormat.Format32bppPArgb);
-        Round(image, radius);
-        return image;
-    }
-
-    // Text drawn by Windows leaves no word on how solid it is, so the whole picture gets it from the shape.
-    static void Round(Bitmap image, float radius)
-    {
-        using var mask = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(mask))
-        using (var path = new GraphicsPath())
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            var (w, h, d) = (image.Width, image.Height, Math.Min(radius * 2, image.Height));
-            path.AddArc(0, 0, d, d, 180, 90);
-            path.AddArc(w - d, 0, d, d, 270, 90);
-            path.AddArc(w - d, h - d, d, d, 0, 90);
-            path.AddArc(0, h - d, d, d, 90, 90);
-            path.CloseFigure();
-            g.FillPath(Brushes.White, path);
-        }
-        var all = new Rectangle(Point.Empty, image.Size);
-        var from = mask.LockBits(all, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        var to = image.LockBits(all, ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
-        var (m, c) = (new byte[from.Stride * image.Height], new byte[to.Stride * image.Height]);
-        Marshal.Copy(from.Scan0, m, 0, m.Length);
-        Marshal.Copy(to.Scan0, c, 0, c.Length);
-        for (var i = 3; i < c.Length; i += 4)
-        {
-            var a = m[i];
-            if (a < 255) for (var k = i - 3; k < i; k++) c[k] = (byte)(c[k] * a / 255);
-            c[i] = a;
-        }
-        Marshal.Copy(c, 0, to.Scan0, c.Length);
-        image.UnlockBits(to);
-        mask.UnlockBits(from);
     }
 
     void Draw()
