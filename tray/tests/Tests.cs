@@ -1600,7 +1600,7 @@ Test("the island: always on top, only for work, or until another window is click
     island.Tell(In(State.Idle)); Same((false, false), Now());
     island.Click(5); island.Tell(In(State.Idle)); Same((true, true), Now(), "its open list is read"); island.Click(5); island.Tell(In(State.Idle)); Same((false, false), Now());
     settings.IslandAbove = "click"; island.Tell(In(State.Working)); Same((false, false), Now());
-    island.ComeForward(); Same((false, true), Now(), "in front, not above"); island.Tell(In(State.Working)); Same((false, true), Now(), "it stays there until another is clicked");
+    Same(true, island.Present()); Same((false, true, true), (Now().Item1, Now().Item2, island.IsOpen), "the icon opens it in front, not above"); Layer.Front(work.Handle); Same((false, false), Now()); Same(true, island.Present()); Same((false, true, true), (Now().Item1, Now().Item2, island.IsOpen), "and gets an open one out again, without shutting it"); island.Click(5); island.Tell(In(State.Working)); Same((false, true), Now(), "it stays there until another is clicked");
     Layer.Front(work.Handle); island.Tell(In(State.Working)); Same((false, false), Now(), "covered");
     Picture.Mouse(island, "Down", new(20, 10)); Same((false, true), Now()); Picture.Mouse(island, "Up", new(20, 10)); Same((false, true, true), (Now().Item1, Now().Item2, island.IsOpen));
     // What comes back is seen once.
@@ -1657,6 +1657,36 @@ Test("the menu: seven entries at most, each once, and none that does nothing", (
     }
     new Settings { HubUrl = "http://127.0.0.1:9", HubToken = "k" }.Save();
     using (var tray = new Tray()) Same("Show status|Open Emberjar|Vault...|Floating island|Settings...|Quit", Shown(tray), "with a server");
+}));
+Test("the list is there once: the icon opens it on the island, and only without one in a window of its own", () => Picture.OnScreen(() =>
+{
+    // Every list that can be seen: that by the icon, and an island that is open.
+    string Lists() => string.Join(", ", Application.OpenForms.OfType<Form>().Where(f => f.Visible && (f is Popup || f is Island { IsOpen: true })).Select(f => f.GetType().Name));
+    Island? Pill() => Application.OpenForms.OfType<Island>().FirstOrDefault(i => i.Visible);
+    void Icon(Tray tray) { tray.Shortcuts.Show(new Point(-20000, -20000)); tray.Shortcuts.Items["Show"]!.PerformClick(); tray.Shortcuts.Close(); }
+    foreach (var isPinned in new[] { false, true })
+    {
+        new Settings { Island = true, IslandDocked = isPinned, IslandYields = false }.Save();
+        using var tray = new Tray(); Picture.Wait(8000, () => Pill() is not null); Same((true, ""), (Pill() is not null, Lists()), $"the small island, pinned {isPinned}");
+        for (var i = 0; i < 3; i++) { Icon(tray); Same("Island", Lists(), $"click {i + 1}, pinned {isPinned}"); }
+        Pill()!.Click(5); Same("", Lists(), "its head shuts it as always"); Icon(tray); Same("Island", Lists());
+        tray.ExitThread(); Same(null, Pill(), "it ended");
+    }
+    new Settings { Island = false }.Save();
+    using (var tray = new Tray()) { Icon(tray); Same("Popup", Lists(), "no island"); Icon(tray); Same("", Lists(), "a second click shuts that one"); tray.ExitThread(); }
+}));
+Test("the list is there once: while it is open by the icon, the island does not open by itself", () => Picture.OnScreen(() =>
+{
+    var (at, now, isRead, told) = (new Point(-5000, -5000), NOW, true, 0);
+    using var island = new Island(new Settings { Island = true, IslandOpens = true, IslandHovers = true, IslandX = 300, IslandY = 200, IslandYields = false }, null) { Pointer = () => at, Now = () => now, IsReadElsewhere = () => isRead, ListOpened = () => told++ };
+    Card[] In(State state) => [new("Claude", state, "", "", "", NOW)];
+    Same(false, island.Present(), "nothing to be seen yet");
+    island.Tell(In(State.Idle)); island.Tell(In(State.Working)); Same(false, island.IsOpen, "work begins");
+    at = new(island.Left + island.Width / 2, island.Top + island.Height / 2); island.Hover(); now += Island.Rests * 2; island.Hover(); Same(false, island.IsOpen, "the pointer rests on it");
+    island.Click(5); Same((true, 1), (island.IsOpen, told), "a click is meant, and shuts the other"); island.Click(5); Same((false, 1), (island.IsOpen, told));
+    isRead = false; at = new(-5000, -5000); island.Hover(); island.Tell(In(State.Idle)); island.Tell(In(State.Working)); Same(true, island.IsOpen, "nobody reads elsewhere");
+    // Opened by itself it shuts by itself, but not once it was asked for.
+    Same(true, island.Present()); island.Tell(In(State.Idle)); now += Island.Lingers * 2; island.Tell(In(State.Idle)); Same(true, island.IsOpen, "asked for, it stays");
 }));
 Test("what left the menu is in the settings: the usual size, the sample agents, and the pin", () => Picture.OnScreen(() =>
 {

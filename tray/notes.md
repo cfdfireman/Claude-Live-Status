@@ -9,6 +9,7 @@ irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/in
 New in 0.23.0:
 
 - **A new icon by the clock:** a glass jar of embers. They rise and fall while a tool works, stand low when all is done, and a badge shows when a tool needs you or has failed. It fits a light and a dark taskbar. The signs in the list and on the island stay as they were.
+- **The list opens once only.** With the island on the screen, a click on the icon opens the list there, or brings it to the front if it was open. Before, a second list opened beside it.
 - **Does your app stay on 0.21.0 or older?** Run the line above once. Where Claude's desktop app reaches Emberjar through this app, those versions could not replace themselves. From 0.22.0 on they can.
 
 New in 0.22.0:

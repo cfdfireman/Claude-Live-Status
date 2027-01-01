@@ -94,7 +94,7 @@ public sealed class Island : Form
     // Whoever closes it has seen enough: it opens again only when the next work begins.
     void React(bool isActive)
     {
-        if (isActive && !_wasActive && Opens && !_isOpen) (_isOpen, _opensItself, _scroll) = (true, true, 0);
+        if (isActive && !_wasActive && Opens && !_isOpen && !IsReadElsewhere()) (_isOpen, _opensItself, _scroll) = (true, true, 0);
         _restsSince = isActive ? null : _restsSince ?? Now();
         _wasActive = isActive;
         if (!_opensItself) return;
@@ -131,8 +131,23 @@ public sealed class Island : Form
         else if (_isAbove) Layer.Behind(Handle, InUse());
         _isAbove = isAbove;
     }
-    /// <summary>Where it may lie behind other windows, this gets it out again.</summary>
-    public void ComeForward() { if (Visible && !WantsAbove) Layer.Front(Handle); }
+    /// <summary>The list is open by the icon. It is never there twice, so this one then doesn't open by itself.</summary>
+    public Func<bool> IsReadElsewhere = () => false;
+    /// <summary>Somebody opened the list here: the one by the icon has to go.</summary>
+    public Action ListOpened = () => { };
+
+    /// <summary>A click on the icon: the list opens here, before all other windows, or comes to the front where it was open. False where there is no island to be seen.</summary>
+    public bool Present()
+    {
+        if (!Visible) return false;
+        if (_isPressed) return true;
+        if (!_isOpen) _scroll = 0;
+        // Asked for, so it stays until it is closed.
+        (_isOpen, _opensItself, _hovers, _isShut) = (true, false, false, false);
+        Draw();
+        if (_isAbove = WantsAbove) Layer.Above(Handle); else Layer.Front(Handle);
+        return true;
+    }
 
     // On the taskbar: before it, along with it, and out of the way of a full screen.
     void Follow()
@@ -404,12 +419,14 @@ public sealed class Island : Form
     /// <summary>What a click there does: a line that opens does so, the lid and the row of a tool close the island, all else is only read.</summary>
     public new void Click(int y, int x = -1)
     {
+        var wasOpen = _isOpen;
         var (isTop, key, hit) = At(y, x);
         // It opened under the pointer just as the person was about to click it: they want it open, not shut.
         if (_isOpen && isTop && _hovers && Now() - _openedAt < Hesitates) _hovers = false;
         else if (!_isOpen || isTop) (_isOpen, _opensItself, _hovers, _scroll, _isShut) = (!_isOpen, false, false, 0, _isOpen);
         // What lies over the window one goes to would only be in the way.
         else if (key != "") { if (Painter.Leads(key)) (_isOpen, _opensItself, _hovers, _scroll, _isShut) = (false, false, false, 0, true); Painter.Press(key, hit); _cards = Painter.Shown(_all); }
+        if (_isOpen && !wasOpen) ListOpened();
     }
     (bool IsTop, string Key, Sub? Hit) At(int y, int x) => y < Painter.Px(Lid, DeviceDpi) ? (true, "", null) : Painter.At(_cards, y - Painter.Px(Lid, DeviceDpi) + _scroll, DeviceDpi, x, Width);
 
@@ -454,7 +471,7 @@ public sealed class Island : Form
         if (isIn)
         {
             (_outSince, _inSince) = (null, _inSince ?? Now());
-            if (_isOpen || _isShut || Now() - _inSince < Rests) return true;
+            if (_isOpen || _isShut || Now() - _inSince < Rests || IsReadElsewhere()) return true;
             (_pill, _isOpen, _hovers, _openedAt, _scroll) = (Bounds, true, true, Now(), 0);
             Draw(); Stack();
             return true;
@@ -476,7 +493,7 @@ public sealed class Island : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        ComeForward();
+        if (Visible && !WantsAbove) Layer.Front(Handle);
         if (_settings is { IslandAbove: "click", IslandDocked: false }) Activate();
         if (e.Button != MouseButtons.Left) return;
         (_isPressed, _isMoved, _pressed, _from, _before) = (true, false, Pointer(), Location, Bounds);

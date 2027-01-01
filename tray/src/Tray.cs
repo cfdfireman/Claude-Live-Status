@@ -56,6 +56,8 @@ sealed class Tray : ApplicationContext
         Painter.Hide = _watcher.Hide;
         var menu = Menu();
         _island = new(_settings, menu);
+        _island.IsReadElsewhere = () => _popup.Visible;
+        _island.ListOpened = _popup.Hide;
         _hub.IsWatched = () => _popup.Visible || _island.IsOpen;
         _hub.Flowed = () => { try { _popup.BeginInvoke(Show); } catch (InvalidOperationException) { } };
         _icon.ContextMenuStrip = menu;
@@ -265,7 +267,7 @@ sealed class Tray : ApplicationContext
     {
         if (_watcher.Demo is not null) { _watcher.Demo = null; return; }
         Saving.Try(() => _watcher.Demo = new(DateTimeOffset.UtcNow));
-        if (_watcher.Demo is not null && !_popup.Visible) _popup.ShowAt(Cursor.Position);
+        if (_watcher.Demo is not null && !_popup.Visible) List();
     }
 
     void Pace() { _turning.Interval = 1000 / _settings.Refresh; _popup.Pace(_settings.Refresh); }
@@ -279,12 +281,14 @@ sealed class Tray : ApplicationContext
         _watcher.Wake();
     }
 
+    // There is one list only: on the island where that can be seen, else by the icon.
+    void List() { if (!_island.Present()) _popup.ShowAt(Cursor.Position); }
+
     void Toggle()
     {
         // The click on the icon has just closed it.
         if (_popup.Visible || DateTime.UtcNow - _popup.ClosedAt < TimeSpan.FromMilliseconds(300)) { _popup.Hide(); return; }
-        _popup.ShowAt(Cursor.Position);
-        _island.ComeForward();
+        List();
     }
 
     // Asked for on the hub's page: the person at this computer sees what was changed here.

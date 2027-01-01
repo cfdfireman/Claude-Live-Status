@@ -15,7 +15,7 @@ The icon is a glass jar of embers. In the list and on the island a smaller sign 
 | empty, with a gray lid | gray ring | nothing recent, or nothing found |
 
 With several at once the most urgent one shows: needs you, may need you, error, then working. Click the icon for each tool's state,
-model and last activity. For Claude Code its steps show as well, with its agents and their own steps beneath. Where Claude or an
+model and last activity. With the island on the screen that list opens there, or comes to the front where it was open already: it is never there twice. For Claude Code its steps show as well, with its agents and their own steps beneath. Where Claude or an
 agent keeps no list of steps, you see what it is doing right now, such as "Edit Cart.cs". Beneath stand the commands
 it runs in the background.
 
