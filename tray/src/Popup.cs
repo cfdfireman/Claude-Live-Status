@@ -23,6 +23,17 @@ public sealed class Popup : Form
     bool _isSized;
     /// <summary>Where the mouse is, on the screen.</summary>
     public Func<Point> Pointer = () => Cursor.Position;
+    /// <summary>The window in use, and whether a mouse button is down or was since the last look.</summary>
+    public Func<IntPtr> InUse = Layer.InUse;
+    public Func<bool> IsClicked = Layer.IsClicked;
+    // Opened from the background, as by a click on a notification, Windows may not make it the window in use. Then it is never told
+    // that something else was clicked, and would lie above all others for good: so it looks for itself.
+    readonly System.Windows.Forms.Timer _leaving = new() { Interval = 100 };
+    IntPtr _before;
+    DateTimeOffset _openedAt;
+    public Func<DateTimeOffset> Now = () => DateTimeOffset.UtcNow;
+    /// <summary>So long after it opened Windows may still give the focus back to where it was, as once a notification is gone.</summary>
+    public static readonly TimeSpan Settles = TimeSpan.FromSeconds(1);
 
     public Popup(Settings? settings = null)
     {
@@ -38,12 +49,31 @@ public sealed class Popup : Form
         _hint = new(this);
         Disposed += (_, _) => _hint.Dispose();
         _moving.Tick += (_, _) => { _step++; Invalidate(); };
-        VisibleChanged += (_, _) => _moving.Enabled = Visible && Figures.MayMove;
+        _leaving.Tick += (_, _) => Leave();
+        Disposed += (_, _) => { _leaving.Dispose(); _moving.Dispose(); };
+        VisibleChanged += (_, _) =>
+        {
+            _moving.Enabled = Visible && Figures.MayMove;
+            _leaving.Enabled = Visible;
+            // Closed while an edge was held: nobody tells it any more that the button was let go.
+            if (!Visible) (_held, _isSized) = (Edges.None, false);
+        };
         Deactivate += (_, _) => Close(quietly: true);
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(quietly: true); };
     }
 
     void Close(bool quietly) { if (quietly && Visible) { ClosedAt = DateTime.UtcNow; Hide(); } }
+
+    /// <summary>Closes it once another window than before is in use, or a button was pressed beside it.</summary>
+    public void Leave()
+    {
+        // Each look takes the click with it, so it comes first.
+        var (isClicked, front) = (IsClicked(), InUse());
+        if (!Visible || _held != Edges.None) return;
+        if (front == Handle || Now() - _openedAt < Settles) _before = front;
+        var isLeft = front != IntPtr.Zero && front != _before;
+        if (isLeft || isClicked && !Bounds.Contains(Pointer())) Close(quietly: true);
+    }
 
     public void Tell(Card[] cards)
     {
@@ -68,6 +98,8 @@ public sealed class Popup : Form
         Place();
         Show();
         Activate();
+        // The click that opened it is no click beside it.
+        (_before, _, _openedAt) = (InUse(), IsClicked(), Now());
     }
 
     // It stands by the taskbar and grows away from it.

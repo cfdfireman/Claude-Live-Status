@@ -22,6 +22,8 @@ public static class Layer
     }
     public static bool IsAbove(IntPtr window) => (GetWindowLongW(window, -20) & TopMost) != 0;
     public static IntPtr InUse() => GetForegroundWindow();
+    /// <summary>A mouse button is down, or was since this was last asked.</summary>
+    public static bool IsClicked() => ((GetAsyncKeyState(1) | GetAsyncKeyState(2) | GetAsyncKeyState(4)) & 0x8001) != 0;
 
     /// <summary>
     /// The window that fills this screen, such as a game or a film: the one in use, or the one that did so last and still can be seen while the person works
@@ -41,6 +43,7 @@ public static class Layer
     [StructLayout(LayoutKind.Sequential)] struct Sides { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int wide, int high, int how);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, int which);
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int which);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Sides at);

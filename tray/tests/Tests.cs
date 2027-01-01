@@ -1182,6 +1182,10 @@ Test("what is switched off is not shown, or not even read", () =>
 Test("the test with sample agents goes through every state, and leaves nothing behind", () =>
 {
     var start = DateTimeOffset.UtcNow;
+    // A temporary folder of its own: other tests, and the app itself, make such samples at the same time.
+    var (temp, was) = (Directory.CreateTempSubdirectory("live-status-alone-"), Environment.GetEnvironmentVariable("TMP"));
+    using var back = new Undo(() => { Environment.SetEnvironmentVariable("TMP", was); temp.Delete(true); });
+    Environment.SetEnvironmentVariable("TMP", temp.FullName); Same(temp.FullName, Path.GetTempPath().TrimEnd('\\'));
     int Left() => Directory.GetDirectories(Path.GetTempPath(), "live-status-sample-*").Length;
     var before = Left();
     var watcher = new Watcher([], new() { OffTools = ["codex"], OffApps = [Apps.Terminal] }) { Demo = new(start) };
@@ -1421,6 +1425,24 @@ Test("the open island and the popup: dragged by an edge, let go, double-clicked"
     Picture.Mouse(popup, "DoubleClick", new(1, 1), 2);
     Same((before.Size, 0, 0), (popup.Size, own.ListWide, own.ListHigh));
     Picture.Mouse(popup, "DoubleClick", new(100, 100), 2);
+}));
+Test("the list: opened without the focus it still closes, by a click beside it or once another window is in use", () => Picture.OnScreen(() =>
+{
+    var (now, front, isClicked, at, area) = (NOW, (IntPtr)11, false, new Point(-5000, -5000), Screen.PrimaryScreen!.WorkingArea);
+    using var popup = new Popup(new()) { Opacity = 0, Now = () => now, InUse = () => front, Pointer = () => at, IsClicked = () => { var was = isClicked; isClicked = false; return was; } };
+    popup.Tell([new("Claude", State.Idle, "", "", "", NOW)]);
+    bool Opens() { (front, now) = ((IntPtr)11, now.AddMinutes(1)); isClicked = true; popup.ShowAt(new(area.Left + area.Width / 2, area.Top + area.Height / 2)); popup.Leave(); return popup.Visible; }
+    bool Later(double seconds) { now = now.AddSeconds(seconds); popup.Leave(); return popup.Visible; }
+    Same(true, Opens(), "the click that opened it does not close it"); Same(true, Later(600), "nobody did anything");
+    at = new(popup.Left + 20, popup.Top + 20); isClicked = true; Same(true, Later(1), "clicked itself");
+    at = new(popup.Left - 20, popup.Top); Same(true, Later(1), "the pointer went away"); isClicked = true; Same(false, Later(1), "clicked beside it");
+    Same(true, Opens()); front = 12; Same(true, Later(0.5), "the notification is gone, and the window from before is back"); Same(true, Later(5));
+    front = 0; Same(true, Later(1), "between two windows none is in use"); front = 13; Same(false, Later(1), "another window");
+    Same(true, Opens()); front = popup.Handle; Same(true, Later(5)); front = 11; Same(false, Later(1), "it had the focus and lost it");
+    // Closed while an edge was held: the next time nothing is held.
+    Same(true, Opens()); at = new(popup.Left + 1, popup.Top + popup.Height / 2); Picture.Mouse(popup, "Down", new(1, popup.Height / 2)); isClicked = true; at.X -= 60; Same(true, Later(2), "dragged by its edge"); popup.Hide();
+    Same(true, Opens()); var size = popup.Size; at.X -= 200; Picture.Mouse(popup, "Move", new(30, 30)); Same(size, popup.Size, "it does not follow the pointer");
+    popup.Hide(); _ = Layer.IsClicked();
 }));
 Test("the island: always on top, only for work, or until another window is clicked", () => Picture.OnScreen(() =>
 {
@@ -3493,6 +3515,7 @@ sealed class Lan : HttpMessageHandler
 }
 
 /// <summary>Makes the databases to test on.</summary>
+sealed class Undo(Action act) : IDisposable { public void Dispose() => act(); }
 sealed class Db : IDisposable
 {
     [DllImport("winsqlite3.dll")] static extern int sqlite3_open_v2(byte[] name, out IntPtr db, int flags, IntPtr vfs);
