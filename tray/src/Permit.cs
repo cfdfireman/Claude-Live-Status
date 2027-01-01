@@ -48,8 +48,9 @@ public static class Permit
             var part = new byte[16384];
             for (int n; (n = await from.ReadAsync(part, stop.Token).ConfigureAwait(false)) > 0;) { all.Write(part, 0, n); if (all.Length > Largest) return; }
             if (Read(all.ToArray(), 0) is null) return;
-            using var pipe = new NamedPipeClientStream(".", name ?? PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            using var pipe = new NamedPipeClientStream(".", name ?? PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(500, stop.Token).ConfigureAwait(false);
+            if (!IsMine(pipe.GetAccessControl())) return;
             await pipe.WriteAsync((byte[])[.. BitConverter.GetBytes((int)all.Length), .. all.ToArray()], stop.Token).ConfigureAwait(false);
             var said = new byte[1];
             if (await pipe.ReadAsync(said, stop.Token).ConfigureAwait(false) == 1 && Answer((Reply)said[0]) is { Length: > 0 } answer) await to.WriteAsync(Encoding.UTF8.GetBytes(answer), stop.Token).ConfigureAwait(false);
@@ -57,6 +58,9 @@ public static class Permit
         // The app does not run, or has ended.
         catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException or ObjectDisposedException) { }
     }
+
+    /// <summary>Whether this person's own app is at the other end. Windows' own check for this takes the administrators for the person where the tool was started as one, and would then refuse the app.</summary>
+    public static bool IsMine(PipeSecurity line) => WindowsIdentity.GetCurrent().User!.Equals(line.GetOwner(typeof(SecurityIdentifier)));
 
     public static string Answer(Reply say) => say is not (Reply.Allow or Reply.Deny) ? "" : new JsonObject
     {

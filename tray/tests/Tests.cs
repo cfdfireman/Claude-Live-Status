@@ -1797,6 +1797,9 @@ Test("a question for permission: only a person's answer goes back to the tool, a
         Permit.Run(new MemoryStream(what ?? Asks(ByClaude(new { command = "x" }))), to, name, patience).GetAwaiter().GetResult();
         return System.Text.Encoding.UTF8.GetString(to.ToArray());
     }
+    // Also where either of the two was started as administrator: it is the person who counts, not the group.
+    System.IO.Pipes.PipeSecurity Of(string? sid) { var s = Runner.Access(); if (sid is not null) s.SetOwner(new System.Security.Principal.SecurityIdentifier(sid)); return s; }
+    Same((true, false, false), (Permit.IsMine(Of(null)), Permit.IsMine(Of("S-1-5-32-544")), Permit.IsMine(Of("S-1-5-21-1-2-3-1001"))));
     Plea? seen = null;
     Same((true, true, ""), (Go((p, _) => { seen = p; return Task.FromResult(Reply.Allow); }).Contains("\"allow\""), Go((_, _) => Task.FromResult(Reply.Deny)).Contains("\"deny\""), Go((_, _) => Task.FromResult(Reply.None))));
     Same(("x", Environment.ProcessId), (seen!.Text, seen.Seat.Pid)); Same(true, seen.Patience > TimeSpan.FromSeconds(100) && seen.Patience < Permit.ForClaude);
