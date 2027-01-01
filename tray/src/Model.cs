@@ -85,6 +85,8 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public IReadOnlyList<Lookup> Lookups { get; init; } = [];
     /// <summary>The warnings of its sessions at work, each with the session it is from.</summary>
     public IReadOnlyList<(string Session, Warn Is)> Warns { get; init; } = [];
+    /// <summary>How much of the plan is used.</summary>
+    public IReadOnlyList<Limit> Limits { get; init; } = [];
     /// <summary>It looks at rest only because the person put away all there was to see.</summary>
     public bool IsPutAway { get; init; }
     /// <summary>Not a tool, but the row that shows which way data flows.</summary>

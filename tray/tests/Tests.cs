@@ -594,7 +594,6 @@ Test("the road map of a project: how far, how long, and what waits for approval"
 });
 Test("a tone when done or needed, and never a crash", () =>
 {
-    Same((true, true, false), (Tone.IsAsking("Claude needs you"), Tone.IsAsking("Codex stopped with an error"), Tone.IsAsking("Claude is done")));
     var (played, before) = (new List<long>(), Tone.Player);
     try
     {
@@ -1725,6 +1724,77 @@ Test("the list: a session's name leads to its window, its cross puts it away unt
     Same(("a x", State.Waiting, false), (Heads(), Look().State, Look().IsPutAway));
 }));
 
+// --- notices -------------------------------------------------------------------
+
+Test("news: a limit that is used up, and that it is back, once each and only when it helps", () =>
+{
+    var news = new News();
+    Limit L(string name, double used, double resetsIn) => new(name, used, NOW.AddMinutes(resetsIn));
+    string At(double min, params Limit[] all) => string.Join("|", news.In([new("Claude", State.Idle, "", "", "", NOW) { Limits = all }], NOW.AddMinutes(min)).Select(n => $"{n.Kind}{(n.IsGood ? "+" : "")} {n}"));
+    Same("", At(0, L("5 hours", 90, 60), L("Week", 50, 9000)));
+    Same("limit Claude has used up a limit: 5 hours. It is back in 50 min.", At(10, L("5 hours", 100, 60), L("Week", 50, 9000)));
+    Same("", At(20, L("5 hours", 100, 60), L("Week", 50, 9000)));
+    Same("", At(30), "not known for a while");
+    Same("limit+ Claude can go on: its limit (5 hours) is back.", At(60, L("5 hours", 100, 60), L("Week", 50, 9000)), "by the clock alone, as nobody reads the limits while nothing runs");
+    Same("", At(61, L("5 hours", 2, 360), L("Week", 50, 9000)));
+    // Another one still holds it up.
+    Same("limit Claude has used up a limit: 5 hours. It is back in 4 h 58 min.|limit Claude has used up a limit: Week. It is back in 6 d 4 h.", At(62, L("5 hours", 100, 360), L("Week", 100, 9000)));
+    Same("", At(360, L("5 hours", 100, 360), L("Week", 100, 9000)));
+    Same("limit+ Claude can go on: its limit (Week) is back.", At(9000, L("5 hours", 3, 9100), L("Week", 100, 9000)));
+    // Used up already when the app starts: only its end is news. Without a time none is said.
+    news = new(); Same("", At(0, L("5 hours", 100, 60))); Same("limit+ Claude can go on: its limit (5 hours) is back.", At(61, L("5 hours", 100, 60)));
+    Same("limit Claude has used up a limit: Week.", At(62, new Limit("Week", 100, null)));
+    // A tool that was switched off starts afresh.
+    news.In([], NOW); Same("", At(70, new Limit("Week", 10, null)));
+    Same(1, new Found(true, [], null) { Limits = [L("Week", 5, 9)] }.Card("X", NOW).Limits.Count);
+});
+Test("news: each kind has its switch, none of a window in front, and none while the person wants quiet", () =>
+{
+    Seat here = new(Apps.Terminal, 1), there = new(Apps.Terminal, 2);
+    Notice[] all = [new(Notice.Done, "a", here, true), new(Notice.Asks, "b", there), new(Notice.Error, "c", here), new(Notice.Trouble, "d", here), new(Notice.Limit, "e", here)];
+    var settings = new Settings { QuietWhenSeen = false };
+    string Left(double min = 0) => string.Concat(Notice.For(settings, all, NOW.AddMinutes(min), s => s == here));
+    Same("abcde", Left());
+    settings.QuietWhenSeen = true; Same("bde", Left(), "what one does not see in that window is told");
+    foreach (var (kind, want) in new[] { (Notice.Asks, "de"), (Notice.Limit, "d"), (Notice.Trouble, "") }) { settings.OffAlerts = Settings.With(settings.OffAlerts, kind, false); Same(want, Left()); }
+    settings = new() { QuietUntil = NOW.AddHours(1) }; Same(("", "bde"), (Left(), Left(60)));
+    settings.QuietUntil = DateTimeOffset.MaxValue; Same("", Left(1e6));
+    Same((true, 0, null), (new Settings().QuietWhenSeen, Settings.Read("{\"OffAlerts\":null}").OffAlerts.Length, Settings.Read("{}").QuietUntil));
+    Same("done,asks,error,trouble,limit", string.Join(",", Notice.Kinds.Select(k => k.Kind)));
+    // The session it is about, and what was put away is not called done.
+    var news = new News(); Card C(State s, Seat? seat = null, bool away = false) => new("A", s, "", "", "", NOW) { Seat = seat, IsPutAway = away };
+    news.In([C(State.Working)], NOW); Same(there, news.In([C(State.Waiting, there)], NOW.AddSeconds(30)).Single().Seat);
+    Same(0, news.In([C(State.Idle, away: true)], NOW.AddSeconds(60)).Count);
+    news.In([C(State.Working)], NOW.AddSeconds(70)); Same((here, true), news.In([C(State.Idle, here)], NOW.AddSeconds(90)).Select(n => (n.Seat!, n.IsGood)).Single());
+});
+Test("the settings window: what to be told of, and do not disturb, which ends by itself", () => Picture.OnScreen(() =>
+{
+    var (settings, now, played) = (new Settings(), NOW, Tone.Player);
+    Tone.Player = _ => { };
+    try
+    {
+        using var window = new SettingsWindow(settings, Tools.All(), () => { }, new Hub(settings, "t"), page: SettingsWindow.General) { Opacity = 0, ShowInTaskbar = false, Now = () => now };
+        window.Show();
+        CheckBox Tick(string text) => Picture.All(window).OfType<CheckBox>().Single(c => c.Text == text);
+        Same((false, false, false), (window.Kinds.Enabled, window.Quiet.Enabled, Tick("Not while its window is in front").Enabled), "nothing to choose while there are none");
+        Tick("Play a tone when done or needed").Checked = true; Same((true, true, true), (window.Kinds.Enabled, window.Quiet.Enabled, Tick("Not while its window is in front").Enabled));
+        Tick("It is done").Checked = false; Tick("Not while its window is in front").Checked = false;
+        Same(("done", false), (string.Join(",", Settings.Load().OffAlerts), Settings.Load().QuietWhenSeen));
+        Tick("It is done").Checked = true; Same(0, settings.OffAlerts.Length);
+        window.Quiet.SelectedIndex = 1; Same(NOW.AddHours(1), Settings.Load().QuietUntil);
+        window.Quiet.SelectedIndex = 2; Same(8, settings.QuietUntil!.Value.ToLocalTime().Hour); Same(true, settings.QuietUntil - NOW is { TotalHours: > 0 and <= 24 });
+        window.Quiet.SelectedIndex = 3; Same(DateTimeOffset.MaxValue, Settings.Load().QuietUntil);
+        window.Quiet.SelectedIndex = 1; now = now.AddMinutes(59); Picture.Wait(1300); Same(1, window.Quiet.SelectedIndex);
+        now = now.AddMinutes(2); Picture.Wait(1300); Same((0, null), (window.Quiet.SelectedIndex, settings.QuietUntil));
+    }
+    finally { Tone.Player = played; }
+    var day = new DateTime(2026, 12, 28); DateTimeOffset At(double hour) => new(day.AddHours(hour));
+    Same((At(8), At(32), At(32)), (SettingsWindow.Morning(At(7.5)), SettingsWindow.Morning(At(8)), SettingsWindow.Morning(At(23))));
+    // Chosen before, it shows when the window opens again.
+    foreach (var (until, want) in new (DateTimeOffset?, int)[] { (null, 0), (DateTimeOffset.UtcNow.AddHours(-1), 0), (DateTimeOffset.UtcNow.AddMinutes(30), 1), (DateTimeOffset.UtcNow.AddHours(9), 2), (DateTimeOffset.MaxValue, 3) })
+    { using var again = new SettingsWindow(new() { QuietUntil = until }, Tools.All(), () => { }, new Hub(new(), "t")); Same(want, again.Quiet.SelectedIndex); }
+}));
+
 // --- warnings ------------------------------------------------------------------
 
 object Usage(double ago, string id, long cached, long output = 1000, string model = "claude-test-9", string? stop = null) => new { type = "assistant", isSidechain = false, timestamp = Ago(ago), message = new { id, role = "assistant", model, stop_reason = stop, usage = new { input_tokens = 10, cache_read_input_tokens = cached, output_tokens = output }, content = Say("x") } };
@@ -1790,7 +1860,7 @@ Test("a warning is news once for each session, and again when it comes back afte
     string At(double min, params Warn[] all) => string.Join("|", news.In([C(all)], NOW.AddMinutes(min))); Warn loop = new(Warn.Loop, "5 times the same step: Read a"), more = new(Warn.Loop, "6 times the same step: Read a");
     Same("Claude may be going around in circles. 5 times the same step: Read a", At(0, loop)); Same("", At(1, more)); Same("", At(5)); Same("", At(20, loop)); Same("", At(51)); Same("Claude may be going around in circles. 5 times the same step: Read a", At(52, loop));
     Same("Claude may be stuck. x|Claude has nearly filled its memory. y", At(53, loop, new(Warn.Hang, "x"), new(Warn.Full, "y")));
-    Same(true, Tone.IsAsking("Claude may be stuck. x")); Same(true, Tone.IsAsking("Claude may be going around in circles. x")); Same(false, Tone.IsAsking("Claude has nearly filled its memory. y"));
+    Same("trouble False,trouble True", string.Join(",", new News().In([C(loop, new(Warn.Full, "y"))], NOW).Select(n => $"{n.Kind} {n.IsGood}")), "a full memory is no alarm");
 });
 
 // --- AI on this computer itself, and costs ----------------------------------------

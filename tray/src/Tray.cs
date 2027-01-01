@@ -25,6 +25,8 @@ sealed class Tray : ApplicationContext
     public SettingsWindow? Window => _window;
     public ContextMenuStrip Shortcuts => _icon.ContextMenuStrip!;
     Card[] _cards = [], _shown = [];
+    // Where a click on the last notice leads.
+    Seat? _told;
     State _state = State.None;
     int _step;
 
@@ -44,7 +46,7 @@ sealed class Tray : ApplicationContext
         _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
         _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
         // What was found can be gone by now, such as a terminal that was closed.
-        Painter.Go = seat => { if (Jump.To(seat)) return; _icon.ShowBalloonTip(4000, "Live status", "Its window was not found. It may be closed, or several windows could be meant.", ToolTipIcon.None); };
+        Painter.Go = seat => { if (Jump.To(seat)) return; Balloon(4000, "Live status", "Its window was not found. It may be closed, or several windows could be meant."); };
         Painter.Hide = _watcher.Hide;
         var menu = Menu();
         _island = new(_settings, menu);
@@ -52,7 +54,7 @@ sealed class Tray : ApplicationContext
         _hub.Flowed = () => { try { _popup.BeginInvoke(Show); } catch (InvalidOperationException) { } };
         _icon.ContextMenuStrip = menu;
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
-        _icon.BalloonTipClicked += (_, _) => Toggle();
+        _icon.BalloonTipClicked += (_, _) => { if (_told is not { } seat || !Jump.To(seat)) Toggle(); };
         Pace();
         _turning.Tick += (_, _) => { _step++; if (IsAtWork(_cards)) Draw(); _island.Turn(_step); _turning.Enabled = Turns(_shown, _island.IsOpen, DateTimeOffset.UtcNow); };
         Draw();
@@ -70,7 +72,7 @@ sealed class Tray : ApplicationContext
             catch (InvalidOperationException) { }
         }, _stop.Token));
         if (_updater is not null) _ = Task.Run(() => Update(_updater));
-        if (isUpdated) _icon.ShowBalloonTip(5000, "Live status", $"Updated to version {Updater.Current}", ToolTipIcon.None);
+        if (isUpdated) Balloon(5000, "Live status", $"Updated to version {Updater.Current}");
     }
 
     async Task Update(Updater updater)
@@ -113,7 +115,7 @@ sealed class Tray : ApplicationContext
         catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { }
         finally { _isAsking = false; }
 
-        void Say(string text) => _icon.ShowBalloonTip(5000, "Live status", text, ToolTipIcon.None);
+        void Say(string text) => Balloon(5000, "Live status", text);
     }
 
     bool Leave(string next, bool isAsked = false)
@@ -252,7 +254,7 @@ sealed class Tray : ApplicationContext
     void Connected(IReadOnlyList<ToolSetup.Done> all)
     {
         var words = ToolSetup.Words(all);
-        try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your server's page set up AI tools", words.Length > 250 ? words[..250] + "…" : words, ToolTipIcon.None)); }
+        try { _popup.BeginInvoke(() => Balloon(8000, "Your server's page set up AI tools", words.Length > 250 ? words[..250] + "…" : words)); }
         catch (InvalidOperationException) { }
     }
 
@@ -260,7 +262,7 @@ sealed class Tray : ApplicationContext
     void Advised(IReadOnlyList<ToolSetup.Done> all, bool isFirst)
     {
         var names = string.Join(", ", all.Select(d => d.Name).Distinct());
-        try { _popup.BeginInvoke(() => _icon.ShowBalloonTip(8000, "Your AI tools now look in Emberjar first", $"{names}: a few lines were added to {(all.Count == 1 ? "its" : "their")} instructions.{(isFirst ? " You can switch this off in the settings." : "")}", ToolTipIcon.None)); }
+        try { _popup.BeginInvoke(() => Balloon(8000, "Your AI tools now look in Emberjar first", $"{names}: a few lines were added to {(all.Count == 1 ? "its" : "their")} instructions.{(isFirst ? " You can switch this off in the settings." : "")}")); }
         catch (InvalidOperationException) { }
     }
 
@@ -268,18 +270,23 @@ sealed class Tray : ApplicationContext
     {
         _cards = cards;
         Show();
-        var text = Tip(cards);
+        var text = Tip(cards, _settings.IsQuiet(DateTimeOffset.UtcNow));
         if (_icon.Text != text) _icon.Text = text;
         var news = _news.In(cards, DateTimeOffset.UtcNow);
-        if (_settings.Sound && news.Count > 0) Tone.Play(news.Any(Tone.IsAsking));
+        if (news.Count > 0 && (_settings.Sound || _settings.Notify)) news = Notice.For(_settings, news, DateTimeOffset.UtcNow, Jump.IsSeen);
+        if (_settings.Sound && news.Count > 0) Tone.Play(news.Any(n => !n.IsGood));
         if (Settings.IsOwn && DocsHook.ByDefault(_settings, _hub.IsConnected, DocsHook.Places(), Environment.ProcessPath!) is { Length: > 0 } on)
-            _icon.ShowBalloonTip(8000, "Docs for each prompt is on", $"Your server now looks up docs for your prompts in {string.Join(", ", on)}. You can switch it off in the settings.", ToolTipIcon.None);
-        if (_settings.Notify && news.Count > 0) _icon.ShowBalloonTip(5000, "Live status", string.Join("\n", news), ToolTipIcon.None);
+            Balloon(8000, "Docs for each prompt is on", $"Your server now looks up docs for your prompts in {string.Join(", ", on)}. You can switch it off in the settings.");
+        if (_settings.Notify && news.Count > 0)
+            // With several in one notice a click shows the list, as there is no telling which was meant.
+            Balloon(5000, "Live status", string.Join("\n", news), news.Count == 1 ? news[0].Seat : null);
         var state = cards.Length == 0 ? State.None : cards.Max(c => c.State);
         if (state == _state) return;
         _state = state;
         Draw();
     }
+
+    void Balloon(int shown, string title, string text, Seat? seat = null) { _told = seat; _icon.ShowBalloonTip(shown, title, text, ToolTipIcon.None); }
 
     static bool IsAtWork(Card[] cards) => cards.Any(c => c.State == State.Working);
     /// <summary>Something has to move: a tool at work, or data on its way in the open island, which comes from other computers too.</summary>
@@ -296,10 +303,11 @@ sealed class Tray : ApplicationContext
     }
 
     /// <summary>Windows takes 127 letters at most.</summary>
-    static string Tip(Card[] cards)
+    static string Tip(Card[] cards, bool isQuiet)
     {
         var active = cards.Where(c => c.State >= State.Working).OrderByDescending(c => c.State).Select(c => $"{c.Name}: {c.Word}").ToList();
         var text = active.Count == 0 ? "Live status: nothing active" : string.Join("\n", active);
+        if (isQuiet) text = "Do not disturb is on\n" + text;
         return text.Length > 127 ? text[..126] + "…" : text;
     }
 

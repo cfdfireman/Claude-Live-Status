@@ -22,6 +22,11 @@ public sealed class SettingsWindow : Form
     public ToolTip Tips { get; } = new() { AutoPopDelay = 20_000, InitialDelay = 400 };
     /// <summary>Light, dark or as Windows is.</summary>
     public ComboBox Colors { get; } = Choice("Colors", 140, "Same as Windows", "Light", "Dark");
+    public ComboBox Quiet { get; } = Choice("Do not disturb", 200, "Off", "For an hour", "Until 8 in the morning", "Until I switch it off");
+    /// <summary>The kinds of news, each with its switch.</summary>
+    public TableLayoutPanel Kinds { get; private set; } = null!;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
     /// <summary>Docs for each prompt, by the server.</summary>
     public CheckBox Docs { get; }
     /// <summary>The AI tools are told to look in Emberjar first.</summary>
@@ -239,8 +244,19 @@ public sealed class SettingsWindow : Form
     void AddGeneral(TableLayoutPanel page)
     {
         Head(page, "Notices", null);
-        Row(page, Box("Notify me when done or needed", _settings.Notify, on => _settings.Notify = on, "Shows a Windows notification."), null);
-        Row(page, Box("Play a tone when done or needed", _settings.Sound, on => { if (_settings.Sound = on) Tone.Play(false); }, "One tone for done, another for needs you. You hear one when you switch it on."), null);
+        var seen = Box("Not while its window is in front", _settings.QuietWhenSeen, on => _settings.QuietWhenSeen = on, "You see it there anyway. A terminal with several tabs counts as one window. The desktop apps hold many chats, so for them you are always told.");
+        Row(page, Box("Notify me when done or needed", _settings.Notify, on => { _settings.Notify = on; Allow(); }, "Shows a Windows notification. A click on it goes to the window it is about."), null);
+        Row(page, Box("Play a tone when done or needed", _settings.Sound, on => { if (_settings.Sound = on) Tone.Play(false); Allow(); }, "One tone for done, another for needs you. You hear one when you switch it on."), null);
+        // What they are for. It stays as it was chosen while both are off.
+        Kinds = Grid(page, 2, Notice.Kinds.Select(k => Box(k.Name, !_settings.OffAlerts.Contains(k.Kind), on => _settings.OffAlerts = Settings.With(_settings.OffAlerts, k.Kind, on), k.Tip)));
+        Kinds.Margin = new(17, 0, 0, 2);
+        seen.Margin = new(17, 3, 12, 3);
+        page.Controls.Add(seen);
+        Tips.SetToolTip(Quiet, "No notices and no tones until then. What happens meanwhile still shows in the list.");
+        Follow(Quiet, QuietNow(), n => _settings.QuietUntil = n switch { 0 => null, 1 => Now().AddHours(1), 2 => Morning(Now()), _ => DateTimeOffset.MaxValue });
+        Named(page, Quiet);
+        void Allow() => (Kinds.Enabled, seen.Enabled, Quiet.Enabled) = (_settings.Notify || _settings.Sound, _settings.Notify || _settings.Sound, _settings.Notify || _settings.Sound);
+        Allow();
 
         Head(page, "Look", null);
         string[] themes = ["system", "light", "dark"];
@@ -261,7 +277,17 @@ public sealed class SettingsWindow : Form
         Row(page, Box("Update automatically", _settings.AutoUpdate, on => _settings.AutoUpdate = on, "Checks the new version, and restarts when you are not using it. \"Check for updates now\" in the icon's menu does it at once."), "Asks GitHub for a newer version every six hours.");
     }
 
-    void Stand() => (Usual.Enabled, Samples.Text) = (_settings.ListWide + _settings.ListHigh > 0, IsSampling() ? "Stop the sample agents" : "Test with sample agents");
+    int QuietNow() => _settings.QuietUntil is not { } until || until <= Now() ? 0 : until == DateTimeOffset.MaxValue ? 3 : until - Now() <= TimeSpan.FromHours(1) ? 1 : 2;
+    /// <summary>The next eight o'clock in the morning here.</summary>
+    public static DateTimeOffset Morning(DateTimeOffset now) { var day = now.ToLocalTime().DateTime; return new(day.Date.AddHours(8).AddDays(day.Hour < 8 ? 0 : 1)); }
+
+    void Stand()
+    {
+        // It ends by itself.
+        if (Quiet.SelectedIndex > 0 && QuietNow() == 0) Quiet.SelectedIndex = 0;
+        Rest();
+    }
+    void Rest() => (Usual.Enabled, Samples.Text) = (_settings.ListWide + _settings.ListHigh > 0, IsSampling() ? "Stop the sample agents" : "Test with sample agents");
 
     void AddServer(TableLayoutPanel page, Hub hub)
     {

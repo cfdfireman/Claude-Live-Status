@@ -14,6 +14,13 @@ public sealed class Settings
     public bool Notify { get; set; }
     /// <summary>A short tone when a tool is done, a double one when it needs the person.</summary>
     public bool Sound { get; set; }
+    /// <summary>The kinds of news that are off.</summary>
+    public string[] OffAlerts { get; set; } = [];
+    /// <summary>No news of a session whose window is in front.</summary>
+    public bool QuietWhenSeen { get; set; } = true;
+    /// <summary>No notices and no tones until then. DateTimeOffset.MaxValue: until it is switched off.</summary>
+    public DateTimeOffset? QuietUntil { get; set; }
+    public bool IsQuiet(DateTimeOffset now) => QuietUntil > now;
     public bool Figures { get; set; } = true;
     /// <summary>light, dark, or system: as Windows is.</summary>
     public string Theme { get; set => field = value is "light" or "dark" ? value : "system"; } = "system";
@@ -86,6 +93,7 @@ public sealed class Settings
             var s = JsonSerializer.Deserialize<Settings>(json) ?? new();
             s.OffTools ??= [];
             s.OffApps ??= [];
+            s.OffAlerts ??= [];
             s.Advised ??= [];
             s.RunFolders ??= [];
             s.RunTools ??= [];
