@@ -166,9 +166,9 @@ From then on "Open Emberjar" in the icon's menu brings you to it.
 Once your server has a certificate for https (Emberjar 0.3.0 or later), the app moves over to the encrypted address by itself, with the AI tools it connected. Your server has to
 prove first that the address is its own. If https is switched off again, the app goes back, but only when your server proves that it wants that.
 
-**Tasks from my server**, "Start AI tools on tasks" in the settings under Emberjar, off until you switch it on, lets your server's page (Emberjar 0.4.0 or later, with https) start Claude Code or Codex here on a task.
+**Tasks from my server**, "Start AI tools on tasks" in the settings under Emberjar, off until you switch it on, lets your server's page (Emberjar 0.4.0 or later, with https) start Claude Code, Codex, Gemini CLI or Antigravity here on a task.
 You choose the tools and the projects, and a window asks before each one, with all that the tool will be told. It works in a copy of the project, a git worktree on the branch
-`emberjar/<task id>`, and nothing is merged. Your server sends the text of the task, never a command. Stop on your server's page, switching it off, or quitting the app ends the tool with all that it started.
+`emberjar/<task id>`, and nothing is merged. Your server sends the text of the task, never a command. For Antigravity its command line program `agy` is needed, which Android Studio brings along. Stop on your server's page, switching it off, or quitting the app ends the tool with all that it started.
 What it wrote is kept in `%LOCALAPPDATA%\LiveStatusTray\tasks`. Your server gets how it goes, what it cost and the last it said.
 
 Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).

@@ -47,7 +47,9 @@ if (args is ["watch", var id, var secs])
 if (args is ["hermes", var hermes, var when]) { var c = new HermesSource([hermes]).Look(DateTimeOffset.Parse(when)); Console.Write($"{c.State} {c.Main == "hermes-\u00fc"}"); return 0; }
 if (args is ["vault", var pics, var hubUrl, var hubKey, var pipe, var secs2]) { VaultTests.Real(pics, hubUrl, hubKey, pipe, double.Parse(secs2)); return 0; }
 if (args is ["child", .. var deed]) return VaultTests.Child(deed);
-if (args is ["agent", var work]) return WorkerTests.Child(work);
+if (args is ["agent", var work, ..]) return WorkerTests.Child(work);
+// dotnet run --project tray/tests -- task antigravity  has the real tool, signed in as it is here, do a small task in a made-up project
+if (args is ["task", var which]) return WorkerTests.Real(which);
 // Counts made-up logs and sends them to a real hub: Tests.exe usage <folder with claude/projects> <address> <key of a computer>
 if (args is ["usage", var logs, var countsTo, var pcKey])
 {
@@ -190,9 +192,10 @@ var only = Environment.GetEnvironmentVariable("TEST_ONLY");
 // 1/2 and 2/2 run side by side, each in a process and with settings of its own.
 var part = Environment.GetEnvironmentVariable("TEST_PART")?.Split('/').Select(int.Parse).ToArray();
 var nth = 0;
-void Test(string name, Action act)
+bool Mine(string name) => !(only is not null && !name.Contains(only) || part is [var own, var all] && nth++ % all != own - 1);
+void Test(string name, Action act) { if (Mine(name)) Tell(name, act); }
+void Tell(string name, Action act)
 {
-    if (only is not null && !name.Contains(only) || part is [var own, var all] && nth++ % all != own - 1) return;
     try { act(); passed++; Console.WriteLine($"ok    {name}"); }
     catch (Exception e) { failed++; Console.WriteLine($"FAIL  {name}\n      {e.Message}"); }
 }
@@ -882,6 +885,13 @@ Test("updates: whether there is none, or nobody could say", () =>
     {
         if (i > 0) Thread.Sleep(2000);
         none = new Updater(exe, new(99, 0, 0)).Fetch("", stop.Token).Result;
+    }
+    // It answers 60 questions an hour for each connection to the net. Once they are used up, this says nothing about the app.
+    if (!none.IsSure)
+    {
+        using var web = new HttpClient(); web.DefaultRequestHeaders.UserAgent.ParseAdd("LiveStatusTray");
+        using var limit = JsonDocument.Parse(web.GetStringAsync("https://api.github.com/rate_limit").Result);
+        if (limit.RootElement.GetProperty("resources").GetProperty("core").GetProperty("remaining").GetInt32() == 0) { Console.WriteLine("      not asked: GitHub's limit for this connection is used up"); return; }
     }
     Same(new Updater.Answer(null, true), none, "needs the net:");
     Same(0, Directory.GetFiles(Path.GetDirectoryName(exe)!).Length);
@@ -3833,7 +3843,7 @@ Test("the settings window switches the history, and forgets it with the hub", ()
 }));
 
 VaultTests.All(Test, temp);
-WorkerTests.All(Test);
+WorkerTests.All(Tell, Mine);
 Order Job(string text = "Do it", int unsaved = 0, string tool = "claude", string folder = "C:\\shop") => new(new("a", "b", tool, "shop", "Sum it", text), "Claude Code", folder, unsaved);
 Test("tools on tasks: the window shows all that the tool is told, and what was allowed for an hour ends", () => Picture.OnScreen(() =>
 {
@@ -3858,6 +3868,9 @@ Test("tools on tasks: the settings window switches it on, and takes only project
     T Of<T>(Func<T, bool> which) where T : Control => Picture.All(w).OfType<T>().Single(which); void Add(string at) { var adding = w.AddProject(at); Picture.Wait(8000, () => adding.IsCompleted); Same(true, adding.IsCompletedSuccessfully); }
     var on = Of<CheckBox>(b => b.Text == "Start AI tools on tasks"); Same((false, false, 1), (on.Checked, s.Runs, s.RunMost)); on.Checked = true; Same(true, s.Runs); on.Checked = false; Same(false, s.Runs); on.Checked = true;
     var claude = Of<CheckBox>(b => b.Name == "Run-claude"); claude.Checked = true; Same("claude", string.Join(' ', s.RunTools)); claude.Checked = false; Same(0, s.RunTools.Length);
+    Same("Claude Code|Codex|Gemini CLI|Antigravity", string.Join('|', Picture.All(w).OfType<CheckBox>().Where(b => b.Name.StartsWith("Run-")).OrderBy(b => b.Top).ThenBy(b => b.Left).Select(b => b.Text.Replace(" (not found here)", "").Replace(" (agy not found here)", ""))));
+    string Missing(string id) { var (a, b) = (Agent.All.Single(a => a.Id == id), Of<CheckBox>(b => b.Name == "Run-" + id)); return a.Where() is null ? b.Text[a.Name.Length..] : b.Text == a.Name ? id == "antigravity" ? " (agy not found here)" : " (not found here)" : b.Text; }
+    Same((" (not found here)", " (agy not found here)"), (Missing("codex"), Missing("antigravity")), "which program is missing");
     Of<ComboBox>(c => c.AccessibleName == "Tasks at once").SelectedIndex = 2; Same(3, s.RunMost);
     var at = Path.Combine(temp, "for-tasks"); Directory.CreateDirectory(at); Add(at); Same(true, w.TaskWord.Text.StartsWith("Git can't")); Same(0, s.RunFolders.Length);
     foreach (var args in new[] { new[] { "init", "-q" }, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"] }) Same(0, Git.Ask(at, args).Result.Code);

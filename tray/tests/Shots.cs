@@ -29,6 +29,8 @@ static partial class Picture
                     using var island = new Island(new() { Theme = dark ? "dark" : "light", IslandShows = shows }, null);
                     island.Tell([cards[0] with { State = State.Working, Going = "3m 12s", Steps = "2 of 5", Left = "≈ 4 min left" }]); using var image = island.Picture(96); image.Save(Path.Combine(into, $"pill-{shows}{end}.png"), ImageFormat.Png);
                 }
+                var joined = new Settings { HubUrl = "https://emberjar.example", HubToken = "t", Runs = true, RunTools = ["claude", "antigravity"], RunFolders = ["C:\\work\\shop"] };
+                using (var window = new SettingsWindow(joined, Tools.All(), () => { }, new Hub(joined, "t"), [], SettingsWindow.Server, []) { Opacity = 0, ShowInTaskbar = false }) { window.Show(); Shot(window, "settings-tasks" + end); }
                 foreach (var page in new[] { SettingsWindow.AiTools, SettingsWindow.Floating, SettingsWindow.General })
                 {
                     DocsHook.Place[] places = [Permit.Places()[0] with { Path = Path.Combine(into, "none.json"), IsThere = () => true }];

@@ -583,7 +583,7 @@ public sealed class SettingsWindow : Form
         foreach (var a in Agent.All)
         {
             var isHere = a.Where() is not null;
-            var box = Box(a.Name + (isHere ? "" : " (not found here)"), _settings.RunTools.Contains(a.Id), on => _settings.RunTools = Settings.With(_settings.RunTools, a.Id, !on), "May be started on tasks. It has to be connected with your server, to tell how the task goes.");
+            var box = Box(a.Name + (isHere ? "" : a.Needs == "" ? " (not found here)" : $" ({a.Needs} not found here)"), _settings.RunTools.Contains(a.Id), on => _settings.RunTools = Settings.With(_settings.RunTools, a.Id, !on), "May be started on tasks. It has to be connected with your server, to tell how the task goes.");
             (box.Name, box.Enabled) = ("Run-" + a.Id, isHere || box.Checked);
             boxes.Add(box);
         }

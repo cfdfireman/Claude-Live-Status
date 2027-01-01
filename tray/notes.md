@@ -6,6 +6,10 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.24.0:
+
+- **Gemini CLI and Antigravity can work on tasks from your server,** like Claude Code and Codex. Tick them in the settings under Emberjar, below "Start AI tools on tasks". Gemini CLI may only edit files. Antigravity also runs commands, in its sandbox and without the network; it needs its command line program `agy`, which Android Studio brings along.
+
 New in 0.23.0:
 
 - **A new icon by the clock:** a glass jar of embers. They rise and fall while a tool works, stand low when all is done, and a badge shows when a tool needs you or has failed. It fits a light and a dark taskbar. The signs in the list and on the island stay as they were.
