@@ -46,7 +46,7 @@ sealed class Tray : ApplicationContext
             Worker = Settings.IsOwn ? new(_settings, Worker.DefaultRoot(), (order, stop) => TaskWindow.Ask(_popup!, order, _hours, stop)) : null };
         _vault = new(Vault.DefaultPath(), () => (_settings.HubUrl, _settings.HubToken));
         _runner = new(_vault, (wish, stop) => AskWindow.Ask(_popup, wish, _vault, stop));
-        _pleas = new(WantsToSay, (plea, stop) =>
+        _pleas = new(plea => Permit.IsWanted(_settings, plea, DateTimeOffset.UtcNow, s => Jump.IsSeen(s), () => Screen.AllScreens.Any(s => Layer.Filling(s.Bounds, Layer.InUse(), IntPtr.Zero) != IntPtr.Zero)), (plea, stop) =>
         {
             if (_settings.Sound) Tone.Play(true);
             return PermitWindow.Ask(_popup, plea, () => _island is { Visible: true } ? _island.Bounds : null, stop);
@@ -292,9 +292,6 @@ sealed class Tray : ApplicationContext
         _state = state;
         Draw();
     }
-
-    /// <summary>Whether a question for permission is asked here. Else the tool asks by itself: also where the person wants quiet, plays, or sits right before it.</summary>
-    bool WantsToSay(Plea plea) => _settings.Permits && !_settings.IsQuiet(DateTimeOffset.UtcNow) && !Jump.IsSeen(plea.Seat) && Screen.AllScreens.All(s => Layer.Filling(s.Bounds, Layer.InUse(), IntPtr.Zero) == IntPtr.Zero);
 
     void Balloon(int shown, string title, string text, Seat? seat = null) { _told = seat; _icon.ShowBalloonTip(shown, title, text, ToolTipIcon.None); }
 

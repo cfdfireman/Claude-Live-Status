@@ -54,6 +54,13 @@ if (args is ["usage", var logs, var countsTo, var pcKey])
     var sender = new UsageSender(new() { HubUrl = countsTo, HubToken = pcKey }, new(TalkPlaces(logs), _ => false, () => []), () => true);
     Console.WriteLine($"{await sender.Look(DateTimeOffset.UtcNow, default)} sent. {sender.Spent?.Words}"); return 0;
 }
+// A trial with a real tool: whatever it asks is shown here and denied. There is no way to say yes.
+if (args is ["deny", var forSecs])
+{
+    using var pleas = new Pleas(_ => true, (p, _) => { Console.WriteLine($"{p.By} | {p.Tool} | {p.Seat.App} {p.Seat.Pid > 0} | whole {p.IsWhole}\n{p.Text}"); return Task.FromResult(Reply.Deny); });
+    pleas.Start(); Thread.Sleep(int.Parse(forSecs) * 1000); return 0;
+}
+if (args is ["new", var toDir]) { Picture.New(toDir); return 0; }
 if (args is ["cost"]) { Picture.Cost(); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
 if (args is ["long", var mb])
@@ -1813,6 +1820,22 @@ Test("a question for permission: only a person's answer goes back to the tool, a
     }
     Same(true, Task.Run(async () => { using var to = new MemoryStream(); await Permit.Run(new MemoryStream(Asks(ByClaude(new { command = "x" }))), to, pipe); return to.Length > 0; }).Result);
 });
+Test("a question for permission is asked here only where that was asked for and the person is not right before it", () =>
+{
+    var plea = Permit.Read(Asks(ByClaude(new { command = "x" })), 0)!; bool Is(Settings s, bool seen = false, bool filled = false) => Permit.IsWanted(s, plea, NOW, _ => seen, () => filled);
+    Settings on = new() { Permits = true };
+    Same((false, true, false, false, false), (Is(new()), Is(on), Is(on, seen: true), Is(on, filled: true), Is(new() { Permits = true, QuietUntil = NOW.AddHours(1) })));
+});
+Test("the list and the island say what a click does, where the pointer rests", () => Picture.OnScreen(() =>
+{
+    Card[] cards = [Cards.Of("Claude", true, [new("", "m", Turn.Asking, NOW) { Folder = "shop", Id = "1", Seat = new(Apps.Terminal, 1) }], NOW)];
+    using var popup = new Popup(new()) { Opacity = 0 }; popup.Tell(cards); popup.ShowAt(new(600, 500));
+    using var island = new Island(new() { Island = true, IslandYields = false }, null); island.Opened().Tell(cards);
+    var shown = Painter.Shown(cards); var y = Enumerable.Range(0, Painter.Tall(shown, popup.DeviceDpi)).First(y => Painter.Leads(Painter.At(shown, y, popup.DeviceDpi).Key)) + 4;
+    string Hint(Control on) => ((Hint)on.GetType().GetField("_hint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(on)!).Says;
+    Picture.Mouse(popup, "Move", new(40, y)); Same(("Goes to the window this runs in.", Cursors.Hand), (Hint(popup), popup.Cursor)); Picture.Mouse(popup, "Move", new(popup.Width - 22, y)); Same("Puts it away until something new happens in it.", Hint(popup)); Picture.Mouse(popup, "Move", new(60, 20)); Same("", Hint(popup));
+    Picture.Mouse(island, "Move", new(40, y + Painter.Px(18, island.DeviceDpi))); Same("Goes to the window this runs in.", Hint(island)); Picture.Mouse(island, "Move", new(40, 3)); Same("", Hint(island));
+}));
 Test("the window for a permission: no yes before all was seen, none by a key, and none by a click that came too soon", () => Picture.OnScreen(() =>
 {
     var now = NOW; var went = new List<Seat>(); var go = Painter.Go; Painter.Go = went.Add;

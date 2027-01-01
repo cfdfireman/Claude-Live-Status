@@ -31,6 +31,9 @@ public static class Permit
         new("Codex", Path.Combine(CodexSource.DefaultHome(), "hooks.json"), "PermissionRequest", 60, () => Directory.Exists(CodexSource.DefaultHome()), DocsHook.Form.Shell, Argument),
     ];
 
+    /// <summary>Whether it is asked here. Else the tool asks by itself: also where the person wants quiet, plays, or sits right before it.</summary>
+    public static bool IsWanted(Settings settings, Plea plea, DateTimeOffset now, Func<Seat, bool> isSeen, Func<bool> isFilled) => settings.Permits && !settings.IsQuiet(now) && !isSeen(plea.Seat) && !isFilled();
+
     public static string PipeName() => "live-status-allow-" + WindowsIdentity.GetCurrent().User!.Value;
 
     // ---- Run by the tool ----

@@ -1,0 +1,47 @@
+using System.Drawing.Imaging;
+using LiveStatus;
+
+// Pictures of what came with 0.21, of made-up work: for a look, and for the texts.
+static partial class Picture
+{
+    public static void New(string into)
+    {
+        Directory.CreateDirectory(into);
+        var now = DateTimeOffset.UtcNow;
+        OnScreen(() =>
+        {
+            void Shot(Form w, string name) { Wait(200); using var image = new Bitmap(w.Width, w.Height); w.DrawToBitmap(image, new(Point.Empty, w.Size)); image.Save(Path.Combine(into, name + ".png"), ImageFormat.Png); }
+            Card[] cards =
+            [
+                Cards.Of("Claude", true, [
+                    new("Terminal", "claude-opus-5-6", Turn.Running, now) { Folder = "shop", Id = "1", App = Apps.Terminal, Seat = new(Apps.Terminal, 1), Left = "≈ 4 min left", IsRough = true, Range = "1–12 min", Began = now.AddMinutes(-3), Subs = [new(Mark.Now, "Run the tests")] },
+                    new("VS Code", "claude-opus-5-6", Turn.Asking, now.AddMinutes(-2)) { Folder = "website with a rather long name", Id = "2", App = Apps.Code, Seat = new(Apps.Code, 2) },
+                    new("Desktop app", "claude-opus-5-6", Turn.Running, now) { Folder = "notes", Id = "3", App = Apps.Desktop, Done = 2, Total = 5, Pending = 2, Left = "≈ 9 min left", Began = now.AddMinutes(-6), Subs = [new(Mark.Done, "Read the files"), new(Mark.Now, "Write the summary")] },
+                ], now) with { Tool = "claude" },
+                Cards.Of("Codex", true, [new("Terminal", "gpt-5", Turn.Failed, now.AddMinutes(-1)) { Folder = "api", Id = "4", App = Apps.Terminal, Seat = new(Apps.Terminal, 3) }], now) with { Tool = "codex" },
+            ];
+            foreach (var dark in new[] { false, true })
+            {
+                var end = dark ? "-dark" : "-light"; Look.Use(dark ? "dark" : "light");
+                using (var popup = new Popup(new()) { Opacity = 0 }) { popup.Tell(cards); popup.ShowAt(new(700, 700)); Shot(popup, "list" + end); }
+                foreach (var shows in new[] { "left", "spent", "steps" })
+                {
+                    using var island = new Island(new() { Theme = dark ? "dark" : "light", IslandShows = shows }, null);
+                    island.Tell([cards[0] with { State = State.Working, Going = "3m 12s", Steps = "2 of 5", Left = "≈ 4 min left" }]); using var image = island.Picture(96); image.Save(Path.Combine(into, $"pill-{shows}{end}.png"), ImageFormat.Png);
+                }
+                foreach (var page in new[] { SettingsWindow.AiTools, SettingsWindow.Floating, SettingsWindow.General })
+                {
+                    DocsHook.Place[] places = [Permit.Places()[0] with { Path = Path.Combine(into, "none.json"), IsThere = () => true }];
+                    using var window = new SettingsWindow(new() { Island = true, Notify = true }, Tools.All(), () => { }, new Hub(new(), "t"), [], page, places) { Opacity = 0, ShowInTaskbar = false };
+                    window.Tell((180, 0.37, 0.52)); window.Show(); Shot(window, "settings-" + page.Replace(" ", "") + end);
+                }
+                foreach (var (name, text, isWhole) in new[] { ("short", "npm run build && npm test\n\ndescription: Build the page and run its tests", true), ("long", "file_path: C:\\work\\shop\\cart.ts\n\nnew_string:\n" + string.Join("\n", Enumerable.Range(1, 40).Select(i => $"  const line{i} = {i}")), true) })
+                {
+                    var at = now;
+                    using var ask = new PermitWindow(new("Claude Code", name == "short" ? "Bash" : "Write", @"C:\work\shop", text, isWhole, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110)), () => at) { Opacity = 0, ShowInTaskbar = false };
+                    ask.Show(); at = now.AddSeconds(12); Wait(200); Shot(ask, $"ask-{name}{end}");
+                }
+            }
+        });
+    }
+}
