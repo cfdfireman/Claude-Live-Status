@@ -67,7 +67,9 @@ public sealed class SettingsWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9.75f);
         KeyPreview = true;
-        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+        KeyDown += (_, e) => { // An open choice closes by itself.
+            if (e.KeyCode == Keys.Escape && !Choices(this).Any(c => c.DroppedDown)) Close(); };
+        static IEnumerable<ComboBox> Choices(Control on) => on.Controls.Cast<Control>().SelectMany(c => c is ComboBox one ? [one] : Choices(c));
 
         foreach (var name in Pages)
         {
@@ -94,6 +96,7 @@ public sealed class SettingsWindow : Form
 
         // A trial with other settings leaves the real files of the AI tools alone.
         places ??= Settings.IsOwn ? DocsHook.Places() : [];
+        _hooks = places;
         Docs = Box("Look up docs for each prompt", DocsHook.On(places).Length > 0, on => { DocsHook.Set(places, on, Environment.ProcessPath!); settings.Docs = on; },
             "On by itself once connected. Name a library your project uses, and docs of it from your server go along with the prompt, in Claude Code, Codex (type /hooks there once to allow it) and Gemini CLI. Where you keep conversations, earlier ones that fit go along too. Switch this off, or disconnect, before you remove this app.");
         First = Box("Tell my AI tools to look in Emberjar first", settings.First != false, on => { if (hub.Setup is { } setup) setup.LookFirst(on); else settings.First = on; },
@@ -361,7 +364,9 @@ public sealed class SettingsWindow : Form
         {
             if (_settings.HubUrl == "" || !act.Enabled) return;
             (word.Text, url.Text, sent.Text) = (hub.Word, _settings.HubUrl, hub.Reports.Words(DateTimeOffset.UtcNow));
-            if (_settings.Docs == true && !Docs.Checked) Docs.Checked = true;
+            // What was chosen there is only shown here, not chosen once more.
+            if (DocsHook.On(_hooks).Length > 0 is var isOn && isOn != Docs.Checked) Follow(Docs, isOn);
+            if (_settings.First is { } isFirst && isFirst != First.Checked) Follow(First, isFirst);
             Tell(kept, hub.History?.Word ?? "");
             if (!Talk.DroppedDown && Array.IndexOf(Ways, History.Of(_settings)) is var now && now != Talk.SelectedIndex) Talk.SelectedIndex = now;
         };
@@ -531,11 +536,14 @@ public sealed class SettingsWindow : Form
         box.SelectedIndexChanged += (_, _) => { Saving.Try(() => { set(box.SelectedIndex); _settings.Save(); }); _changed(); };
     }
 
+    IReadOnlyList<DocsHook.Place> _hooks = [];
+    bool _isFollowing;
+    void Follow(CheckBox box, bool isOn) { _isFollowing = true; try { box.Checked = isOn; } finally { _isFollowing = false; } }
     CheckBox Box(string text, bool isOn, Action<bool> set, string tip)
     {
         var box = new CheckBox { Text = text, Checked = isOn, AutoSize = true, Margin = new(0, 3, 12, 3) };
         Tips.SetToolTip(box, tip);
-        box.CheckedChanged += (_, _) => { Saving.Try(() => { set(box.Checked); _settings.Save(); }); _changed(); };
+        box.CheckedChanged += (_, _) => { if (_isFollowing) return; Saving.Try(() => { set(box.Checked); _settings.Save(); }); _changed(); };
         return box;
     }
 

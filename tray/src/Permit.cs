@@ -99,7 +99,7 @@ public static class Permit
         List<string> parts = [];
         foreach (var p in all.EnumerateObject().OrderBy(p => p.Name == "command" ? 0 : 1))
         {
-            var value = Clean(p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.GetRawText());
+            var value = Clean(p.Value.ValueKind == JsonValueKind.String ? p.Value.Words() : p.Value.GetRawText());
             parts.Add(p.Name == "command" && parts.Count == 0 && p.Value.ValueKind == JsonValueKind.String ? value : value.Contains('\n') ? $"{Clean(p.Name)}:\n{value}" : $"{Clean(p.Name)}: {value}");
         }
         return parts.Count == 0 ? "It did not say for what." : string.Join("\n\n", parts);
@@ -129,6 +129,7 @@ public sealed class Pleas(Func<Plea, bool> wants, Func<Plea, CancellationToken, 
     readonly CancellationTokenSource _end = new();
     readonly SemaphoreSlim _one = new(1);
     int _waiting;
+    public bool IsBusy => Volatile.Read(ref _waiting) > 0;
 
     // Several lines are open at once: agents that work side by side ask in the same moment, and a tool waits only briefly for one.
     public void Start() { for (var i = 0; i < MostWaiting; i++) _ = Task.Run(Listen); }

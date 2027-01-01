@@ -21,6 +21,8 @@ public sealed class PermitWindow : Form
     public Button There { get; } = new() { Text = "Answer there" };
     public Task<Reply> Said => _said.Task;
     protected override bool ShowWithoutActivation => true;
+    // Not by TopMost: with that a control in here would take the keyboard from another window of this app.
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= Layer.TopMost; return p; } }
 
     /// <summary>From any thread. Whoever asked being gone, or the time being up, closes it without an answer.</summary>
     public static Task<Reply> Ask(Control ui, Plea plea, Func<Rectangle?> beside, CancellationToken stop)
@@ -55,7 +57,7 @@ public sealed class PermitWindow : Form
         Text = $"{plea.By} asks for permission";
         AutoScaleDimensions = new(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        (FormBorderStyle, ShowIcon, ShowInTaskbar, MinimizeBox, MaximizeBox, TopMost) = (FormBorderStyle.FixedDialog, false, true, false, false, true);
+        (FormBorderStyle, ShowIcon, ShowInTaskbar, MinimizeBox, MaximizeBox) = (FormBorderStyle.FixedDialog, false, true, false, false);
         Font = new Font("Segoe UI", 9.75f);
         (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.Manual);
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(18, 14, 18, 14) };
@@ -97,7 +99,9 @@ public sealed class PermitWindow : Form
     // Twice: a button that is off takes no click, and one that came too soon is none.
     void End(Reply say) { if (!(say == Reply.Allow ? Allow : Deny).Enabled) return; _said.TrySetResult(say); Close(); }
 
-    bool IsEndSeen => What.TextLength == 0 || What.GetPositionFromCharIndex(What.TextLength - 1).Y + What.Font.Height <= What.ClientSize.Height + 2;
+    // By the line at its foot first: Windows tells positions in 16 bits, and far below they would seem to lie above.
+    bool IsEndSeen => What.TextLength == 0 || What.GetLineFromCharIndex(What.GetCharIndexFromPosition(new(2, What.ClientSize.Height - 3))) >= What.GetLineFromCharIndex(What.TextLength)
+        && What.GetPositionFromCharIndex(What.TextLength - 1).Y + What.Font.Height <= What.ClientSize.Height + 2;
 
     public void Look()
     {

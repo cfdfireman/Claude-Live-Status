@@ -8,9 +8,13 @@ using System.Text;
 
 namespace LiveStatus;
 
+/// <summary>What a command gets to read besides its arguments. Open: nothing yet, but there may come something.</summary>
+public enum Input { None, Some, Open }
 /// <summary>What the person is asked about: which program wants to run what, where, with which credentials.</summary>
 public sealed record Wish(string By, string[] Above, string Program, string[] Args, string Folder, string Why, Credential[] With)
 {
+    /// <summary>Whether something is passed on to the command that the question does not show.</summary>
+    public Input Input { get; init; }
     public string Command => string.Join(' ', Args.Prepend(Args.Length == 0 ? Program : Path.GetFileName(Program)).Select(Quoted));
     public static string Quoted(string a) => a != "" && !a.Any(c => char.IsWhiteSpace(c) || c == '"') ? a : $"\"{a.Replace("\"", "\\\"")}\"";
     /// <summary>So that nothing in it can look like something else: signs that can't be seen, or that turn the direction around, are written out.</summary>
@@ -35,7 +39,9 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
     readonly CancellationTokenSource _end = new();
     readonly SemaphoreSlim _one = new(1);
     readonly Dictionary<string, (DateTimeOffset Until, string[] Boxes, string[] Values)> _allowed = [];
-    int _waiting;
+    int _waiting, _going;
+    /// <summary>A command runs, or waits for an answer.</summary>
+    public bool IsBusy => Volatile.Read(ref _waiting) + Volatile.Read(ref _going) > 0;
 
     public static string PipeName() => "emberjar-" + WindowsIdentity.GetCurrent().User!.Value;
     /// <summary>Only for programs of the same person on this PC. Said outright, as Windows would name the administrators where the app was started as one, and emberjar takes only the person's own.</summary>
@@ -160,23 +166,25 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
             var isScript = Path.GetExtension(program).ToLowerInvariant() is ".cmd" or ".bat";
             // cmd.exe would read these as something else than what the person was shown.
             if (isScript && command.Skip(1).Any(a => a.Any(c => "\"&|<>^%!\r\n".Contains(c)))) throw new No($"{Path.GetFileName(program)} is a batch file. With it, arguments can't have any of \" & | < > ^ % ! in them.", "refused");
-            var wish = new Wish(by, above, program, command[1..], folder, why, with);
+            var wish = new Wish(by, above, program, command[1..], folder, why, with) { Input = await Ready(pipe, stop.Token).ConfigureAwait(false) };
 
             // What the person was asked about must be all there is to it: the very same command, in the same folder, by the same program file.
             var same = string.Join('\0', [folder, program, .. names, "", .. command]);
-            var values = Remembered(same, with);
-            var how = "again";
+            // What it is given to read can make another command of it, so with that it is asked each time.
+            var values = wish.Input == Input.Some ? null : Remembered(same, with);
+            var (how, isAgain) = ("again", values is not null);
             if (values is null)
             {
                 await line.Say($"Waiting for the person to allow this on {Environment.MachineName}...").ConfigureAwait(false);
                 var said = await Ask(wish, pipe, stop).ConfigureAwait(false);
                 if (said.Key is null) throw new No(said.IsLate ? "Nobody answered within 5 minutes, so the command did not run." : "The person said no, so the command did not run. Do not ask again in another way: ask them what to do instead.", said.IsLate ? "late" : "no");
                 try { values = [.. with.Select(c => vault.Open(said.Key, c))]; } finally { Array.Clear(said.Key); }
-                how = said.IsForAnHour ? "hour" : "once";
-                if (said.IsForAnHour) lock (_allowed) _allowed[same] = (Now + Hour, [.. with.Select(c => c.Box)], values);
+                how = said.IsForAnHour && wish.Input != Input.Some ? "hour" : "once";
+                if (how == "hour") lock (_allowed) _allowed[same] = (Now + Hour, [.. with.Select(c => c.Box)], values);
             }
             _ = vault.Used(names, how, by, shown, why);
-            return await Start(pipe, line, stop, wish, values, path).ConfigureAwait(false);
+            Interlocked.Increment(ref _going);
+            try { return await Start(pipe, line, stop, wish, values, path, !isAgain).ConfigureAwait(false); } finally { Interlocked.Decrement(ref _going); }
         }
         catch (No e) { if (e.How != "") _ = vault.Used(names, e.How, by, shown, why); throw; }
     }
@@ -204,6 +212,14 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
         }
         finally { Interlocked.Decrement(ref _waiting); await gone.CancelAsync().ConfigureAwait(false); await leaves.ConfigureAwait(false); }
     }
+    /// <summary>Whether the other end has sent something for the command to read. It is only looked at, and left where it is.</summary>
+    static async Task<Input> Ready(Stream pipe, CancellationToken stop)
+    {
+        var head = new byte[5];
+        for (var i = 0; i < 20; i++, await Task.Delay(25, stop).ConfigureAwait(false))
+            if (PeekNamedPipe(((NamedPipeServerStream)pipe).SafePipeHandle.DangerousGetHandle(), head, head.Length, out var n, 0, 0) && n == head.Length) return head[0] == 'I' && BitConverter.ToInt32(head, 1) > 0 ? Input.Some : Input.None;
+        return Input.Open;
+    }
     public static int PidOf(NamedPipeServerStream pipe) => GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid) ? pid : 0;
     internal static async Task Gone(Stream pipe, CancellationTokenSource gone)
     {
@@ -215,7 +231,7 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
         }
     }
 
-    static async Task<int> Start(Stream pipe, Line line, CancellationTokenSource stop, Wish wish, string[] values, string path)
+    static async Task<int> Start(Stream pipe, Line line, CancellationTokenSource stop, Wish wish, string[] values, string path, bool mayRead)
     {
         // With this app's own environment, not that of the caller: a variable there could send the credential elsewhere.
         var start = new ProcessStartInfo(wish.Program, wish.Args) { WorkingDirectory = wish.Folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -229,6 +245,12 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
             var input = Task.Run(async () =>
             {
                 while (await Read(pipe, stop.Token).ConfigureAwait(false) is { } part)
+                {
+                    if (!mayRead && part is { Kind: 'I', Body.Length: > 0 })
+                    {
+                        await line.Say("It was allowed for an hour without input, and now it was given some. It was ended. Run it again with the input ready: then the person is asked.").ConfigureAwait(false);
+                        break;
+                    }
                     try
                     {
                         if (part.Kind == 'I') { await process.StandardInput.BaseStream.WriteAsync(part.Body).ConfigureAwait(false); await process.StandardInput.BaseStream.FlushAsync().ConfigureAwait(false); }
@@ -236,6 +258,7 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
                     }
                     // It has ended, or does not read.
                     catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+                }
                 // The one who asked is gone.
                 End(process);
             });
@@ -299,5 +322,6 @@ public sealed class Runner(Vault vault, Func<Wish, CancellationToken, Task<Verdi
     }
 
     [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out int pid);
+    [DllImport("kernel32.dll")] static extern bool PeekNamedPipe(IntPtr pipe, byte[] buffer, int size, out int read, IntPtr available, IntPtr left);
     [DllImport("kernel32.dll")] static extern bool PeekNamedPipe(IntPtr pipe, IntPtr buffer, int size, IntPtr read, IntPtr available, IntPtr left);
 }

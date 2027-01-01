@@ -59,13 +59,15 @@ public sealed class Popup : Form
             if (!Visible) (_held, _isSized) = (Edges.None, false);
         };
         Deactivate += (_, _) => Close(quietly: true);
+        // Alt+F4 would end this window for good, and all that goes through it.
+        FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Close(quietly: true); } };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(quietly: true); };
     }
 
     void Close(bool quietly) { if (quietly && Visible) { ClosedAt = DateTime.UtcNow; Hide(); } }
 
     /// <summary>Closes it once another window than before is in use, or a button was pressed beside it.</summary>
-    public void Leave()
+    public new void Leave()
     {
         // Each look takes the click with it, so it comes first.
         var (isClicked, front) = (IsClicked(), InUse());
@@ -119,7 +121,7 @@ public sealed class Popup : Form
     /// <summary>The size was changed elsewhere.</summary>
     public void Resized() { if (Visible) { Fit(); Place(); Scroll(0); } }
 
-    void Scroll(int by)
+    new void Scroll(int by)
     {
         _scroll = Math.Clamp(_scroll + by, 0, Math.Max(0, Painter.Tall(_cards, DeviceDpi) - ClientSize.Height));
         Invalidate();
@@ -145,6 +147,12 @@ public sealed class Popup : Form
     {
         base.OnMouseDown(e);
         if (e.Button == MouseButtons.Left) (_held, _pressed, _from, _isSized) = (Sizer.At(e.Location, ClientSize, Free, DeviceDpi), Pointer(), Bounds, false);
+    }
+    // The mouse was taken away in the middle of it, as by a window that came up: no button will be let go here any more.
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture && _held != Edges.None && IsHandleCreated) BeginInvoke(() => { if (!Capture) (_held, _isSized) = (Edges.None, false); });
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {

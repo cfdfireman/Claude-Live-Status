@@ -16,6 +16,8 @@ public sealed class VaultWindow : Form
     public Func<string, bool> Sure;
     public string Word => _word.Text;
     public bool IsBusy { get; private set; }
+    /// <summary>The recovery code is there to be written down, and is not shown again.</summary>
+    public bool IsShowingCode { get; private set; }
 
     public VaultWindow(Vault vault, Action? changed = null)
     {
@@ -24,7 +26,7 @@ public sealed class VaultWindow : Form
         Text = "Vault";
         AutoScaleDimensions = new(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        (ShowIcon, MaximizeBox, FormBorderStyle, StartPosition) = (false, false, FormBorderStyle.FixedDialog, FormStartPosition.CenterScreen);
+        (ShowIcon, MaximizeBox, MinimizeBox, FormBorderStyle, StartPosition) = (false, false, false, FormBorderStyle.FixedDialog, FormStartPosition.CenterScreen);
         Font = new Font("Segoe UI", 9.75f);
         (AutoSize, AutoSizeMode, KeyPreview) = (true, AutoSizeMode.GrowAndShrink, true);
         Controls.Add(_page);
@@ -36,34 +38,46 @@ public sealed class VaultWindow : Form
     public void Lock() { if (_key is not null) Array.Clear(_key); _key = null; _joining = _code = ""; }
 
     // --- parts of a page ---
+    // A page is made once the window has its scaling, so what has a size of its own is made for that.
+    int P(int n) => Painter.Px(n, DeviceDpi);
+    /// <summary>A code is there to be written down: all of it has to be seen, whatever the scaling.</summary>
+    TextBox Code(string code, string about, int size)
+    {
+        var box = new TextBox { Name = "code", Text = code, ReadOnly = true, Font = new Font("Consolas", size, FontStyle.Bold), AccessibleName = about, Margin = new(0, P(4), 0, P(8)), TextAlign = HorizontalAlignment.Center };
+        _page.Controls.Add(box);
+        box.Width = TextRenderer.MeasureText(code, box.Font).Width + P(28);
+        return box;
+    }
     void Page(string title, string about)
     {
         _clock.Stop();
+        // Enter would else press a button of the page before.
+        (AcceptButton, IsShowingCode) = (null, false);
         _page.SuspendLayout();
         foreach (var old in _page.Controls.Cast<Control>().ToArray()) old.Dispose();
         Say(title).Font = new Font("Segoe UI", 13, FontStyle.Bold);
         if (about != "") Say(about);
     }
     void Done() { _word = Say(""); _word.Name = "word"; _word.AccessibleRole = AccessibleRole.Alert; _page.ResumeLayout(); }
-    Label Say(string text) { var l = new Label { Text = text, AutoSize = true, MaximumSize = new(540, 0), Margin = new(0, 0, 0, 8), UseMnemonic = false }; _page.Controls.Add(l); return l; }
+    Label Say(string text) { var l = new Label { Text = text, AutoSize = true, MaximumSize = new(P(540), 0), Margin = new(0, 0, 0, P(8)), UseMnemonic = false }; _page.Controls.Add(l); return l; }
     TextBox Field(string name, string label, string tip, bool isSecret = false, string value = "", int high = 0)
     {
         Say(label).Margin = new(0, 4, 0, 2);
-        var box = new TextBox { Name = name, Text = value, Width = high > 0 ? 540 : 340, UseSystemPasswordChar = isSecret && high == 0, AccessibleName = label, Margin = new(0, 0, 0, 6), MaxLength = 60_000 };
-        if (high > 0) (box.Multiline, box.Height, box.ScrollBars, box.AcceptsReturn) = (true, high, ScrollBars.Vertical, true);
+        var box = new TextBox { Name = name, Text = value, Width = P(high > 0 ? 540 : 340), UseSystemPasswordChar = isSecret && high == 0, AccessibleName = label, Margin = new(0, 0, 0, 6), MaxLength = 60_000 };
+        if (high > 0) (box.Multiline, box.Height, box.ScrollBars, box.AcceptsReturn) = (true, P(high), ScrollBars.Vertical, true);
         _tips.SetToolTip(box, tip);
         _page.Controls.Add(box);
         return box;
     }
     Button Press(FlowLayoutPanel row, string name, string text, string tip, Func<Task> act)
     {
-        var b = new Button { Name = name, Text = text, AutoSize = true, MinimumSize = new(96, 32), Margin = new(0, 0, 8, 6) };
+        var b = new Button { Name = name, Text = text, AutoSize = true, MinimumSize = new(P(96), P(32)), Margin = new(0, 0, P(8), P(6)) };
         _tips.SetToolTip(b, tip);
         b.Click += (_, _) => Do(act);
         row.Controls.Add(b);
         return b;
     }
-    FlowLayoutPanel Row() { var row = new FlowLayoutPanel { AutoSize = true, MaximumSize = new(560, 0), Margin = new(0, 6, 0, 0) }; _page.Controls.Add(row); return row; }
+    FlowLayoutPanel Row() { var row = new FlowLayoutPanel { AutoSize = true, MaximumSize = new(P(560), 0), Margin = new(0, P(6), 0, 0) }; _page.Controls.Add(row); return row; }
 
     async void Do(Func<Task> act)
     {
@@ -124,8 +138,8 @@ public sealed class VaultWindow : Form
     void Code(string code, string not = "")
     {
         Page("Your recovery code", "With this code you get back to your credentials after a new Windows, on a new PC, or with your passphrase forgotten. It is shown only now. Write it down or keep it in a password manager, not only on this PC.");
-        var box = new TextBox { Name = "code", Text = code, ReadOnly = true, Width = 480, Font = new Font("Consolas", 13, FontStyle.Bold), AccessibleName = "Recovery code", Margin = new(0, 4, 0, 8), TextAlign = HorizontalAlignment.Center };
-        _page.Controls.Add(box);
+        Code(code, "Recovery code", 13);
+        IsShowingCode = true;
         var had = new CheckBox { Name = "had", Text = "I have written it down", AutoSize = true };
         _tips.SetToolTip(had, "Without this code and without a master password, nobody can open the vault again once all its PCs are gone.");
         _page.Controls.Add(had);
@@ -168,7 +182,7 @@ public sealed class VaultWindow : Form
     {
         Page("Let this PC in", _code == "" ? "This PC has asked to be let in, but its code is no longer shown. If you did not type it on the other PC yet, start again."
             : "On a PC that is in the vault, right-click the tray icon, choose Vault, unlock, press \"Let another PC in\" and type this code. It counts for an hour.");
-        if (_code != "") _page.Controls.Add(new TextBox { Name = "code", Text = _code, ReadOnly = true, Width = 300, Font = new Font("Consolas", 15, FontStyle.Bold), AccessibleName = "Code for the other PC", Margin = new(0, 4, 0, 8), TextAlign = HorizontalAlignment.Center });
+        if (_code != "") Code(_code, "Code for the other PC", 15);
         Press(Row(), "anew", "Start again", "Takes the question back.", async () => { await _vault.Leave(); Lock(); await Again(); });
         Done();
         _word.Text = "Waiting for the other PC...";
@@ -199,8 +213,8 @@ public sealed class VaultWindow : Form
     {
         var now = _now!;
         Page("Your credentials", "Your AI tools see the names and what each is for, never the credential. To use one, they run: emberjar run --with <name> -- <command>. You are asked each time.");
-        var list = new ListView { Name = "list", View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, Size = new(540, 170), Margin = new(0, 0, 0, 4), AccessibleName = "Credentials in the vault" };
-        list.Columns.Add("Name", 150); list.Columns.Add("What for", 210); list.Columns.Add("Only for", 155);
+        var list = new ListView { Name = "list", View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, Size = new(P(540), P(170)), Margin = new(0, 0, 0, 4), AccessibleName = "Credentials in the vault" };
+        list.Columns.Add("Name", P(150)); list.Columns.Add("What for", P(210)); list.Columns.Add("Only for", P(155));
         foreach (var c in now.Items) list.Items.Add(new ListViewItem([c.Name, c.About, c.Only.Length == 0 ? "any command" : string.Join(", ", c.Only)]) { Tag = c });
         _page.Controls.Add(list);
         Credential Chosen() => list.SelectedItems.Count == 1 ? (Credential)list.SelectedItems[0].Tag! : throw new VaultProblem("Choose one in the list first.");

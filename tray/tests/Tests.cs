@@ -1400,7 +1400,7 @@ Test("the open island and the popup: dragged by an edge, let go, double-clicked"
         Same((true, bar.At.Left + 400), (settings.IslandDocked, settings.IslandDockX!.Value));
         island.Click(5); island.Tell([card]);
         Same((false, true), (island.IsOpen, bar.At.Contains(island.Bounds)), "closed, it lies on the taskbar");
-        Picture.Wait(1000); Same(true, island.Visible || Taskbar.IsFull(bar.Screen));
+        Picture.Wait(1000); Same(true, island.Visible || (Layer.Filling(bar.Screen, Layer.InUse(), IntPtr.Zero) != IntPtr.Zero));
         island.Click(5); island.Tell([card]);
         Same((true, false), (island.IsOpen, bar.At.IntersectsWith(island.Bounds)), "open, it stands by it");
         var open = island.Bounds;
@@ -1464,7 +1464,7 @@ Test("the island: always on top, only for work, or until another window is click
     Picture.Mouse(island, "Down", new(20, 10)); Same((false, true), Now()); Picture.Mouse(island, "Up", new(20, 10)); Same((false, true, true), (Now().Item1, Now().Item2, island.IsOpen));
     // What comes back is seen once.
     Layer.Front(work.Handle); settings.Island = false; island.Tell(In(State.Working)); settings.Island = true; island.Tell(In(State.Working)); Same((false, true), Now());
-    if (Taskbar.Find() is { } bar && !Taskbar.IsFull(bar.Screen)) { settings.IslandDocked = true; island.Tell(In(State.Idle)); Same(true, Layer.IsAbove(island.Handle), "on the taskbar it has to be"); settings.IslandDocked = false; }
+    if (Taskbar.Find() is { } bar && !(Layer.Filling(bar.Screen, Layer.InUse(), IntPtr.Zero) != IntPtr.Zero)) { settings.IslandDocked = true; island.Tell(In(State.Idle)); Same(true, Layer.IsAbove(island.Handle), "on the taskbar it has to be"); settings.IslandDocked = false; }
     settings.IslandAbove = "always"; island.Tell(In(State.Idle)); Same((true, true), Now());
     // The desktop, or a window that is above all, is nothing to go behind.
     foreach (var odd in new[] { IntPtr.Zero, Picture.Desktop(), island.Handle }) { Layer.Above(island.Handle); Layer.Behind(island.Handle, odd); Same((false, true), Now()); }
@@ -2652,8 +2652,9 @@ Test("https: the computer moves over once the hub has proved the name, and back 
 
     // Only by https: the refusal names the address, and what can't be reached is said.
     (settings.HubUrl, settings.HubPlain) = (plain, ""); lan.Code = HttpStatusCode.UpgradeRequired;
+    lan.Prove = (_, nonce) => JsonSerializer.Serialize(new { proof = Of(nonce, "192.168.1.90:8420") });
     Same(false, hub.Send(NOW.AddMinutes(120), default).Result); Same(true, hub.Word.Contains("only https")); Same(plain, settings.HubUrl);
-    lan["jar.duckdns.org:8420"] = Lan.Health; lan.Prove = (_, nonce) => JsonSerializer.Serialize(new { https = Of(nonce, safe) });
+    lan["jar.duckdns.org:8420"] = Lan.Health; lan.Prove = (_, nonce) => JsonSerializer.Serialize(new { proof = Of(nonce, "192.168.1.90:8420"), https = Of(nonce, safe) });
     hub.Send(NOW.AddMinutes(140), default).Wait(); Same((safe, plain), (settings.HubUrl, settings.HubPlain));
     lan.Code = HttpStatusCode.NoContent; Same((true, "Connected"), (hub.Send(NOW.AddMinutes(141), default).Result, hub.Word));
 });
@@ -2783,14 +2784,139 @@ Test("the settings window switches docs for each prompt, where there is a hub fo
     var settings = new Settings { HubUrl = "http://hub:1", HubToken = "t" };
     using (var window = Open(settings))
     {
-        settings.Docs = true;
+        // As the server's page does it, and takes it back: it is only shown here.
+        DocsHook.Set(places, true, "C:/live.exe"); settings.Docs = true;
+        Picture.Wait(3000, () => window.Docs.Checked); Same((true, true), (window.Docs.Checked, File.ReadAllText(file).Contains("C:/live.exe")), "not chosen once more");
+        DocsHook.Set(places, false, ""); settings.Docs = false;
+        Picture.Wait(3000, () => !window.Docs.Checked); Same((false, false), (window.Docs.Checked, settings.Docs!.Value));
+        settings.First = false; Picture.Wait(3000, () => !window.First.Checked); Same(false, window.First.Checked);
+        DocsHook.Set(places, true, "C:/live.exe"); settings.Docs = true;
         Picture.Wait(3000, () => window.Docs.Checked); Same((true, 1), (window.Docs.Checked, DocsHook.On(places).Length));
         Picture.HubRow(window).Item3.PerformClick();
         Same((false, null, "", 0), (window.Docs.Checked, settings.Docs, settings.HubUrl, DocsHook.On(places).Length));
     }
     settings = new() { HubUrl = "http://hub:1", HubToken = "t", Docs = true };
-    using (var window = Open(settings)) { Picture.Wait(3000, () => window.Docs.Checked); window.Docs.Checked = false; Same(false, settings.Docs, "the person's own word"); }
+    DocsHook.Set(places, true, "C:/live.exe");
+    using (var window = Open(settings)) { Same(true, window.Docs.Checked); window.Docs.Checked = false; Same(false, settings.Docs, "the person's own word"); }
 }));
+// --- what the check of the whole app found: the readers ------------------------
+
+Test("a text cut in the middle of an emoji is still read, and hides no session", () =>
+{
+    string Of(string json) { using var d = JsonDocument.Parse(json); return d.RootElement.Text("t"); }
+    Same("ab\ufffd", Of("""{"t":"ab\ud83d"}""")); Same("\ufffdx", Of("""{"t":"\ude00x"}""")); Same("\U0001F600 \ufffd\ufffd", Of("""{"t":"\ud83d\ude00 \ude00\ud83d"}"""));
+    Same(@"\ud83d" + "\ufffd", Of("""{"t":"\\ud83d\ud83d"}"""), "a backslash before it is another matter"); Same("plain", Of("""{"t":"plain"}""")); Same("", Of("""{"t":1}"""));
+    var path = Write("half/projects/a/s.jsonl", Row("user", 5, "x")); File.AppendAllText(path, J(Row("assistant", 1, Say("cut@"), "end_turn")).Replace("@", "\\ud83d") + "\n"); File.SetLastWriteTimeUtc(path, NOW.UtcDateTime);
+    Same(State.Idle, new ClaudeSource(Path.Combine(temp, "half")).Look(NOW).State, "the last word was understood");
+    using (var d = JsonDocument.Parse("""{"c":[{"type":"text","text":"so\ud83d"}]}""")) Same("so\ufffd", d.RootElement.Items("c").Single().Text("text"));
+});
+Test("every reader tells its sessions apart, so that one alone can be put away", () =>
+{
+    void Two(string name, Found f, string ids) => Same((ids, 2), (string.Join(",", f.Sessions.Select(s => s.Id).Order(StringComparer.Ordinal)), f.Sessions.Select(s => Cards.KeyOf(name, s)).Distinct().Count()), name);
+    object D(string type, object data) => new { type, timestamp = Ago(2), data }; object[] begun = [D("session.start", new { selectedModel = "m", context = new { cwd = @"C:\demo" } }), D("user.message", new { content = "x" })];
+    foreach (var id in new[] { "s1", "s2" }) Write($"ids/copilot/session-state/{id}/events.jsonl", begun);
+    Two("Copilot", new CopilotSource(Path.Combine(temp, "ids/copilot"), []).Find(NOW), "s1,s2");
+    long at = NOW.AddMinutes(-1).ToUnixTimeMilliseconds();
+    foreach (var id in new[] { "c1", "c2" }) Write($"ids/user/workspaceStorage/h/chatSessions/{id}.jsonl", new { kind = 0, v = new { requests = new[] { new { modelId = "m", timestamp = at, modelState = new { value = 0 } } } } });
+    Two("Copilot", new CopilotSource(Path.Combine(temp, "ids/none"), [Path.Combine(temp, "ids/user")]).Find(NOW), "c1,c2");
+    foreach (var id in new[] { "a", "b" }) Write($"ids/cursor/projects/p/agent-transcripts/{id}/{id}.jsonl", new { role = "user", message = new { content = new[] { new { type = "text", text = "x" } } } });
+    Two("Cursor", new CursorSource(Path.Combine(temp, "ids/cursor")).Find(NOW), "a,b");
+    foreach (var id in new[] { "k1", "k2" }) { Write($"ids/cline/{id}/{id}.json", new { status = "completed", pid = 1, model = "m", cwd = @"C:\demo" }); File.WriteAllText(Write($"ids/roo/{id}/ui_messages.json"), J(new[] { new { ts = 1, type = "say", say = "text" } })); File.SetLastWriteTimeUtc(Path.Combine(temp, $"ids/roo/{id}/ui_messages.json"), NOW.UtcDateTime); }
+    Two("Cline", new ClineSource(Path.Combine(temp, "ids/cline"), []).Find(NOW), "k1,k2"); Two("Roo", new ClineSource(Path.Combine(temp, "ids/nothing"), [(Path.Combine(temp, "ids/roo"), "Roo")]).Find(NOW), "k1,k2");
+    foreach (var id in new[] { "session-1", "session-2" }) Write($"ids/gemini/tmp/p/chats/{id}.jsonl", new { sessionId = id, kind = "main" }, new { type = "gemini", timestamp = Ago(3), model = "gemini-3-pro" });
+    Two("Gemini", new GeminiSource(Path.Combine(temp, "ids/gemini")).Find(NOW), "session-1,session-2");
+    foreach (var id in new[] { "g1", "g2" }) { Write($"ids/anti/antigravity/conversations/{id}.db"); Write($"ids/anti/antigravity/brain/{id}/.system_generated/logs/transcript.jsonl", new { type = "USER_INPUT", created_at = Ago(2) }); }
+    Two("Gemini", new GeminiSource(Path.Combine(temp, "ids/anti")).Find(NOW), "g1,g2");
+    var oc = Path.Combine(temp, "ids/oc.db"); using (var db = new Db(oc)) db.Do($"CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, title TEXT, agent TEXT, model TEXT, time_updated INT, time_busy INT, time_idle INT, idle_outcome TEXT, time_archived INT); INSERT INTO session_v2 VALUES ('o1',NULL,'C:/x','t','build','',{Ms(2)},{Ms(2)},NULL,NULL,NULL),('o2',NULL,'C:/x','t','build','',{Ms(2)},{Ms(2)},NULL,NULL,NULL);");
+    Two("OpenCode", new OpenCodeSource(oc, "OpenCode").Find(NOW), "o1,o2");
+    var hermes = Path.Combine(temp, "ids/hermes"); foreach (var at2 in new[] { hermes, Path.Combine(hermes, "profiles/work") }) { Directory.CreateDirectory(at2); using var db = new Db(Path.Combine(at2, "state.db")); db.Do($"{TABLES} INSERT INTO sessions VALUES ('h1','m','t',{S(9)},NULL,{S(1)},{S(2)});"); }
+    Two("Hermes", new HermesSource([hermes]).Find(NOW), "Hermes Agent,work");
+});
+Test("Codex: of a very long log only the end is read, and still it is known who it is and that it is at work", () =>
+{
+    var home = Path.Combine(temp, "codexlong"); object Pad(int i) => Ev(4, "response_item", new { type = "reasoning", text = new string('x', 12_000), n = i });
+    object[] middle = [.. Enumerable.Range(0, 200).Select(Pad)];
+    object Call3(double ago, string id) => Ev(ago, "response_item", new { type = "function_call", name = "shell", call_id = id, arguments = "{}" });
+    string Of(params object[] end) { Write("codexlong/sessions/2026/12/28/rollout-a.jsonl", [CodexMeta("A", "codex-tui", "cli"), Ev(8, "event_msg", new { type = "task_started" }), .. middle, .. end]); var f = new CodexSource(home) { Whole = 2 * 1024 * 1024 }.Find(NOW).Sessions.Single(); return $"{f.Id} {f.Folder} {f.App == Apps.Terminal} {f.Turn}"; }
+    Same("A shop True Running", Of(Call3(0.2, "c")));
+    Same("A shop True Done", Of(Call3(2, "c"), Ev(1, "event_msg", new { type = "task_complete" })));
+    Same("A shop True Done", Of(Ev(2, "event_msg", new { type = "turn_aborted" }), Ev(1, "response_item", new { type = "function_call_output", call_id = "c" })), "what comes after its end is no beginning");
+    Same("A shop True Running", Of(Ev(2, "event_msg", new { type = "task_complete" }), Ev(1, "event_msg", new { type = "task_started" })));
+});
+Test("Claude: a turn that a typed command began counts from the command", () =>
+{
+    object[] had = [Row("user", 60, "x"), Row("assistant", 50, Say("ok"), "end_turn")]; object typed = Row("user", 5, "<command-name>/review</command-name>"), works = Row("assistant", 4, Call("Read", "t"), "tool_use");
+    var r = Read(new ClaudeReader(false), [.. had, typed, works]); Same((Turn.Running, NOW.AddMinutes(-5), NOW.AddMinutes(-5)), (r.Turn, r.Began, r.AskedAt));
+    r = Read(new ClaudeReader(false), [.. had, typed]); Same(Turn.Done, r.Turn, "nothing came of it yet");
+    r = Read(new ClaudeReader(false), [.. had, typed, Row("user", 5, "<local-command-stdout>x</local-command-stdout>"), works]); Same(NOW.AddMinutes(-60), r.Began, "one that was done on the spot begins nothing");
+    r = Read(new ClaudeReader(false), [.. had, typed, Row("user", 3, "do it"), Row("assistant", 2, Call("Read", "t"), "tool_use")]); Same(NOW.AddMinutes(-3), r.Began, "the prompt after it does");
+    r = Read(new ClaudeReader(false), [Row("user", 9, "x"), typed, works]); Same(NOW.AddMinutes(-9), r.Began, "in the middle of a turn it belongs to that one");
+});
+Test("Codex and OpenCode: what an agent asks, the person is asked", () =>
+{
+    object Spawned(string id) => CodexMeta(id, "codex-tui", new { subagent = new { thread_spawn = new { parent_thread_id = "A", agent_nickname = "Ada" } } }); object begun = Ev(5, "event_msg", new { type = "task_started" });
+    object Fc2(double ago, string name) => Ev(ago, "response_item", new { type = "function_call", name, call_id = "c", arguments = "{}" });
+    Write("asks/sessions/2026/12/28/rollout-a.jsonl", CodexMeta("A", "codex-tui", "cli"), begun);
+    State Codex2(params object[] agent) { Write("asks/sessions/2026/12/28/rollout-b.jsonl", [Spawned("B"), begun, .. agent]); return new CodexSource(Path.Combine(temp, "asks")).Look(NOW).State; }
+    Same((State.Working, State.Waiting), (Codex2(Fc2(0.1, "shell")), Codex2(Fc2(20, "request_user_input")))); Same(State.Maybe, Codex2(Ev(5, "turn_context", new { approval_policy = "on-request" }), Fc2(3, "shell")));
+    var path = Path.Combine(temp, "asks.db"); using var db = new Db(path);
+    db.Do($$$$"""
+        CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, title TEXT, agent TEXT, model TEXT, time_updated INT, time_busy INT, time_idle INT, idle_outcome TEXT, time_archived INT); CREATE TABLE session_part (session_id TEXT, type TEXT, time_updated INT, data TEXT);
+        INSERT INTO session_v2 VALUES ('a',NULL,'C:/shop','t','build','',{{{{Ms(3)}}}},{{{{Ms(3)}}}},NULL,NULL,NULL),('b','a','C:/shop','t','explore','',{{{{Ms(3)}}}},{{{{Ms(3)}}}},NULL,NULL,NULL); INSERT INTO session_part VALUES ('b','tool',{{{{Ms(0)}}}},'{"name":"read","state":{"status":"running"}}');
+        """);
+    Same(State.Working, new OpenCodeSource(path, "OpenCode").Look(NOW).State); db.Do($$$$"""UPDATE session_part SET time_updated = {{{{Ms(4)}}}}"""); Same(State.Maybe, new OpenCodeSource(path, "OpenCode").Look(NOW).State);
+    db.Do("""UPDATE session_part SET data = '{"name":"question","state":{"status":"running"}}'"""); var card = new OpenCodeSource(path, "OpenCode").Look(NOW); Same((State.Waiting, "shop|↳ explore"), (card.State, Lines(card)));
+});
+Test("Claude: a question of a session whose program has ended waits for nobody, but one of the desktop app does", () =>
+{
+    var home = Path.Combine(temp, "gone"); DateTimeOffset? since = NOW.AddHours(-1); var row = new { sessionId = "s" };
+    Write("gone/projects/a/s.jsonl", Row("user", 5, "x"), Row("assistant", 4, Call("AskUserQuestion", "q"), "tool_use")); Write("gone/sessions/4242.json", row);
+    var source = new ClaudeSource(home) { Since = _ => since }; Same(State.Waiting, source.Look(NOW).State); since = null; Same(State.Idle, source.Look(NOW).State);
+    Same(State.Waiting, new ClaudeSource(home) { Since = _ => null }.Look(NOW).State, "never seen with a program: nobody knows");
+});
+Test("Claude: agents in deeper folders are found, and the sum of tokens never falls", () =>
+{
+    object Said(string id, int output, bool side = false) => new { type = "assistant", isSidechain = side, timestamp = Ago(2), message = new { id, role = "assistant", model = "claude-opus-5-6", content = Say("x"), usage = new { input_tokens = 1000, output_tokens = output } } };
+    Write("deep/projects/a/s.jsonl", Row("user", 3, "x"), Said("m", 1000)); var agent = Write("deep/projects/a/s/subagents/workflows/wf_1/agent-x.jsonl", Row("user", 3, "x", side: true), Said("n", 2000, true));
+    File.WriteAllText(Path.ChangeExtension(agent, null) + ".meta.json", J(new { toolUseId = "x", description = "Look around" }));
+    var source = new ClaudeSource(Path.Combine(temp, "deep")); string Sum(Card c) => c.Source.Split(" · ").Last(); var card = source.Look(NOW); Same("2k in, 3k out", Sum(card)); Same(true, Lines(card).Contains("Look around"), Lines(card));
+    File.Delete(agent); Same("2k in, 3k out", Sum(source.Look(NOW)), "its log is gone, what it used is not");
+});
+Test("Jan: read again only when it changed, while Jan may write, and known still where it can't be read", () =>
+{
+    object Msg(string role) => new { role, content = Array.Empty<int>() }; var path = Write("jan2/threads/t/messages.jsonl", Msg("user")); var jan = new JanSource(Path.Combine(temp, "jan2"));
+    Turn? Now2() => jan.Find(NOW).Sessions.SingleOrDefault()?.Turn; Same(Turn.Running, Now2());
+    using (var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) { held.Seek(0, SeekOrigin.End); held.Write(Encoding.UTF8.GetBytes(J(Msg("assistant")) + "\n")); held.Flush(); File.SetLastWriteTimeUtc(path, NOW.UtcDateTime.AddSeconds(1)); Same(Turn.Done, Now2(), "Jan has it open"); }
+    using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { Same(Turn.Done, Now2()); }
+    File.WriteAllText(path, "no json\n"); Same(Turn.Done, Now2(), "half written"); File.Delete(path); Same(null, Now2());
+});
+Test("Cursor: a to-do list that tells only what changed is put together", () =>
+{
+    object Todo(bool merge, params object[] todos) => new { role = "assistant", message = new { content = new[] { new { type = "tool_use", name = "TodoWrite", input = new { merge, todos } } } } };
+    object Is(string id, string content, string status) => new { id, content, status };
+    string Of(params object[] rows) { Write("merge/projects/p/agent-transcripts/a/a.jsonl", rows); return Lines(new CursorSource(Path.Combine(temp, "merge")).Look(NOW)); }
+    object all = Todo(false, Is("1", "Read", "in_progress"), Is("2", "Write", "pending"));
+    Same("●Read|○Write", Of(all)); Same("✓1 step done|●Write", Of(all, Todo(true, new { id = "1", status = "completed" }, new { id = "2", status = "in_progress" })));
+    Same("●Read|○Write|○Test", Of(all, Todo(true, Is("3", "Test", "pending")))); Same("●New", Of(all, Todo(false, Is("9", "New", "in_progress"))), "told whole, it is all there is");
+});
+Test("the memory of a model that holds more than others of its name is not called full", () =>
+{
+    Same((false, true, true, true), (Room.Full(160_000, 200_000) is not null, Room.Full(180_000, 200_000) is not null, Room.Full(210_000, 200_000) is not null, Room.Full(230_000, 200_000) is null));
+});
+Test("a clock that was set back stops nothing, and a round that went wrong is not the last", () =>
+{
+    var most = TimeSpan.FromMinutes(5); Same((true, false, false), (Hub.IsEarly(NOW, NOW.AddMinutes(4), most), Hub.IsEarly(NOW, NOW, most), Hub.IsEarly(NOW, NOW.AddHours(1), most)));
+    using var stop = new CancellationTokenSource(); var (rounds, failed) = (0, 0);
+    Hub.Always(() => { if (++rounds == 3) stop.Cancel(); return rounds == 1 ? throw new InvalidCastException() : Task.CompletedTask; }, TimeSpan.FromMilliseconds(1), stop.Token, () => failed++).Wait(5000); Same((3, 1), (rounds, failed));
+});
+Test("tokens: what could not be read is read again, and what is long past is forgotten", () =>
+{
+    var home = Path.Combine(temp, "again"); var places = TalkPlaces(home) with { LmStudio = Path.Combine(home, "lm") };
+    var path = Write("again/lm/conversations/1.conversation.json", new { messages = new[] { LmAnswer(0, [[LmStep(NOW, "x", 20, 5)]]) } }); var usage = new Usage(places, _ => false, () => []);
+    using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { usage.Look(NOW); Same(0, usage.Take().Count, "held by its program"); }
+    usage.Look(NOW); Same((1, 1), (usage.Take().Count, usage.Known));
+    usage.Look(NOW.AddDays(20)); Same(1, usage.Known); usage.Look(NOW.AddDays(60)); Same(0, usage.Known); Same(0, usage.Take().Count, "nothing is taken back");
+});
 // --- connecting the AI tools ----------------------------------------------------
 
 string KeyOf(char c) => $"ej_{new string(c, 12)}_{new string(c, 32)}";
@@ -3023,7 +3149,7 @@ Test("look first: on by itself for each connected tool, once, and never against 
     ToolSetup.Set(ToolsIn(home).Single(p => p.Id == "claude"), "http://jar.lan:8420/mcp", KeyOf('a')); At(30); Same(0, told.Count, "looked at now and then"); At(70);
     Same(("Claude Code True", true, true, false), (told.Single(), settings.First, Is("claude"), Is("codex")));
     File.Delete(Path.Combine(home, ".claude/rules/emberjar.md")); At(140); Same((false, 1), (Is("claude"), told.Count), "taken out by hand, it stays out");
-    setup.Connect(["codex", "cursor"]).Wait(); Same((true, true), (Is("codex"), Is("claude")), "asked for anew"); At(210); Same(1, told.Count);
+    setup.Connect(["codex", "cursor"]).Wait(); Same((true, false), (Is("codex"), Is("claude")), "connecting another one does not bring it back"); setup.LookFirst(true); Same(true, Is("claude"), "asked for anew"); At(210); Same(1, told.Count);
     Same("claude true, codex true, cursor null", string.Join(", ", Last().GetProperty("tools").EnumerateArray().Select(t => $"{t.Text("id")} {t.GetProperty("first").GetRawText()}")));
     // The page switches it off and on again.
     ask = "{\"setup\":{\"id\":\"f1\",\"tools\":[],\"first\":false}}"; At(230); ask = ""; At(231); Same((false, false, false, "off"), (settings.First, Is("claude"), Last().IsTrue("first"), Last().GetProperty("done")[0].Text("word")));
@@ -3035,6 +3161,107 @@ Test("look first: on by itself for each connected tool, once, and never against 
     Same(true, setup.LookFirst(true).Count > 0); setup.Follow("http://jar.lan:8420", "http://jar.lan:1"); Same("http://jar.lan:1/mcp", ToolSetup.Told(ToolsIn(home).Single(p => p.Id == "claude")).Url);
     settings.HubUrl = ""; setup.Advise(); Same(false, Is("claude"));
     settings.HubConnects = false; Same(false, new Setup(settings, [], [], "x").Do(JsonDocument.Parse("{}").RootElement).Result);
+});
+// --- what the check of the whole app found: windows, updates, server ------------
+
+Test("Alt+F4 puts the list and the island away, and ends neither", () => Picture.OnScreen(() =>
+{
+    Card[] some = [new("Claude", State.Idle, "", "", "", NOW)]; var area = Screen.PrimaryScreen!.WorkingArea;
+    using var popup = new Popup(new()) { Opacity = 0, Pointer = () => new(-5000, -5000) }; popup.Tell(some); popup.ShowAt(new(area.Left + 300, area.Top + 300)); Same(true, popup.Visible);
+    popup.Close(); Same((false, false), (popup.Visible, popup.IsDisposed)); popup.ShowAt(new(area.Left + 300, area.Top + 300)); Same(true, popup.Visible, "it opens again"); popup.Hide();
+    using var island = new Island(new() { Island = true, IslandYields = false }, null) { Pointer = () => new(-5000, -5000) }; island.Tell(some); island.Click(5); Same(true, island.IsOpen);
+    island.Close(); Same((false, true, false), (island.IsOpen, island.Visible, island.IsDisposed), "folded up");
+}));
+Test("the mouse taken away while an edge or the island is held lets go of it", () => Picture.OnScreen(() =>
+{
+    void Lost(Control on) => on.GetType().GetMethod("OnMouseCaptureChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(on, [EventArgs.Empty]);
+    Card[] some = [new("Claude", State.Idle, "", "", "", NOW)]; var at = new Point(400, 300); var settings = new Settings { Island = true, IslandYields = false, IslandX = 380, IslandY = 290 };
+    using var island = new Island(settings, null) { Pointer = () => at }; island.Tell(some); var was = island.Location;
+    Picture.Mouse(island, "Down", new(20, 10)); island.Capture = false; Lost(island); Picture.Wait(100); at = new(700, 500); Picture.Mouse(island, "Move", new(20, 10)); Same(was, island.Location, "it does not stick to the pointer");
+    at = new(400, 300); Picture.Mouse(island, "Down", new(20, 10)); settings.Island = false; island.Tell(some); Same(true, island.Visible, "not out of a hand"); Picture.Mouse(island, "Up", new(20, 10)); island.Tell(some); Same(false, island.Visible);
+    var area = Screen.PrimaryScreen!.WorkingArea; using var popup = new Popup(new()) { Opacity = 0, Pointer = () => at }; popup.Tell(some); popup.ShowAt(new(area.Left + 500, area.Top + 300)); var size = popup.Size;
+    at = new(popup.Left + 1, popup.Top + 40); Picture.Mouse(popup, "Down", new(1, 40)); popup.Capture = false; Lost(popup); Picture.Wait(100); at.X -= 90; Picture.Mouse(popup, "Move", new(1, 40)); Same(size, popup.Size); popup.Hide();
+}));
+Test("the island's menu closes by a click beside it, though the island is never the window in use", () => Picture.OnScreen(() =>
+{
+    var (isClicked, at) = (false, new Point(0, 0)); using var menu = new ContextMenuStrip(); menu.Items.Add("Settings...");
+    Tray.CloseBeside(menu, () => { var was = isClicked; isClicked = false; return was; }, () => at);
+    menu.Show(new Point(300, 300)); Picture.Wait(150); Same(true, menu.Visible, "nobody clicked");
+    at = new(menu.Left + 5, menu.Top + 5); isClicked = true; Picture.Wait(200); Same(true, menu.Visible, "in it"); at = new(menu.Left - 50, menu.Top); isClicked = true; Picture.Wait(1000, () => !menu.Visible); Same(false, menu.Visible);
+}));
+Test("the settings: Escape closes an open choice first, and a question lies above all without TopMost", () => Picture.OnScreen(() =>
+{
+    var s = new Settings(); using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.General) { Opacity = 0, ShowInTaskbar = false }; w.Show();
+    void Escape() => typeof(Form).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(w, [new KeyEventArgs(Keys.Escape)]);
+    w.Colors.DroppedDown = true; Escape(); Same((true, false), (w.Visible, w.IsDisposed)); w.Colors.DroppedDown = false; Escape(); Same(false, w.Visible);
+    using var permit = new PermitWindow(new("Claude Code", "Bash", @"C:\x", "npm test", true, new(Apps.Terminal, 1), TimeSpan.FromSeconds(50)), () => NOW) { Opacity = 0, ShowInTaskbar = false }; permit.Show(); Same((true, false), (Layer.IsAbove(permit.Handle), permit.TopMost)); permit.Close();
+}));
+Test("the window for a permission: a very long one is not taken as read", () => Picture.OnScreen(() =>
+{
+    var now = NOW; using var w = new PermitWindow(new("Claude Code", "Write", @"C:\x", string.Join("\n", Enumerable.Range(0, 4500)), true, new(Apps.Terminal, 1), TimeSpan.FromSeconds(50)), () => now) { Opacity = 0, ShowInTaskbar = false }; w.Show(); Application.DoEvents();
+    now = NOW.AddSeconds(5); w.Look(); Same(false, w.Allow.Enabled, "its end lies so far down that Windows counts it as above"); w.What.SelectionStart = w.What.TextLength; w.What.ScrollToCaret(); w.Look(); Same(true, w.Allow.Enabled);
+}));
+Test("updates: a download that died ends, and one before the last may still run", () =>
+{
+    var exe = Path.Combine(temp, "stall", "app.exe"); Directory.CreateDirectory(Path.GetDirectoryName(exe)!); File.WriteAllText(exe, "old");
+    var list = J(new[] { new { tag_name = "tray-v9.0.0", draft = false, prerelease = false, assets = new[] { new { name = "LiveStatusTray.exe", browser_download_url = Updater.Tray.From + "x", digest = "sha256:" + new string('a', 64) } } } });
+    HttpContent Dead() { var c = new StreamContent(new Silent()); c.Headers.ContentLength = 1000; return c; }
+    var updater = new Updater(exe, new(1, 0, 0), null, new Stub(q => new(HttpStatusCode.OK) { Content = q.RequestUri!.Host == "api.github.com" ? new StringContent(list) : Dead() })) { Stall = TimeSpan.FromMilliseconds(150) };
+    var fetch = updater.Fetch("", default); Same(true, fetch.Wait(10_000), "it waits for ever"); Same(new Updater.Answer(null, false), fetch.Result);
+    File.WriteAllText(exe + ".new", "new"); File.WriteAllText(exe + ".old", "older"); var bad = 0;
+    using (new FileStream(exe + ".old", FileMode.Open, FileAccess.Read, FileShare.Read)) { Same(true, Updater.Apply(exe, (_, _) => true, () => bad++)); Same(("new", "old", "older", 0), (File.ReadAllText(exe), File.ReadAllText(exe + ".old1"), File.ReadAllText(exe + ".old"), bad)); updater.Tidy(); Same((true, false), (File.Exists(exe + ".old"), File.Exists(exe + ".old1"))); }
+    updater.Tidy(); Same("app.exe", string.Join(" ", Directory.GetFiles(Path.GetDirectoryName(exe)!).Select(Path.GetFileName)));
+    File.WriteAllText(exe + ".new", "newer"); Same((false, 1, "new"), (Updater.Apply(exe, (_, a) => a == "", () => bad++), bad, File.ReadAllText(exe)), "it did not start: its own fault");
+    Same((false, 1), (Updater.Apply(exe, (_, _) => true, () => bad++), bad), "nothing there is nobody's fault");
+});
+Test("the settings are written at one stroke, and a file that can't be read is kept", () =>
+{
+    var path = Settings.Path; Directory.CreateDirectory(Path.GetDirectoryName(path)!); var had = File.Exists(path) ? File.ReadAllText(path) : null;
+    try
+    {
+        new Settings { HubUrl = "http://one:1" }.Save(); Same("http://one:1", Settings.Load().HubUrl); Same(0, Directory.GetFiles(Path.GetDirectoryName(path)!, "*.new").Length);
+        // Somebody reads it just then.
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); var saves = Task.Run(() => new Settings { HubUrl = "http://two:1" }.Save()); Thread.Sleep(120); held.Dispose(); saves.Wait(); Same("http://two:1", Settings.Load().HubUrl);
+        Parallel.For(0, 12, i => new Settings { HubUrl = $"http://n{i}:1" }.Save()); Same(true, Settings.Load().HubUrl.StartsWith("http://n"));
+        File.WriteAllText(path, "{\"HubUrl\":\"http://thr"); Same("", Settings.Load().HubUrl); Same("{\"HubUrl\":\"http://thr", File.ReadAllText(path + ".broken"));
+    }
+    finally { File.Delete(path + ".broken"); if (had is null) File.Delete(path); else File.WriteAllText(path, had); }
+});
+Test("a tool's file with a name in it twice is left alone, and ends nothing", () =>
+{
+    var home = SetupHome("twice"); const string odd = "{\"mcpServers\":{\"a\":{},\"a\":{}},\"hooks\":{\"x\":[],\"x\":[]}}"; Put(Path.Combine(home, ".cursor/mcp.json"), odd); Put(Path.Combine(home, ".claude/settings.json"), odd);
+    var cursor = ToolsIn(home).Single(p => p.Id == "cursor"); string Of() { try { return ToolSetup.Told(cursor).Url; } catch (IOException) { return "not read"; } } Same("not read", Of(), "as for any file of an unknown form");
+    Same(false, ToolSetup.Connect([cursor], Paired(), via: new Stub(_ => new(HttpStatusCode.OK) { Content = new StringContent($"{{\"key\":\"{KeyOf('a')}\"}}") })).Result.Single().IsGood); Same(odd, File.ReadAllText(Path.Combine(home, ".cursor/mcp.json")));
+    DocsHook.Place[] hooks = [new("Claude Code", Path.Combine(home, ".claude/settings.json"), "UserPromptSubmit", 10, () => true)]; Same(0, DocsHook.On(hooks).Length);
+    try { DocsHook.Set(hooks, true, "C:/live.exe"); } catch (Exception e) when (e is IOException or JsonException) { } Same(odd, File.ReadAllText(hooks[0].Path));
+});
+Test("another address of the server changes only the address: what the person set in the entry stays", () =>
+{
+    var home = SetupHome("moved"); foreach (var d in new[] { ".cursor", ".codex", ".cline/data" }) Directory.CreateDirectory(Path.Combine(home, d)); var all = ToolsIn(home);
+    var cursor = all.Single(p => p.Id == "cursor"); ToolSetup.Set(cursor, "http://a:1/mcp", KeyOf('a')); var json = JsonNode.Parse(File.ReadAllText(cursor.Path))!; json["mcpServers"]!["emberjar"]!["autoApprove"] = new JsonArray("search_docs"); json["mcpServers"]!["emberjar"]!["disabled"] = true; File.WriteAllText(cursor.Path, json.ToJsonString());
+    var codex = all.Single(p => p.Id == "codex"); ToolSetup.Set(codex, "http://a:1/mcp", KeyOf('b')); File.WriteAllText(codex.Path, File.ReadAllText(codex.Path).TrimEnd() + "\nenabled = false\nstartup_timeout_sec = 30\n");
+    ToolSetup.Follow(all, "http://a:1", "https://b:2"); JsonNode Entry() => JsonNode.Parse(File.ReadAllText(cursor.Path))!["mcpServers"]!["emberjar"]!;
+    Same(("https://b:2/mcp", KeyOf('a')), ToolSetup.Told(cursor)); Same((true, "search_docs"), ((bool)Entry()["disabled"]!, (string?)Entry()["autoApprove"]![0])); Same(("https://b:2/mcp", KeyOf('b')), ToolSetup.Told(codex));
+    Same((true, true), (File.ReadAllText(codex.Path).Contains("enabled = false"), File.ReadAllText(codex.Path).Contains("startup_timeout_sec = 30")));
+    ToolSetup.Set(cursor, "https://b:2/mcp", KeyOf('c')); ToolSetup.Set(codex, "https://b:2/mcp", KeyOf('c')); Same((true, "search_docs"), (Entry()["disabled"] is null, (string?)Entry()["autoApprove"]![0]), "connected anew is on"); Same((true, true), (File.ReadAllText(codex.Path).Contains("enabled = true"), File.ReadAllText(codex.Path).Contains("startup_timeout_sec = 30")));
+});
+Test("another device at the server's address gets neither the key nor what is said", () =>
+{
+    const string token = "ej_0123456789ab_se_cret", url = "http://192.168.1.90:8420"; var settings = new Settings { HubUrl = url, HubToken = token }; var lan = new Lan { ["192.168.1.90:8420"] = Lan.Health }; var isOurs = true;
+    lan.Prove = (_, nonce) => isOurs ? JsonSerializer.Serialize(new { proof = Finder.Proof("se_cret", nonce, "192.168.1.90:8420") }) : null;
+    Hub Make() { var h = new Hub(settings, "t", lan, new Finder(lan, (_, _, _) => Task.FromResult(false), () => [])); h.Tell(Shown()); return h; } int Keys() => lan.Keys("192.168.1.90:8420").Count(k => k == "Bearer " + token);
+    var hub = Make(); hub.Send(NOW, default).Wait(); Same("", settings.HubProves); hub.Send(NOW.AddSeconds(20), default).Wait(); Same((url, url, 2), (settings.HubProves, Settings.Load().HubProves, Keys()), "it proved itself");
+    // Begun anew, somebody else is there.
+    isOurs = false; hub = Make(); hub.Send(NOW.AddSeconds(40), default).Wait(); Same((2, false), (Keys(), hub.IsConnected)); isOurs = true; hub.Send(NOW.AddSeconds(80), default).Wait(); Same((3, true), (Keys(), hub.IsConnected), "the right one is back");
+    // The hook of a prompt and the bridge ask too.
+    isOurs = false; Same("", DocsHook.Ask("how does react work", "", "", settings, lan).Result); Same(3, Keys());
+    var ours = Bridge.Once(() => settings, new Finder(lan)); Same(false, ours(url + "/mcp").Result); isOurs = true; Same(true, ours(url + "/mcp").Result); isOurs = false; Same(true, ours(url + "/mcp").Result, "asked now and then only");
+    settings.HubProves = ""; Same(true, Bridge.Once(() => settings, new Finder(lan))(url + "/mcp").Result, "one that never could is not asked");
+    var sent = new List<string>(); using var to = new MemoryStream(); var ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}\n";
+    void Go(Func<HttpRequestMessage, HttpResponseMessage> answer, Func<string>? elsewhere, Func<string, Task<bool>>? isIt) { sent.Clear(); to.SetLength(0); Bridge.Run(new MemoryStream(Encoding.UTF8.GetBytes(ask)), to, "http://jar/mcp", "ej_k", elsewhere, new Stub(q => { sent.Add(q.RequestUri!.Host); return answer(q); }), isIt).Wait(); }
+    HttpResponseMessage Good(HttpRequestMessage _) => new(HttpStatusCode.OK) { Content = new StringContent("{\"id\":7,\"result\":\"ok\"}", Encoding.UTF8, "application/json") };
+    Go(Good, null, _ => Task.FromResult(false)); Same((0, "The Emberjar server can't be reached."), (sent.Count, JsonDocument.Parse(Encoding.UTF8.GetString(to.ToArray())).RootElement.GetProperty("error").Text("message"))); Go(Good, () => "http://new/mcp", u => Task.FromResult(u.Contains("new"))); Same("new", string.Join(" ", sent));
+    Go(q => q.RequestUri!.Host == "jar" ? new(HttpStatusCode.UpgradeRequired) : Good(q), () => "https://new/mcp", null); Same("jar new", string.Join(" ", sent), "only by https from now on"); Go(q => q.RequestUri!.Host == "jar" ? throw new TaskCanceledException() : Good(q), () => "https://new/mcp", null); Same("jar new", string.Join(" ", sent), "no answer at all");
 });
 Test("the bridge: a tool that only starts programs asks the hub through this one", () =>
 {
@@ -3472,6 +3699,22 @@ return failed == 0 ? 0 : 1;
 sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken stop) => Task.FromResult(answer(q));
+}
+
+/// <summary>A download that brings nothing any more, and never ends.</summary>
+sealed class Silent : Stream
+{
+    public override async ValueTask<int> ReadAsync(Memory<byte> to, CancellationToken stop = default) { await Task.Delay(-1, stop).ConfigureAwait(false); return 0; }
+    public override int Read(byte[] to, int at, int count) => throw new NotSupportedException();
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => 0; set { } }
+    public override void Flush() { }
+    public override long Seek(long by, SeekOrigin from) => 0;
+    public override void SetLength(long to) { }
+    public override void Write(byte[] from, int at, int count) { }
 }
 
 /// <summary>In place of the net: keeps what was asked and answers as told.</summary>

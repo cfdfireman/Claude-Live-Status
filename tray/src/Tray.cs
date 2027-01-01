@@ -70,6 +70,8 @@ sealed class Tray : ApplicationContext
         _ = Task.Run(() => _hub.Run(_stop.Token));
         if (Settings.IsOwn) { _runner.Start(); _pleas.Start(); if (_vault.IsIn) VaultChanged(); }
         Microsoft.Win32.SystemEvents.SessionSwitch += Locked;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += Recolored;
+        Microsoft.Win32.SystemEvents.TimeChanged += Timed;
         _ = Task.Run(() => _watcher.Run(cards =>
         {
             // The sample agents are nobody's work.
@@ -115,7 +117,12 @@ sealed class Tray : ApplicationContext
         try
         {
             var (next, isSure) = await Task.Run(() => _updater.Fetch("", _stop.Token, v => _popup.BeginInvoke(() => Say($"Downloading version {v}. It restarts by itself."))));
-            if (next is not null) Leave(next, isAsked: true);
+            if (next is not null)
+            {
+                if (Leave(next, isAsked: true)) return;
+                Say($"Version {next} is ready. It installs once what runs through this app has ended.");
+                while (!Leave(next, isAsked: true)) await Task.Delay(TimeSpan.FromSeconds(5), _stop.Token);
+            }
             else Say(isSure ? $"You have the latest version ({Updater.Current})." : "The update could not be fetched. Check your connection and try again.");
         }
         catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { }
@@ -127,7 +134,9 @@ sealed class Tray : ApplicationContext
     bool Leave(string next, bool isAsked = false)
     {
         if (IsReplaced) return true;
-        if (!isAsked && (_popup.Visible || _window is not null || _watcher.Demo is not null || _island.IsOpen)) return false;
+        // A task, a command with a credential and an open question would end with this app, and a recovery code is shown only once.
+        if (_hub.Worker?.IsBusy == true || _runner.IsBusy || _pleas.IsBusy || _credentials is { IsBusy: true } or { IsShowingCode: true }) return false;
+        if (!isAsked && (_popup.Visible || _window is not null || _credentials is not null || _watcher.Demo is not null || _island.IsOpen)) return false;
         (IsReplaced, Next) = (true, next);
         ExitThread();
         return true;
@@ -169,7 +178,18 @@ sealed class Tray : ApplicationContext
         }
         Add("Quit", "Quit", ExitThread);
         menu.Opening += (_, _) => { foreach (var item in menu.Items.OfType<ToolStripMenuItem>()) item.ToolTipText = TipOf(item.Text!); };
+        CloseBeside(menu, Layer.IsClicked, () => Cursor.Position);
         return menu;
+    }
+
+    /// <summary>The island never is the window in use, so its menu would not be told that something else was clicked. It looks for itself.</summary>
+    public static void CloseBeside(ContextMenuStrip menu, Func<bool> isClicked, Func<Point> pointer)
+    {
+        var look = new System.Windows.Forms.Timer { Interval = 50 };
+        menu.Opened += (_, _) => { Layer.Use(menu.Handle); _ = isClicked(); look.Start(); };
+        menu.Closed += (_, _) => look.Stop();
+        menu.Disposed += (_, _) => look.Dispose();
+        look.Tick += (_, _) => { if (isClicked() && !menu.Bounds.Contains(pointer())) menu.Close(ToolStripDropDownCloseReason.AppClicked); };
     }
 
     /// <summary>The credentials, while they are open.</summary>
@@ -195,8 +215,17 @@ sealed class Tray : ApplicationContext
         if (e.Reason != Microsoft.Win32.SessionSwitchReason.SessionLock) return;
         _runner.Forget();
         _hours.Forget();
-        try { _popup.BeginInvoke(() => _credentials?.Close()); } catch (InvalidOperationException) { }
+        // A recovery code stays: it is shown only once, and nobody sees it while Windows is locked.
+        try { _popup.BeginInvoke(() => { if (_credentials is { IsShowingCode: true } shown) shown.Lock(); else _credentials?.Close(); }); } catch (InvalidOperationException) { }
     }
+    // .NET remembers the time zone for as long as it runs, also on a journey.
+    static void Timed(object? from, EventArgs e) => TimeZoneInfo.ClearCachedData();
+    // Windows went from light to dark, or back.
+    void Recolored(object? from, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        try { if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) _popup.BeginInvoke(() => { if (_settings.Theme == "system" && Look.Current() != _look) Recolor(); }); } catch (InvalidOperationException) { }
+    }
+    Look.Theme _look = Look.Current();
 
     public void Open(Point? at = null, string? page = null)
     {
@@ -216,6 +245,7 @@ sealed class Tray : ApplicationContext
     void Recolor()
     {
         Look.Use(_settings.Theme);
+        _look = Look.Current();
         var old = _icon.ContextMenuStrip;
         _icon.ContextMenuStrip = _island.ContextMenuStrip = Menu();
         old?.Dispose();
@@ -224,10 +254,10 @@ sealed class Tray : ApplicationContext
         _popup.BeginInvoke(() =>
         {
             if (window.IsDisposed) return;
-            var at = window.Location;
+            var (at, page) = (window.Location, window.Page);
             window.Close();
-            Open(at, SettingsWindow.General);
-            _window?.Colors.Focus();
+            Open(at, page);
+            if (page == SettingsWindow.General) _window?.Colors.Focus();
         });
     }
 
@@ -329,6 +359,8 @@ sealed class Tray : ApplicationContext
     {
         _stop.Cancel();
         Microsoft.Win32.SystemEvents.SessionSwitch -= Locked;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= Recolored;
+        Microsoft.Win32.SystemEvents.TimeChanged -= Timed;
         _runner.Dispose();
         _pleas.Dispose();
         _credentials?.Dispose();

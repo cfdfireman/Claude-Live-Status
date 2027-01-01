@@ -57,6 +57,9 @@ public sealed class Island : Form
         ContextMenuStrip = menu;
         Cursor = Cursors.Hand;
         DpiChanged += (_, _) => Draw();
+        // Alt+F4 would end this window for good.
+        FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; _isOpen = _opensItself = false; if (Visible) Draw(); } };
+        VisibleChanged += (_, _) => { if (!Visible) LetGo(); };
         _watch.Tick += (_, _) => Follow();
         _hover.Tick += (_, _) => _hover.Enabled = Hover();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Screens;
@@ -98,7 +101,8 @@ public sealed class Island : Form
     {
         var isWanted = _settings.Island && !_isFull && (!_settings.IslandHides || _isOpen || cards.Any(c => c.State >= State.Working));
         if (isWanted && !Visible) { Draw(); Show(); Draw(); Stack(true); }
-        else if (!isWanted && Visible) { _isOpen = false; Hide(); }
+        // Not out of the hand of somebody who drags it, unless a game or a film begins.
+        else if (!isWanted && Visible && (!_isPressed || _isFull)) { _isOpen = false; Hide(); }
         else if (Visible) { Draw(); Stack(); }
     }
 
@@ -132,7 +136,7 @@ public sealed class Island : Form
             return;
         }
         if (Taskbar.Find() is not { } bar) return;
-        var isFull = Taskbar.IsFull(bar.Screen);
+        var isFull = (_filling = Filling(bar.Screen, InUse(), _filling)) != IntPtr.Zero;
         if (isFull != _isFull) { _isFull = isFull; Show(_cards); }
         if (!Visible) return;
         if (Place(Size) != Location) Draw();
@@ -293,7 +297,7 @@ public sealed class Island : Form
     }
 
     /// <summary>What a click there does: a line that opens does so, the lid and the row of a tool close the island, all else is only read.</summary>
-    public void Click(int y, int x = -1)
+    public new void Click(int y, int x = -1)
     {
         var (isTop, key, hit) = At(y, x);
         // It opened under the pointer just as the person was about to click it: they want it open, not shut.
@@ -391,6 +395,14 @@ public sealed class Island : Form
         _isMoved = true;
         if (_held != Edges.None) { _sizing = Sizer.Drag(_before, _held, dx, dy, MostRoom(), DeviceDpi); Draw(); return; }
         Location = new(_from.X + dx, _from.Y + dy);
+    }
+
+    void LetGo() => (_isPressed, _isMoved, _held, _sizing) = (false, false, Edges.None, null);
+    // The mouse was taken away in the middle of it, as by a window that came up: no button will be let go here any more.
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture && _isPressed && IsHandleCreated) BeginInvoke(() => { if (Capture || !_isPressed) return; LetGo(); if (Visible) Draw(); });
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

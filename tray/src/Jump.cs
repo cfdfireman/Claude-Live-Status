@@ -108,7 +108,10 @@ public static class Jump
         if (IsIconic(window)) ShowWindow(window, 9);
         // A click on this app has just given it the right to do so.
         SetForegroundWindow(window);
-        return BringWindowToTop(window) || GetForegroundWindow() == window;
+        if (GetForegroundWindow() == window) return true;
+        // Windows did not hand it the keyboard, and would only let its button blink: then it at least comes before the others.
+        Layer.Front(window);
+        return BringWindowToTop(window);
     }
 
     static bool Start(string link)

@@ -21,6 +21,8 @@ public sealed class TaskWindow : Form
     public Button No { get; } = new() { Text = "No" };
     public Task<Leave> Said => _said.Task;
     protected override bool ShowWithoutActivation => true;
+    // Not by TopMost: with that a control in here would take the keyboard from another window of this app.
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= Layer.TopMost; return p; } }
 
     /// <summary>From any thread. When the hub no longer wants it, the window closes.</summary>
     public static Task<Leave> Ask(Control ui, Order order, Hours hours, CancellationToken stop)
@@ -44,7 +46,7 @@ public sealed class TaskWindow : Form
         Text = "Emberjar: may this be started?";
         AutoScaleDimensions = new(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        (FormBorderStyle, ShowIcon, MinimizeBox, MaximizeBox, TopMost) = (FormBorderStyle.FixedDialog, false, false, false, true);
+        (FormBorderStyle, ShowIcon, MinimizeBox, MaximizeBox) = (FormBorderStyle.FixedDialog, false, false, false);
         Font = new Font("Segoe UI", 9.75f);
         (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.CenterScreen);
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(20, 16, 20, 16) };

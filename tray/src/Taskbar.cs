@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace LiveStatus;
 
@@ -50,15 +49,6 @@ public static class Taskbar
         return bar.At.Width > bar.At.Height && bar.Screen.IntersectsWith(bar.At) && at.IntersectsWith(island);
     }
 
-    /// <summary>A film or a game fills that screen: the taskbar is not to be seen then, and what lies on it should not be either.</summary>
-    public static bool IsFull(Rectangle screen)
-    {
-        var front = GetForegroundWindow();
-        if (front == IntPtr.Zero || front == GetShellWindow() || !GetWindowRect(front, out var r)) return false;
-        var name = new StringBuilder(64);
-        GetClassNameW(front, name, name.Capacity);
-        return Fills(r.Area, screen, name.ToString());
-    }
     /// <summary>The desktop itself, and what Windows shows over it, are as large as the screen too.</summary>
     public static bool Fills(Rectangle window, Rectangle screen, string kind) =>
         window.Contains(screen) && kind is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "ForegroundStaging");
@@ -75,10 +65,7 @@ public static class Taskbar
     [StructLayout(LayoutKind.Sequential)] struct Sides { public int Left, Top, Right, Bottom; public readonly Rectangle Area => Rectangle.FromLTRB(Left, Top, Right, Bottom); }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string kind, string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string kind, string? name);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int most);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Sides at);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, int which);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int wide, int high, int how);
 }

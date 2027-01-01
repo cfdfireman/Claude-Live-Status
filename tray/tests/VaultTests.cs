@@ -282,6 +282,16 @@ static class VaultTests
             v.Put(v.Unlock(Pass), v.Here().Now().Items.Single(), "another-value").Now(); Same(1, Asks(null, "a", "1"));
         });
 
+        test("emberjar: input that the question does not show is told, and is allowed once only", () =>
+        {
+            var (_, _, asked, pipe) = Ready((w, v, _) => Task.FromResult(new Verdict(v.Unlock(Pass), true)), out var runner); using var _ = runner;
+            Same(("got hello", 1), (Emberjar(pipe, Go("in"), "hello").Out, asked.Count)); Same((Input.Some, 0), (asked[0].Input, runner.Allowed), "not for an hour"); Same("got hello", Emberjar(pipe, Go("in"), "hello").Out); Same(2, asked.Count);
+            Same("got ", Emberjar(pipe, Go("in")).Out); Same((3, Input.None, 1), (asked.Count, asked[2].Input, runner.Allowed)); Same(("got ", 3), (Emberjar(pipe, Go("in")).Out, asked.Count));
+            // Allowed without input, and some comes after all: before it runs it is asked anew, and later it is ended.
+            Same(("got hello", 4), (Emberjar(pipe, Go("in"), "hello").Out, asked.Count));
+            var late = Emberjar(pipe, Go("in"), "too late", null, _ => Thread.Sleep(2500)); Same((true, false, 4), (late.Err.Contains("now it was given some"), late.Out.Contains("too late"), asked.Count), late.Err);
+        });
+
         test("emberjar: when the caller goes away, so do the question and the command", () =>
         {
             var gone = false; var (_, _, asked, pipe) = Ready(async (_, _, stop) => { try { await Task.Delay(15_000, stop); } catch (OperationCanceledException) { gone = true; throw; } return new(null); }, out var runner); using (runner)
@@ -352,6 +362,13 @@ static class VaultTests
             using var z = new VaultWindow(Pc(hub)); z.Show(); Until(z, "join"); Press(z, "join", ("pass", Pass), ("pass2", Pass)); Until(z, "anew"); Press(z, "anew"); Until(z, "join");
         }));
 
+        test("credentials window: a code can be read whole at any scaling, and Enter presses no button that is gone", () => Picture.OnScreen(() =>
+        {
+            var v = Pc(new()); using var w = new VaultWindow(v) { Sure = _ => true }; w.Show(); Until(w, "create"); Picture.ScaleTo(w, 192); Press(w, "create", ("pass", Pass), ("pass2", Pass)); Until(w, "code");
+            var box = Of<TextBox>(w, "code"); Same(true, box.ClientSize.Width > TextRenderer.MeasureText(box.Text, box.Font).Width, $"{box.Width} {w.DeviceDpi}"); Same(true, w.RectangleToClient(box.RectangleToScreen(box.ClientRectangle)).Right <= w.ClientSize.Width); Same((true, false), (w.IsShowingCode, w.MinimizeBox));
+            Of<CheckBox>(w, "had").Checked = true; Press(w, "next"); Until(w, "list"); Same((false, null), (w.IsShowingCode, w.AcceptButton)); Press(w, "add"); var save = w.AcceptButton; Same(true, save is Button { IsDisposed: false }); w.Close();
+        }));
+
         test("approval window: shows all of the command, takes only the passphrase, and no answer is no", () => Picture.OnScreen(() =>
         {
             var v = Pc(new()); v.Create(Pass).Now(); var wish = new Wish("Claude Code", ["emberjar.exe", "bash.exe", "claude.exe"], @"C:\x\powershell.exe", ["-c", "a\nb\u202ec"], temp, "to test", [Item()]);
@@ -362,6 +379,8 @@ static class VaultTests
                 w.Pass.Text = Pass; w.Hour.PerformClick(); Picture.Wait(5000, () => w.Said.IsCompleted); Same((true, true), (w.Said.Now().Key is not null, w.Said.Now().IsForAnHour));
             }
             using (var w = new AskWindow(wish with { Program = "gh.exe", Why = "", Above = [] }, v)) { w.Show(); Same(false, Picture.All(w).Any(c => c.Text.Contains("runs whatever"))); w.No.PerformClick(); Same((null, false), (w.Said.Now().Key, w.Said.Now().IsLate)); }
+            using (var w = new AskWindow(wish with { Input = Input.Some, Why = new string('y', 9000) }, v)) { w.Show(); Same((false, true, true), (w.Hour.Visible, Picture.All(w).Any(c => c.Text.Contains("something to read, which is not shown")), Picture.All(w).Any(c => c.AccessibleName == "Its reason"))); Same(true, w.Height < 900 * w.DeviceDpi / 96, $"{w.Height}"); Same((true, false), (Layer.IsAbove(w.Handle), w.TopMost)); }
+            using (var w = new AskWindow(wish with { Input = Input.Open }, v)) { w.Show(); Same((true, true), (w.Hour.Visible, Picture.All(w).Any(c => c.Text.Contains("while it runs")))); }
             var before = AskWindow.Patience; AskWindow.Patience = TimeSpan.FromMilliseconds(100); using (var w = new AskWindow(wish, v)) { w.Show(); Picture.Wait(4000, () => w.Said.IsCompleted); Same(true, w.Said.Now().IsLate); } AskWindow.Patience = before;
             using var ui = new Form(); _ = ui.Handle; using var stop = new CancellationTokenSource(); var asked = AskWindow.Ask(ui, wish, v, stop.Token); Picture.Wait(300); Same(false, asked.IsCompleted); stop.Cancel(); Picture.Wait(4000, () => asked.IsCompleted); Same(null, asked.Now().Key);
         }));
