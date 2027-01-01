@@ -471,12 +471,11 @@ public sealed class SettingsWindow : Form
         foreach (var a in Agent.All)
         {
             var isHere = a.Where() is not null;
-            var box = Box(a.Name + (isHere ? "" : " (not found here)"), _settings.RunTools.Contains(a.Id), on => _settings.RunTools = Settings.With(_settings.RunTools, a.Id, !on), "May be started on tasks. It has to be connected with your server, to tell how the task goes.");
+            var box = Box(a.Name + (isHere ? "" : a.Needs == "" ? " (not found here)" : $" ({a.Needs} not found here)"), _settings.RunTools.Contains(a.Id), on => _settings.RunTools = Settings.With(_settings.RunTools, a.Id, !on), "May be started on tasks. It has to be connected with your server, to tell how the task goes.");
             (box.Name, box.Enabled) = ("Run-" + a.Id, isHere || box.Checked);
             boxes.Add(box);
         }
         Grid(more, 2, boxes);
-        foreach (var a in Agent.All.Where(a => a.Needs != "" && a.Where() is null)) Line(more, $"{a.Name} needs {a.Needs}", 0);
         var most = Choice("Tasks at once", 60, "1", "2", "3", "4");
         Tips.SetToolTip(most, "So many AI tools work on tasks here at the same time, at most.");
         Follow(most, _settings.RunMost - 1, n => _settings.RunMost = n + 1);

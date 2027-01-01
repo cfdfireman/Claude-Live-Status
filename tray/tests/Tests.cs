@@ -3868,8 +3868,9 @@ Test("tools on tasks: the settings window switches it on, and takes only project
     T Of<T>(Func<T, bool> which) where T : Control => Picture.All(w).OfType<T>().Single(which); void Add(string at) { var adding = w.AddProject(at); Picture.Wait(8000, () => adding.IsCompleted); Same(true, adding.IsCompletedSuccessfully); }
     var on = Of<CheckBox>(b => b.Text == "Start AI tools on tasks"); Same((false, false, 1), (on.Checked, s.Runs, s.RunMost)); on.Checked = true; Same(true, s.Runs); on.Checked = false; Same(false, s.Runs); on.Checked = true;
     var claude = Of<CheckBox>(b => b.Name == "Run-claude"); claude.Checked = true; Same("claude", string.Join(' ', s.RunTools)); claude.Checked = false; Same(0, s.RunTools.Length);
-    Same("Claude Code|Codex|Gemini CLI|Antigravity", string.Join('|', Picture.All(w).OfType<CheckBox>().Where(b => b.Name.StartsWith("Run-")).OrderBy(b => b.Top).ThenBy(b => b.Left).Select(b => b.Text.Replace(" (not found here)", ""))));
-    Same(Agent.All.Count(a => a.Needs != "" && a.Where() is null), Picture.All(w).OfType<Label>().Count(l => l.Text.Contains("needs Antigravity's command line program")), "what is to be installed, only where it is missing");
+    Same("Claude Code|Codex|Gemini CLI|Antigravity", string.Join('|', Picture.All(w).OfType<CheckBox>().Where(b => b.Name.StartsWith("Run-")).OrderBy(b => b.Top).ThenBy(b => b.Left).Select(b => b.Text.Replace(" (not found here)", "").Replace(" (agy not found here)", ""))));
+    string Missing(string id) { var (a, b) = (Agent.All.Single(a => a.Id == id), Of<CheckBox>(b => b.Name == "Run-" + id)); return a.Where() is null ? b.Text[a.Name.Length..] : b.Text == a.Name ? id == "antigravity" ? " (agy not found here)" : " (not found here)" : b.Text; }
+    Same((" (not found here)", " (agy not found here)"), (Missing("codex"), Missing("antigravity")), "which program is missing");
     Of<ComboBox>(c => c.AccessibleName == "Tasks at once").SelectedIndex = 2; Same(3, s.RunMost);
     var at = Path.Combine(temp, "for-tasks"); Directory.CreateDirectory(at); Add(at); Same(true, w.TaskWord.Text.StartsWith("Git can't")); Same(0, s.RunFolders.Length);
     foreach (var args in new[] { new[] { "init", "-q" }, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"] }) Same(0, Git.Ask(at, args).Result.Code);
