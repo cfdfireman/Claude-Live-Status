@@ -51,17 +51,14 @@ public sealed class TaskWindow : Form
         (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.CenterScreen);
         var isDark = Look.Current() != Look.Light;
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(20, 16, 20, 16) };
-        void Say(string text, float size = 0) { var l = new Label { Text = Wish.Plain(text), AutoSize = true, MaximumSize = new(600, 0), Margin = new(0, 0, 0, 8), UseMnemonic = false }; if (size > 0) l.Font = new Font("Segoe UI", size, FontStyle.Bold); all.Controls.Add(l); }
-        var banner = new Panel { Size = new(600, 44), Margin = new(0, 0, 0, 10), BackColor = isDark ? Color.FromArgb(46, 30, 38) : Color.FromArgb(250, 236, 232), Padding = new(12, 8, 12, 8) };
-        banner.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 4, BackColor = Look.Accent(isDark) });
-        banner.Controls.Add(new Label { Text = Wish.Plain($"EMBERJAR TASK  ·  Start {order.Name}?"), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new(10, 0, 0, 0), Font = new Font("Segoe UI Semibold", 11.5f), UseMnemonic = false });
-        all.Controls.Add(banner);
+        void Say(string text, float size = 0) { var l = new Words { Text = Wish.Plain(text), MaximumSize = new(600, 0), Margin = new(0, 0, 0, 8) }; if (size > 0) l.Font = new Font("Segoe UI", size, FontStyle.Bold); all.Controls.Add(l); }
+        all.Controls.Add(Banner.Of($"EMBERJAR TASK  ·  Start {order.Name}?", 600, 11.5f, Look.Accent(isDark), isDark ? Color.FromArgb(46, 30, 38) : Color.FromArgb(250, 236, 232)));
         Say(order.Is.Title, 11);
         Say($"In a copy of {order.Folder}, on a branch of its own. It may change files in that copy without asking. Your folder stays as it is, and nothing is merged.");
         if (order.Unsaved > 0)
         {
             var warn = new Panel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new(600, 0), Margin = new(0, 0, 0, 8), BackColor = isDark ? Color.FromArgb(56, 42, 24) : Color.FromArgb(253, 242, 220), Padding = new(10, 6, 10, 6) };
-            warn.Controls.Add(new Label { Text = Wish.Plain($"{order.Unsaved} changed {(order.Unsaved == 1 ? "file" : "files")} in your folder {(order.Unsaved == 1 ? "is" : "are")} not committed. The tool will not see {(order.Unsaved == 1 ? "it" : "them")}."), AutoSize = true, MaximumSize = new(576, 0), UseMnemonic = false });
+            warn.Controls.Add(new Words { Text = Wish.Plain($"{order.Unsaved} changed {(order.Unsaved == 1 ? "file" : "files")} in your folder {(order.Unsaved == 1 ? "is" : "are")} not committed. The tool will not see {(order.Unsaved == 1 ? "it" : "them")}."), MaximumSize = new(576, 0) });
             all.Controls.Add(warn);
         }
         Say("This is all that it will be told. Read it: an AI tool wrote it, and it will be followed.");

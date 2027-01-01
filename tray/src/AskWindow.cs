@@ -48,18 +48,15 @@ public sealed class AskWindow : Form
         (AutoSize, AutoSizeMode, StartPosition) = (true, AutoSizeMode.GrowAndShrink, FormStartPosition.CenterScreen);
         var isDark = Look.Current() != Look.Light;
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(20, 16, 20, 16) };
-        Label Say(string text, float size = 0, FontStyle style = FontStyle.Regular) { var l = new Label { Text = Wish.Plain(text), AutoSize = true, MaximumSize = new(560, 0), Margin = new(0, 0, 0, 8), UseMnemonic = false }; if (size > 0 || style != 0) l.Font = new Font("Segoe UI", size > 0 ? size : 9.75f, style); all.Controls.Add(l); return l; }
+        Label Say(string text, float size = 0, FontStyle style = FontStyle.Regular) { var l = new Words { Text = Wish.Plain(text), MaximumSize = new(560, 0), Margin = new(0, 0, 0, 8) }; if (size > 0 || style != 0) l.Font = new Font("Segoe UI", size > 0 ? size : 9.75f, style); all.Controls.Add(l); return l; }
         void Warn(string text)
         {
             var box = new Panel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new(560, 0), Margin = new(0, 0, 0, 8), BackColor = isDark ? Color.FromArgb(58, 42, 22) : Color.FromArgb(253, 241, 217), Padding = new(10, 6, 10, 6) };
             box.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 3, BackColor = Look.Of(State.Waiting) });
-            box.Controls.Add(new Label { Text = Wish.Plain(text), AutoSize = true, MaximumSize = new(532, 0), Padding = new(8, 0, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), UseMnemonic = false });
+            box.Controls.Add(new Words { Text = Wish.Plain(text), MaximumSize = new(532, 0), Padding = new(8, 0, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
             all.Controls.Add(box);
         }
-        var banner = new Panel { Size = new(560, 44), Margin = new(0, 0, 0, 10), BackColor = isDark ? Color.FromArgb(54, 28, 34) : Color.FromArgb(252, 236, 232), Padding = new(12, 8, 12, 8) };
-        banner.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 4, BackColor = Look.Accent(isDark) });
-        banner.Controls.Add(new Label { Text = Wish.Plain($"VAULT  ·  {wish.By} wants to use {names}"), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new(10, 0, 0, 0), Font = new Font("Segoe UI Semibold", 11.5f), UseMnemonic = false });
-        all.Controls.Add(banner);
+        all.Controls.Add(Banner.Of($"VAULT  ·  {wish.By} wants to use {names}", 560, 11.5f, Look.Accent(isDark), isDark ? Color.FromArgb(54, 28, 34) : Color.FromArgb(252, 236, 232)));
         // A long one would push the buttons off the screen.
         if (wish.Why.Length <= 400) Say(wish.Why == "" ? "It gave no reason." : $"Its reason: {wish.Why}");
         else

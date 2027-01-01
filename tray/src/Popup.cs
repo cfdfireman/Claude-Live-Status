@@ -116,7 +116,8 @@ public sealed class Popup : Form
     }
 
     int BarHigh => Painter.Px(Painter.BarHigh, DeviceDpi);
-    Rectangle BarRect => new(0, ClientSize.Height - BarHigh, ClientSize.Width, BarHigh);
+    /// <summary>The strip with the four buttons at the foot.</summary>
+    public Rectangle BarRect => new(0, ClientSize.Height - BarHigh, ClientSize.Width, BarHigh);
     int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)) + BarHigh, Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
 
     /// <summary>The size or glass style was changed elsewhere.</summary>
@@ -218,16 +219,17 @@ public sealed class Popup : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        var theme = Glass.Readable(_theme, _theme.Back, _settings);
         void PaintContent(Graphics g)
         {
             var listArea = new Rectangle(0, 0, ClientSize.Width, Math.Max(0, ClientSize.Height - BarHigh));
             var saved = g.Save();
             g.SetClip(listArea);
-            Painter.Draw(g, _cards, _theme, ClientSize.Width, -_scroll, DeviceDpi, _step, _hover);
-            Painter.Bar(g, _theme, listArea, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
+            Painter.Draw(g, _cards, theme, ClientSize.Width, -_scroll, DeviceDpi, _step, _hover);
+            Painter.Bar(g, theme, listArea, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
             g.Restore(saved);
-            using (var bg = new SolidBrush(_theme.Back)) g.FillRectangle(bg, BarRect);
-            Painter.DrawQuickBar(g, _theme, BarRect, DeviceDpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.Island && _settings.IslandDocked, _hover, withLine: true);
+            using (var bg = new SolidBrush(theme.Back)) g.FillRectangle(bg, BarRect);
+            Painter.DrawQuickBar(g, theme, BarRect, DeviceDpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.Island && _settings.IslandDocked, _hover, withLine: true);
         }
 
         if (!Glass.IsOn(_settings))

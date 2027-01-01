@@ -54,23 +54,7 @@ sealed class Tray : ApplicationContext
         // What was found can be gone by now, such as a terminal that was closed.
         Painter.Go = seat => { if (Jump.To(seat)) return; Balloon(4000, "Live status", "Its window was not found. It may be closed, or several windows could be meant."); };
         Painter.Hide = _watcher.Hide;
-        Painter.Quick = action =>
-        {
-            switch (action)
-            {
-                case "hub": if (_settings.HubUrl == "") Open(page: SettingsWindow.Server); else Saving.Browse(Hub.Page(_settings)); break;
-                case "quiet":
-                    _settings.QuietUntil = _settings.IsQuiet(DateTimeOffset.UtcNow) ? null : DateTimeOffset.UtcNow.AddHours(1);
-                    Saving.Try(_settings.Save); Changed();
-                    break;
-                case "pin":
-                    if (_settings.Island && _settings.IslandDocked) _settings.IslandDocked = false;
-                    else (_settings.Island, _settings.IslandDocked, _settings.IslandDockX) = (true, true, null);
-                    Saving.Try(_settings.Save); Changed();
-                    break;
-                case "settings": Open(); break;
-            }
-        };
+        Painter.Quick = Quick;
         var menu = Menu();
         _island = new(_settings, menu);
         _island.IsReadElsewhere = () => _popup.Visible;
@@ -288,6 +272,25 @@ sealed class Tray : ApplicationContext
     }
 
     void Pace() { _turning.Interval = 1000 / _settings.Refresh; _popup.Pace(_settings.Refresh); }
+
+    /// <summary>What a button in the list or on the island does.</summary>
+    public void Quick(string action)
+    {
+        switch (action)
+        {
+            case "hub": if (_settings.HubUrl == "") Open(page: SettingsWindow.Server); else Saving.Browse(Hub.Page(_settings)); break;
+            case "quiet":
+                _settings.QuietUntil = _settings.IsQuiet(DateTimeOffset.UtcNow) ? null : DateTimeOffset.UtcNow.AddHours(1);
+                Saving.Try(_settings.Save); Changed();
+                break;
+            case "pin":
+                if (_settings.Island && _settings.IslandDocked) _settings.IslandDocked = false;
+                else (_settings.Island, _settings.IslandDocked, _settings.IslandDockX) = (true, true, null);
+                Saving.Try(_settings.Save); Changed();
+                break;
+            case "settings": Open(); break;
+        }
+    }
 
     void Changed()
     {

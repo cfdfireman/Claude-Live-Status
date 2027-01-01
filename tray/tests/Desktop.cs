@@ -50,6 +50,14 @@ static partial class Picture
         if (wrong is not null) throw new Exception(wrong.Message, wrong);
     }
     public static void Wait(int ms, Func<bool>? isDone = null) { var w = Stopwatch.StartNew(); do { Application.DoEvents(); Thread.Sleep(10); } while (w.ElapsedMilliseconds < ms && isDone?.Invoke() != true); }
+    /// <summary>The words of a window that can't be read to their end: for want of room of their own, or within what they stand in.</summary>
+    public static string CutOff(Form window) => string.Join("\n", All(window).OfType<Label>().Where(l => l.Visible && l.Text.Trim() != "").Where(l =>
+    {
+        var need = TextRenderer.MeasureText(l.Text, l.Font, new(l.Width - l.Padding.Horizontal, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+        if (l is not Words && need.Width > l.Width || need.Height > l.Height - l.Padding.Vertical || need.Width > l.Width) return true;
+        for (Control at = l; at.Parent is { } on; at = on) if (!on.ClientRectangle.Contains(at.Bounds)) return true;
+        return false;
+    }).Select(l => l.Text));
     public static IEnumerable<Control> All(Control from) => from.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
     /// <summary>As if the mouse did it, without moving the person's own.</summary>
     public static void Mouse(Control on, string what, Point at, int clicks = 1) =>

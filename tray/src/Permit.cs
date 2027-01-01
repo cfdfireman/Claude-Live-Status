@@ -19,7 +19,7 @@ public enum Reply { None, Allow, Deny }
 public static class Permit
 {
     public const string Argument = "--emberjar-allow";
-    const int Largest = 1 << 20, MostShown = 20_000;
+    const int Largest = 1 << 20, MostShown = 20_000, LongestName = 300, LongestFolder = 1000;
     // These want more than a yes: an answer, or a plan that was read.
     static readonly string[] Never = ["AskUserQuestion", "ExitPlanMode"];
     /// <summary>Shorter than the tools themselves wait. Codex does not show its own question before this one is over.</summary>
@@ -82,11 +82,12 @@ public static class Permit
             using var doc = JsonDocument.Parse(new ReadOnlyMemory<byte>(json));
             var e = doc.RootElement;
             if (e.ValueKind != JsonValueKind.Object || e.Text("hook_event_name") != "PermissionRequest" || e.Text("tool_name") is not { Length: > 0 } tool || Never.Contains(tool)) return null;
-            var (text, folder, isCodex) = (Words(e.Get("tool_input")), e.Text("cwd"), e.Get("turn_id") is not null);
+            var (text, folder, isCodex) = (Words(e.Get("tool_input")), e.Text("cwd") ?? "", e.Get("turn_id") is not null);
             // Of the apps with many chats nobody can say which one is in front.
             var app = pid > 0 && Host.Of(pid) is { Length: > 0 } known ? known : Apps.Desktop;
             var link = app == Apps.Code && !isCodex ? Seat.ClaudeInCode(e.Text("session_id")) : "";
-            return new(isCodex ? "Codex" : "Claude Code", tool, folder, text.Length > MostShown ? text[..MostShown] : text, text.Length <= MostShown, new(app, pid, Files.NameOf(folder), link), isCodex ? ForCodex : ForClaude);
+            static string Start(string s, int most) => s.Length > most ? s[..most] + "…" : s;
+            return new(isCodex ? "Codex" : "Claude Code", Start(tool, LongestName), Start(folder, LongestFolder), text.Length > MostShown ? text[..MostShown] : text, text.Length <= MostShown && tool.Length <= LongestName && folder.Length <= LongestFolder, new(app, pid, Files.NameOf(folder), link), isCodex ? ForCodex : ForClaude);
         }
         catch (JsonException) { return null; }
     }

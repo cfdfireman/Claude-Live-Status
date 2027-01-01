@@ -82,7 +82,7 @@ public static class Painter
                 using var bg = new SolidBrush(isOn ? Color.FromArgb(isDark ? 48 : 34, id == "quiet" ? Look.Of(State.Waiting) : Look.Accent(isDark)) : Color.FromArgb(isDark ? 30 : 20, theme.Text));
                 g.FillPath(bg, path);
             }
-            var inkColor = isOn ? (id == "quiet" ? Look.Of(State.Waiting) : Look.Accent(isDark)) : isHot ? theme.Text : id == "hub" && !hasServer ? Color.FromArgb(140, theme.Soft) : theme.Soft;
+            var inkColor = isOn ? theme.Ink(id == "quiet" ? Look.Of(State.Waiting) : Look.Accent(isDark), .19) : isHot ? theme.Text : id == "hub" && !hasServer ? Color.FromArgb(140, theme.Soft) : theme.Soft;
             using var pen = new Pen(inkColor, 1.4f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             var (cx, cy) = (r.X + r.Width / 2f, r.Y + r.Height / 2f);
             if (id == "hub")
@@ -248,7 +248,7 @@ public static class Painter
                 using var pillBg = new SolidBrush(Color.FromArgb(isDark ? 42 : 28, stColor));
                 g.FillPath(pillBg, pillPath);
                 TextRenderer.DrawText(g, c.Name, name, new Rectangle(from, top + P(11), pillR.Left - from - P(8), P(22)), theme.Text, Left);
-                TextRenderer.DrawText(g, c.Word, small, pillR, c.State == State.Idle ? theme.Soft : stColor, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, c.Word, small, pillR, c.State == State.Idle ? theme.Soft : theme.Ink(stColor, .17), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
             else Pair(from, wide - P(Edge), name, c.Name, theme.Text, small, c.Word, theme.Text, top + P(11), P(22));
             var about = c.Source == "" ? c.Main : $"{c.Main} · {c.Source}";
@@ -304,11 +304,11 @@ public static class Painter
                 g.DrawLine(ink, cx - r, cy + r, cx + r, cy - r);
                 to -= P(Cross);
             }
-            if (s.Seat is null) { Pair(x, to, title, s.Text, theme.Text, small, s.Time, Look.Of(s.State), y, P(20)); return; }
+            if (s.Seat is null) { Pair(x, to, title, s.Text, theme.Text, small, s.Time, theme.Ink(Look.Of(s.State)), y, P(20)); return; }
             var time = TextRenderer.MeasureText(g, s.Time, small, Size.Empty, TextFormatFlags.NoPadding).Width;
             var end = Math.Min(x + Wide(s.Text, title), to - time - P(8 + 14));
             TextRenderer.DrawText(g, s.Text, title, new Rectangle(x, y, end - x, P(20)), theme.Text, Left);
-            TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - time, y, time, P(20)), Look.Of(s.State), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - time, y, time, P(20)), theme.Ink(Look.Of(s.State)), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
             var (ax, ay, u) = (end + P(6), y + P(14), dpi / 96f);
             g.DrawLines(ink, [new PointF(ax + 1.5f * u, ay - 7 * u), new(ax + 7 * u, ay - 7 * u), new(ax + 7 * u, ay - 1.5f * u)]);
             g.DrawLine(ink, ax, ay, ax + 7 * u, ay - 7 * u);
@@ -457,7 +457,7 @@ public static class Painter
             var clock = Wide(s.Time, small);
             var end = to - clock - P(8);
             var name = Math.Min(Wide(called, title), end - x);
-            TextRenderer.DrawText(g, called, title, new Rectangle(x, y + P(3), name, P(18)), color, Left);
+            TextRenderer.DrawText(g, called, title, new Rectangle(x, y + P(3), name, P(18)), theme.Ink(color), Left);
             if (c.Model != "" && x + name + P(8) < end) TextRenderer.DrawText(g, c.Model, small, new Rectangle(x + name + P(8), y + P(3), end - x - name - P(8), P(18)), theme.Soft, Left);
             TextRenderer.DrawText(g, s.Time, small, new Rectangle(to - clock, y + P(3), clock, P(18)), theme.Soft, Left);
             TextRenderer.DrawText(g, c.Doing, small, new Rectangle(x, y + P(21), to - x, P(17)), theme.Text, Left);

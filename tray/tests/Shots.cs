@@ -37,10 +37,10 @@ static partial class Picture
                     using var window = new SettingsWindow(new() { Island = true, Notify = true }, Tools.All(), () => { }, new Hub(new(), "t"), [], page, places) { Opacity = 0, ShowInTaskbar = false };
                     window.Tell((180, 0.37, 0.52)); window.Show(); Shot(window, "settings-" + page.Replace(" ", "") + end);
                 }
-                foreach (var (name, text, isWhole) in new[] { ("short", "npm run build && npm test\n\ndescription: Build the page and run its tests", true), ("long", "file_path: C:\\work\\shop\\cart.ts\n\nnew_string:\n" + string.Join("\n", Enumerable.Range(1, 40).Select(i => $"  const line{i} = {i}")), true) })
+                foreach (var (name, text, isWhole) in new[] { ("short", "npm run build && npm test\n\ndescription: Build the page and run its tests", true), ("long", "file_path: C:\\work\\shop\\cart.ts\n\nnew_string:\n" + string.Join("\n", Enumerable.Range(1, 40).Select(i => $"  const line{i} = {i}")), true), ("named", "title: The cart total", true) })
                 {
                     var at = now;
-                    using var ask = new PermitWindow(new("Claude Code", name == "short" ? "Bash" : "Write", @"C:\work\shop", text, isWhole, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110)), () => at) { Opacity = 0, ShowInTaskbar = false };
+                    using var ask = new PermitWindow(new("Claude Code", name switch { "short" => "Bash", "named" => "mcp__plugin_company-tools_project-management__create_or_update_issue_with_comment", _ => "Write" }, @"C:\work\shop", text, isWhole, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110)), () => at) { Opacity = 0, ShowInTaskbar = false };
                     ask.Show(); at = now.AddSeconds(12); Wait(200); Shot(ask, $"ask-{name}{end}");
                 }
             }

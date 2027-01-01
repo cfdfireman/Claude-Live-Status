@@ -62,6 +62,9 @@ thing about it and how many others are at work. It moves along with the icons, a
 taskbar's buttons, nobody tells where those end: the pill then keeps its size, and can be dragged along the taskbar if it covers one. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
 only when you click it.
 
+Four small buttons stand at the foot of the list, and at the top of the open island: your Emberjar server in the browser, do not disturb for an hour,
+pin to the taskbar, and the settings. Press do not disturb or the pin again to undo it.
+
 The settings have four pages. The window opens on the one you had open last, and Ctrl and Tab goes through them:
 
 - **AI tools:** which AI tools to watch, and which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs, Cursor). Files
@@ -80,7 +83,10 @@ The settings have four pages. The window opens on the one you had open last, and
 - **General:** a notification and a tone, both off at first (if the plugin plays its own tone, you would hear both), with a switch for each kind: done, needs you,
   stopped with an error, may be stuck or full, and a usage limit that is used up or back. There is none for a session whose window is in front, unless you switch that off. "Do not disturb" keeps all of them quiet
   for an hour, until 8 in the morning, or until you switch it off. Also light
-  or dark colors or the same as Windows, the little figures, **Start with Windows**, off at first, and automatic updates.
+  or dark colors, the same as Windows, or the warm ones of Emberjar, the glass effect, the little figures, **Start with Windows**, off at first, and automatic updates.
+  **Glass effect** lets what is behind the list and the island shine through: "Frosted (Acrylic)", which it is at first, "Desktop tint (Mica)", "Clear glass" or "Off". Three
+  sliders set the opacity (75 to 95 %), the sheen and the edge rim, a small picture shows the result at once, and "Reset defaults" undoes it. Words get darker or
+  lighter as needed, so that they can be read over a white window as well as a black one.
   **Test with sample agents** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
   four agents, Codex, Copilot and Gemini, through every state in the table above. Press it again to stop. It writes sample session
   files to a temporary folder, which the app reads as it reads real ones, and removes them afterwards. No AI is used.
@@ -168,7 +174,7 @@ prove first that the address is its own. If https is switched off again, the app
 
 **Tasks from my server**, "Start AI tools on tasks" in the settings under Emberjar, off until you switch it on, lets your server's page (Emberjar 0.4.0 or later, with https) start Claude Code, Codex, Gemini CLI or Antigravity here on a task.
 You choose the tools and the projects, and a window asks before each one, with all that the tool will be told. It works in a copy of the project, a git worktree on the branch
-`emberjar/<task id>`, and nothing is merged. Your server sends the text of the task, never a command. For Antigravity its command line program `agy` is needed, which Android Studio brings along. Stop on your server's page, switching it off, or quitting the app ends the tool with all that it started.
+`emberjar/<task id>`, and nothing is merged. Your server sends the text of the task, never a command. For Antigravity its command line program `agy` is needed, which Android Studio brings along. Gemini CLI went into Antigravity: since June 18, 2026 it works only with a company's licence or a paid key, so it is listed only where it is installed. Stop on your server's page, switching it off, or quitting the app ends the tool with all that it started.
 What it wrote is kept in `%LOCALAPPDATA%\LiveStatusTray\tasks`. Your server gets how it goes, what it cost and the last it said.
 
 Sent are the states, models, programs, which AI tools are here and connected, when a tool talked to its model, and the names of projects, sessions, steps and agents, never what was said and no paths, except for docs for each prompt and the conversation history (both below).

@@ -1,0 +1,40 @@
+namespace LiveStatus;
+
+/// <summary>Words that are always there in full: what doesn't fit goes on in the next line, also where a name or a path has no spaces.</summary>
+public sealed class Words : Label
+{
+    const TextFormatFlags Whole = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
+
+    public Words() => (AutoSize, UseMnemonic) = (true, false);
+
+    /// <summary>The room these words take, at most so wide as they may be.</summary>
+    public override Size GetPreferredSize(Size proposed)
+    {
+        var most = MaximumSize.Width > 0 ? MaximumSize.Width : proposed.Width > 1 ? proposed.Width : int.MaxValue;
+        var need = TextRenderer.MeasureText(Text == "" ? " " : Text, Font, new(Math.Max(1, most - Padding.Horizontal), int.MaxValue), Whole);
+        return new(Math.Max(MinimumSize.Width, Math.Min(most, need.Width + Padding.Horizontal)), Math.Max(MinimumSize.Height, need.Height + Padding.Vertical));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var (high, r) = (GetPreferredSize(Size).Height - Padding.Vertical, ClientRectangle);
+        // In the middle where there is more room than it needs, as in a banner of one line.
+        var top = TextAlign == ContentAlignment.MiddleLeft ? Math.Max(Padding.Top, (r.Height - high) / 2) : Padding.Top;
+        TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(Padding.Left, top, r.Width - Padding.Horizontal, r.Height - top), ForeColor, Whole);
+    }
+}
+
+/// <summary>The colored head of a window that asks for a yes: who wants what. It grows with its words, so that nobody agrees to something that was cut off.</summary>
+public static class Banner
+{
+    public static TableLayoutPanel Of(string text, int wide, float size, Color edge, Color back)
+    {
+        var all = new TableLayoutPanel { Name = "Banner", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new(wide, 44), ColumnCount = 2, RowCount = 1, Margin = new(0, 0, 0, 10), Padding = new(12, 8, 12, 8), BackColor = back };
+        all.ColumnStyles.Add(new(SizeType.Absolute, 4));
+        all.ColumnStyles.Add(new(SizeType.Percent, 100));
+        all.RowStyles.Add(new(SizeType.Percent, 100));
+        all.Controls.Add(new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, MinimumSize = new(4, 28), Size = new(4, 28), BackColor = edge }, 0, 0);
+        all.Controls.Add(new Words { Text = Wish.Plain(text), Anchor = AnchorStyles.Left, Margin = Padding.Empty, MaximumSize = new(wide - 28, 0), Padding = new(10, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI Semibold", size) }, 1, 0);
+        return all;
+    }
+}

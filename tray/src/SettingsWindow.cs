@@ -342,7 +342,7 @@ public sealed class SettingsWindow : Form
             return (cell, bar, val);
         }
 
-        var (opCell, opBar, opVal) = Slider("Opacity", "Glass opacity", 35, 95, _settings.GlassOpacity, "How solid the glass tint is. Lower is more see-through; text stays sharp.", false);
+        var (opCell, opBar, opVal) = Slider("Opacity", "Glass opacity", Settings.LeastOpacity, 95, _settings.GlassOpacity, "How solid the glass is. Lower is more see-through. Text gets stronger with it, so that it can be read over any window.", false);
         var (shCell, shBar, shVal) = Slider("Sheen", "Glass sheen", 0, 100, _settings.GlassSheen, "Strength of the soft specular glass reflection across the top edge.", false);
         var (bdCell, bdBar, bdVal) = Slider("Edge rim", "Glass edge rim", 0, 100, _settings.GlassBorder, "Brightness of the frosted glass border around the list and island.", true);
         (GlassOpacity, GlassSheen, GlassBorder) = (opBar, shBar, bdBar);
@@ -466,8 +466,8 @@ public sealed class SettingsWindow : Form
             var isHttps = _settings.HubUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
             var isDark = Look.Current() != Look.Light;
             badge.Text = isHttps ? "HTTPS · Encrypted" : "HTTP · Unencrypted";
-            badge.ForeColor = isHttps ? Look.Of(State.Idle) : Look.Of(State.Waiting);
             badge.BackColor = isHttps ? (isDark ? Color.FromArgb(30, 52, 42) : Color.FromArgb(228, 245, 236)) : (isDark ? Color.FromArgb(58, 44, 24) : Color.FromArgb(253, 241, 217));
+            badge.ForeColor = Look.Ink(Look.Of(isHttps ? State.Idle : State.Waiting), badge.BackColor, isDark);
         }
         look.Tick += (_, _) =>
         {
@@ -582,6 +582,7 @@ public sealed class SettingsWindow : Form
         foreach (var a in Agent.All)
         {
             var isHere = a.Where() is not null;
+            if (a.IsRare && !isHere && !_settings.RunTools.Contains(a.Id)) continue;
             var box = Box(a.Name + (isHere ? "" : a.Needs == "" ? " (not found here)" : $" ({a.Needs} not found here)"), _settings.RunTools.Contains(a.Id), on => _settings.RunTools = Settings.With(_settings.RunTools, a.Id, !on), "May be started on tasks. It has to be connected with your server, to tell how the task goes.");
             (box.Name, box.Enabled) = ("Run-" + a.Id, isHere || box.Checked);
             boxes.Add(box);
@@ -736,7 +737,7 @@ public sealed class SettingsWindow : Form
             var h = Height;
             if (w < 10 || h < 10) return;
 
-            var theme = Look.Current();
+            var theme = Glass.Readable(Look.Current(), Look.Current().Back, _settings);
             var isDark = theme.Text.R > 128;
             var dpi = DeviceDpi;
             int P(float x) => Painter.Px(x, dpi);
@@ -788,7 +789,7 @@ public sealed class SettingsWindow : Form
                 using var pp = Painter.Rounded(pillR, P(7.5f));
                 using var pb = new SolidBrush(Color.FromArgb(isDark ? 42 : 28, Look.Of(State.Working)));
                 cg.FillPath(pb, pp);
-                TextRenderer.DrawText(cg, "working", sub, pillR, Look.Of(State.Working), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(cg, "working", sub, pillR, theme.Ink(Look.Of(State.Working), .17), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }, radius: P(9), rimState: State.None, clipRounded: true))
                 g.DrawImageUnscaled(cardBmp, cardX, cardY);
 

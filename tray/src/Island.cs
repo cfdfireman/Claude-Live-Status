@@ -11,7 +11,8 @@ namespace LiveStatus;
 /// </summary>
 public sealed class Island : Form
 {
-    const int High = 36, Narrow = 120, Widest = 380, Lid = 18;
+    const int High = 36, Narrow = 120, Widest = 380;
+    public const int Lid = 18;
     static readonly Look.Theme Black = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
     // Black on any Windows, as it always was, unless light or Emberjar warm was asked for.
     Look.Theme Theme => _settings.IslandDocked ? Look.OfTaskbar(Black) : Look.Choice == "emberjar" ? Look.WarmPill : Look.Choice == "light" ? Look.Light : Black;
@@ -253,6 +254,7 @@ public sealed class Island : Form
         var wide = Steady(widths[form], Math.Max(room, widths[form]));
         var isDark = Theme.Text.R > 128;
         var pillFill = Look.Choice == "emberjar" ? Theme.Back : isDark ? TaskbarDarkPill : Color.FromArgb(255, 255, 255);
+        var theme = Glass.Readable(Theme, pillFill, _settings);
         return Glass.Render(wide, tall, pillFill, _settings, isDark, dpi, g =>
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -271,9 +273,9 @@ public sealed class Island : Form
                     using var bp = Painter.Rounded(badgeR, P(8));
                     using var bb = new SolidBrush(Color.FromArgb(isDark ? 48 : 30, Look.Of(state)));
                     g.FillPath(bb, bp);
-                    TextRenderer.DrawText(g, word, font, badgeR, Look.Of(state), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    TextRenderer.DrawText(g, word, font, badgeR, theme.Ink(Look.Of(state), .19), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 }
-                else TextRenderer.DrawText(g, word, font, new Rectangle(x, 0, w, tall), i == 1 && state <= State.Working ? Theme.Soft : Theme.Text, Painter.Left);
+                else TextRenderer.DrawText(g, word, font, new Rectangle(x, 0, w, tall), i == 1 && state <= State.Working ? theme.Soft : theme.Text, Painter.Left);
                 x += w;
             }
         }, radius: tall / 2f, rimState: state, clipRounded: true);
@@ -314,21 +316,22 @@ public sealed class Island : Form
         var tall = _isOpen ? _sizing?.Height ?? Sizer.High(_settings, P(Lid) + whole, Math.Max(200, screen.Height - P(16)), dpi) : Pill(dpi);
         _scroll = _isOpen ? Math.Clamp(_scroll, 0, Math.Max(0, whole - (tall - P(Lid)))) : 0;
         var topState = _cards.Length == 0 ? State.None : _cards.Max(c => c.State);
-        var isDark = Theme.Text.R > 128;
+        var theme = Glass.Readable(Theme, Theme.Back, _settings);
+        var isDark = theme.Text.R > 128;
         var radius = _isOpen ? P(18) : tall / 2f;
-        return Glass.Render(wide, tall, Theme.Back, _settings, isDark, dpi, g =>
+        return Glass.Render(wide, tall, theme.Back, _settings, isDark, dpi, g =>
         {
             if (_isOpen)
             {
-                Painter.Draw(g, _cards, Theme, wide, P(Lid) - _scroll, dpi, _step, _hoverKey);
-                Painter.Bar(g, Theme, new(0, P(Lid), wide - P(2), tall - P(Lid) - P(16)), whole - P(16), _scroll, dpi);
-                using (var lid = new SolidBrush(Theme.Back)) g.FillRectangle(lid, 0, 0, wide, P(Lid));
-                using var arrow = new Pen(Theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                Painter.Draw(g, _cards, theme, wide, P(Lid) - _scroll, dpi, _step, _hoverKey);
+                Painter.Bar(g, theme, new(0, P(Lid), wide - P(2), tall - P(Lid) - P(16)), whole - P(16), _scroll, dpi);
+                using (var lid = new SolidBrush(theme.Back)) g.FillRectangle(lid, 0, 0, wide, P(Lid));
+                using var arrow = new Pen(theme.Soft, 1.8f * dpi / 96f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 // It points to where the list goes when it closes.
                 var (foot, tip) = GrowsUp ? (P(7), P(12)) : (P(12), P(7));
                 g.DrawLines(arrow, [new Point(wide / 2 - P(7), foot), new(wide / 2, tip), new(wide / 2 + P(7), foot)]);
-                Painter.DrawQuickBar(g, Theme, new Rectangle(0, 0, wide, P(Lid)), dpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.IslandDocked, _hoverKey);
+                Painter.DrawQuickBar(g, theme, new Rectangle(0, 0, wide, P(Lid)), dpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.IslandDocked, _hoverKey);
             }
             else
             {
@@ -342,9 +345,9 @@ public sealed class Island : Form
                     }
                     else Look.Sign(g, s.State, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
                     x += Before(s.Name);
-                    TextRenderer.DrawText(g, s.Name, name, new Rectangle(x, 0, w, tall), Theme.Text, Painter.Left);
+                    TextRenderer.DrawText(g, s.Name, name, new Rectangle(x, 0, w, tall), theme.Text, Painter.Left);
                     x += w;
-                    if (s.About != "") TextRenderer.DrawText(g, s.About, small, new Rectangle(x + P(8), 0, wide - P(14) - x - P(8), tall), s.State is State.Waiting or State.Maybe ? Look.Of(s.State) : Theme.Soft, Painter.Left);
+                    if (s.About != "") TextRenderer.DrawText(g, s.About, small, new Rectangle(x + P(8), 0, wide - P(14) - x - P(8), tall), s.State is State.Waiting or State.Maybe ? theme.Ink(Look.Of(s.State)) : theme.Soft, Painter.Left);
                     x += P(14);
                 }
                 if (parts.Count == 1 && parts[0].s.State == State.Working && ProgressOf(CardOf(parts[0].s.Name)) is { } share)
@@ -354,7 +357,7 @@ public sealed class Island : Form
                     var bh = P(2.5f);
                     var by = tall - P(3.5f);
                     using var railP = Painter.Rounded(new RectangleF(inset, by, bw, bh), bh / 2f);
-                    using var rail = new SolidBrush(Color.FromArgb(isDark ? 36 : 26, Theme.Soft));
+                    using var rail = new SolidBrush(Color.FromArgb(isDark ? 36 : 26, theme.Soft));
                     g.FillPath(rail, railP);
                     using var fillP = Painter.Rounded(new RectangleF(inset, by, Math.Max(P(5), (float)(bw * Math.Clamp(share, 0.04, 1))), bh), bh / 2f);
                     using var fill = new SolidBrush(Look.Of(State.Working));

@@ -66,15 +66,12 @@ public sealed class PermitWindow : Form
         var all = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new(18, 14, 18, 14) };
         Label Say(string text, Font? font = null)
         {
-            var l = new Label { Text = Wish.Plain(text), AutoSize = true, MaximumSize = new(500, 0), Margin = new(0, 0, 0, 8), UseMnemonic = false };
+            var l = new Words { Text = Wish.Plain(text), MaximumSize = new(500, 0), Margin = new(0, 0, 0, 8) };
             if (font is not null) l.Font = font;
             all.Controls.Add(l);
             return l;
         }
-        var banner = new Panel { Size = new(500, 44), Margin = new(0, 0, 0, 10), BackColor = isDark ? Color.FromArgb(56, 42, 24) : Color.FromArgb(253, 242, 220), Padding = new(12, 8, 12, 8) };
-        banner.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 4, BackColor = LiveStatus.Look.Of(State.Waiting) });
-        banner.Controls.Add(new Label { Text = Wish.Plain($"PERMISSION  ·  {plea.By} wants to use {plea.Tool}"), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new(10, 0, 0, 0), Font = new Font("Segoe UI Semibold", 11), UseMnemonic = false });
-        all.Controls.Add(banner);
+        all.Controls.Add(Banner.Of($"PERMISSION  ·  {plea.By} wants to use {plea.Tool}", 500, 11, LiveStatus.Look.Of(State.Waiting), isDark ? Color.FromArgb(56, 42, 24) : Color.FromArgb(253, 242, 220)));
         Say(plea.Folder == "" ? "It did not say in which folder." : $"In: {plea.Folder}");
         What = new()
         {

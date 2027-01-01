@@ -6,6 +6,14 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.25.0:
+
+- **Glass:** the list and the island let what is behind them shine through, frosted at first. Choose the kind and how strong it is in the settings under General, or switch it off there. Words stay readable over light and dark windows.
+- **Four quick buttons** at the foot of the list and at the top of the open island: your Emberjar server, do not disturb for an hour, pin to the taskbar, and the settings.
+- **The colors of Emberjar:** choose "Emberjar warm" under Colors.
+- **Windows that ask for your yes show every word.** Long names of tools, folders and credentials are no longer cut off.
+- **Gemini CLI** is offered for tasks only where it is installed. Google moved it into Antigravity, and private accounts can no longer use it.
+
 New in 0.24.0:
 
 - **Gemini CLI and Antigravity can work on tasks from your server,** like Claude Code and Codex. Tick them in the settings under Emberjar, below "Start AI tools on tasks". Gemini CLI may only edit files. Antigravity also runs commands, in its sandbox and without the network; it needs its command line program `agy`, which Android Studio brings along.

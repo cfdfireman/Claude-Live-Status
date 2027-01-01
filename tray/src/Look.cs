@@ -6,7 +6,33 @@ namespace LiveStatus;
 /// <summary>Colors and the drawn tray icon.</summary>
 public static class Look
 {
-    public sealed record Theme(Color Back, Color Text, Color Soft, Color Line);
+    public sealed record Theme(Color Back, Color Text, Color Soft, Color Line)
+    {
+        /// <summary>What words stand on at the worst: what is behind the glass can shine through. Without glass this is Back.</summary>
+        public Color Under { get => field.A == 0 ? Back : field; init; }
+        /// <summary>A color for words, changed just as much as it takes to be read here. On a patch of its own color, tint says how strong that is.</summary>
+        public Color Ink(Color color, double tint = 0) => Look.Ink(color, Mix(Under, color, tint), Text.R > 128);
+    }
+    /// <summary>The contrast that small words need (WCAG 2.2, 1.4.3).</summary>
+    public const double Enough = 4.5;
+    public static Color Ink(Color color, Color on, bool isDark)
+    {
+        var (c, part) = (color, 0.0);
+        while (Contrast(c, on) < Enough && part < 1) c = Mix(color, isDark ? Color.White : Color.Black, part += .05);
+        return c;
+    }
+    public static Color Mix(Color a, Color b, double part)
+    {
+        int One(int x, int y) => (int)Math.Round(x + (y - x) * Math.Clamp(part, 0, 1));
+        return Color.FromArgb(One(a.R, b.R), One(a.G, b.G), One(a.B, b.B));
+    }
+    public static double Contrast(Color a, Color b)
+    {
+        static double One(int v) => v / 255.0 is var s && s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
+        static double Light(Color c) => .2126 * One(c.R) + .7152 * One(c.G) + .0722 * One(c.B);
+        var (x, y) = (Light(a) + .05, Light(b) + .05);
+        return x > y ? x / y : y / x;
+    }
     public static readonly Theme Light = new(Color.FromArgb(250, 249, 246), Color.FromArgb(28, 27, 25), Color.FromArgb(103, 100, 94), Color.FromArgb(226, 223, 216));
     public static readonly Theme Dark = new(Color.FromArgb(38, 37, 35), Color.FromArgb(242, 240, 235), Color.FromArgb(170, 166, 158), Color.FromArgb(62, 60, 57));
     /// <summary>Optional warm plum-espresso palette matching Emberjar's web UI.</summary>

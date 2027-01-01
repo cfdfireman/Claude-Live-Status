@@ -1982,6 +1982,7 @@ Test("a question for permission: all of it is shown, and nothing in it can pass 
     foreach (var bad in new[] { "\u202E", "\u200B", "\0", "\r", "\u2028", "\u001b[2K" }) Same(false, Words(new { command = "x" + bad + "y" }).Contains(bad[0]), $"{(int)bad[0]:x}");
     Same("It did not say for what.|It did not say for what.|text", string.Join("|", Words(null), Words(new { }), Words("text")));
     var large = Permit.Read(Asks(ByClaude(new { command = new string('a', 30_000) })), 0)!; Same((20_000, false), (large.Text.Length, large.IsWhole));
+    var named = Permit.Read(Asks(ByClaude(new { command = "x" }, new string('t', 5000))), 0)!; Same((301, false), (named.Tool.Length, named.IsWhole), "a name nobody could read whole");
     var claude = Permit.Read(Asks(ByClaude(new { command = "x" })), 0)!; Same(("Claude Code", "Bash", @"C:\work\shop", true, Permit.ForClaude, Apps.Desktop), (claude.By, claude.Tool, claude.Folder, claude.IsWhole, claude.Patience, claude.Seat.App));
     var codex = Permit.Read(Asks(new { hook_event_name = "PermissionRequest", tool_name = "apply_patch", turn_id = "t", tool_input = new { command = "p" } }), 0)!; Same(("Codex", Permit.ForCodex), (codex.By, codex.Patience));
     // What this app does not answer: questions that want words, other moments, and what is no such question.
@@ -2045,6 +2046,24 @@ Test("the list and the island say what a click does, where the pointer rests", (
     string Hint(Control on) => ((Hint)on.GetType().GetField("_hint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(on)!).Says;
     Picture.Mouse(popup, "Move", new(40, y)); Same(("Goes to the window this runs in.", Cursors.Hand), (Hint(popup), popup.Cursor)); Picture.Mouse(popup, "Move", new(popup.Width - 22, y)); Same("Puts it away until something new happens in it.", Hint(popup)); Picture.Mouse(popup, "Move", new(60, 20)); Same("", Hint(popup));
     Picture.Mouse(island, "Move", new(40, y + Painter.Px(18, island.DeviceDpi))); Same("Goes to the window this runs in.", Hint(island)); Picture.Mouse(island, "Move", new(40, 3)); Same("", Hint(island));
+}));
+Test("windows that ask for a yes: no name, path or reason is cut off, however long, with and without spaces, at any scaling", () => Picture.OnScreen(() =>
+{
+    string[] tools = ["Bash", "mcp__claude-in-chrome__browser_batch", "mcp__plugin_claude-platform_docs__search_docs", "mcp__" + new string('w', 120), "one two " + string.Concat(Enumerable.Repeat("three four ", 24))];
+    foreach (var (tool, i) in tools.Select((t, i) => (t, i)))
+        foreach (var dpi in new[] { 96, 144 })
+        {
+            using var w = new PermitWindow(new("Claude Code", tool, @"C:\" + string.Concat(Enumerable.Repeat("averylongfoldername", 2 + 4 * i)), "x", true, new(Apps.Terminal, 1), TimeSpan.FromSeconds(110)), () => NOW) { Opacity = 0, ShowInTaskbar = false };
+            w.Show(); if (dpi != 96) Picture.ScaleTo(w, dpi); Application.DoEvents();
+            Same("", Picture.CutOff(w), $"{tool} at {dpi}"); var banner = Picture.All(w).Single(c => c.Name == "Banner");
+            Same((true, true), (Picture.All(banner).OfType<Words>().Single().Text.EndsWith(tool.Trim()) || tool.EndsWith(' '), i == 0 ? banner.Height < 50 * dpi / 96 : banner.Height > 50 * dpi / 96), $"{tool} at {dpi}: {banner.Height}");
+        }
+    // The last of them is really painted, in the last line.
+    using var words = new Words { Text = "first " + new string('x', 90) + " last", MaximumSize = new(200, 0), Font = new("Segoe UI", 10), BackColor = Color.White, ForeColor = Color.Black }; words.Size = words.GetPreferredSize(Size.Empty);
+    using var image = new Bitmap(words.Width, words.Height); words.DrawToBitmap(image, new(Point.Empty, image.Size));
+    var line = TextRenderer.MeasureText("last", words.Font).Height; bool Ink(int from, int to) => Enumerable.Range(from, to - from).Any(y => Enumerable.Range(0, image.Width).Any(x => image.GetPixel(x, y).R < 100));
+    Same((true, true, true), (words.Height >= 3 * line, Ink(0, line), Ink(words.Height - line, words.Height)));
+    words.Text = ""; Same(true, words.GetPreferredSize(Size.Empty).Height > 0, "an empty line keeps its room"); words.MaximumSize = Size.Empty; words.Text = "a b"; Same(line, words.GetPreferredSize(Size.Empty).Height);
 }));
 Test("the window for a permission: no yes before all was seen, none by a key, and none by a click that came too soon", () => Picture.OnScreen(() =>
 {
@@ -3854,6 +3873,7 @@ Test("tools on tasks: the window shows all that the tool is told, and what was a
         var said = string.Join("\n", Picture.All(w).Select(c => c.Text)); foreach (var part in new[] { "Start Claude Code", "Sum it", "C:\\shop", "2 changed files in your folder are not committed" }) Same(true, said.Contains(part), part);
         Same((3, false, true), (w.What.Lines.Length, w.What.Text.Contains('\u202E'), w.What.ReadOnly)); Same(true, w.ActiveControl == w.No, "a stray key starts nothing"); Same(false, w.Said.IsCompleted); w.Once.PerformClick(); Same("once, at this computer", w.Said.Result.How); Same(false, hours.Has(Job()));
     }
+    using (var w = Open(Job(unsaved: 12, folder: "C:\\" + new string('f', 180)))) Same("", Picture.CutOff(w));
     using (var w = Open(Job(unsaved: 1))) { Same(true, Picture.All(w).Any(c => c.Text.Contains("1 changed file in your folder is not committed"))); w.No.PerformClick(); Same(null, w.Said.Result.How); }
     using (var w = Open(Job())) { Same(false, Picture.All(w).Any(c => c.Text.Contains("not committed"))); w.Close(); Same(null, w.Said.Result.How); }
     using (var w = Open(Job())) { w.Hour.PerformClick(); Same("for an hour, at this computer", w.Said.Result.How); }
@@ -3868,9 +3888,11 @@ Test("tools on tasks: the settings window switches it on, and takes only project
     T Of<T>(Func<T, bool> which) where T : Control => Picture.All(w).OfType<T>().Single(which); void Add(string at) { var adding = w.AddProject(at); Picture.Wait(8000, () => adding.IsCompleted); Same(true, adding.IsCompletedSuccessfully); }
     var on = Of<CheckBox>(b => b.Text == "Start AI tools on tasks"); Same((false, false, 1), (on.Checked, s.Runs, s.RunMost)); on.Checked = true; Same(true, s.Runs); on.Checked = false; Same(false, s.Runs); on.Checked = true;
     var claude = Of<CheckBox>(b => b.Name == "Run-claude"); claude.Checked = true; Same("claude", string.Join(' ', s.RunTools)); claude.Checked = false; Same(0, s.RunTools.Length);
-    Same("Claude Code|Codex|Gemini CLI|Antigravity", string.Join('|', Picture.All(w).OfType<CheckBox>().Where(b => b.Name.StartsWith("Run-")).OrderBy(b => b.Top).ThenBy(b => b.Left).Select(b => b.Text.Replace(" (not found here)", "").Replace(" (agy not found here)", ""))));
+    // Gemini CLI only where it is there, or was ticked when it was.
+    var hasGemini = Agent.All.Single(a => a.Id == "gemini").Where() is not null; Same(hasGemini ? "Claude Code|Codex|Gemini CLI|Antigravity" : "Claude Code|Codex|Antigravity", string.Join('|', Picture.All(w).OfType<CheckBox>().Where(b => b.Name.StartsWith("Run-")).OrderBy(b => b.Top).ThenBy(b => b.Left).Select(b => b.Text.Replace(" (not found here)", "").Replace(" (agy not found here)", ""))));
     string Missing(string id) { var (a, b) = (Agent.All.Single(a => a.Id == id), Of<CheckBox>(b => b.Name == "Run-" + id)); return a.Where() is null ? b.Text[a.Name.Length..] : b.Text == a.Name ? id == "antigravity" ? " (agy not found here)" : " (not found here)" : b.Text; }
     Same((" (not found here)", " (agy not found here)"), (Missing("codex"), Missing("antigravity")), "which program is missing");
+    var had = new Settings { HubUrl = "https://jar", HubToken = "t", Runs = true, RunTools = ["gemini"] }; using (var old = new SettingsWindow(had, Tools.All(), () => { }, new Hub(had, "t", new FakeWeb()), [], SettingsWindow.Server) { Opacity = 0, ShowInTaskbar = false }) { old.Show(); var tick = Picture.All(old).OfType<CheckBox>().Single(b => b.Name == "Run-gemini"); Same((true, true), (tick.Checked, tick.Enabled), "it can still be switched off"); tick.Checked = false; Same(0, had.RunTools.Length); }
     Of<ComboBox>(c => c.AccessibleName == "Tasks at once").SelectedIndex = 2; Same(3, s.RunMost);
     var at = Path.Combine(temp, "for-tasks"); Directory.CreateDirectory(at); Add(at); Same(true, w.TaskWord.Text.StartsWith("Git can't")); Same(0, s.RunFolders.Length);
     foreach (var args in new[] { new[] { "init", "-q" }, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"] }) Same(0, Git.Ask(at, args).Result.Code);
@@ -3912,15 +3934,82 @@ Test("Emberjar warm theme, quick-action bar and server security badge", () => Pi
         Same(4, w.Colors.Items.Count);
     }
 }));
+Test("the four buttons in the list and on the island: each does what it says, and only when it is hit", () => Picture.OnScreen(() =>
+{
+    string[] ids = ["hub", "quiet", "pin", "settings"]; var (pressed, quick) = (new List<string>(), Painter.Quick); Painter.Quick = pressed.Add;
+    Point On(Rectangle area, string id, int dpi) => Enumerable.Range(area.Left, area.Width).SelectMany(x => Enumerable.Range(area.Top, area.Height).Select(y => new Point(x, y))).Where(p => Painter.QuickAt(area, p, dpi) == "quick:" + id).ToArray() is { Length: > 100 } all ? all[all.Length / 2] : throw new Exception($"{id} can't be hit");
+    Card[] cards = [Cards.Of("Claude", true, [new("", "m", Turn.Running, NOW) { Folder = "shop", Id = "1" }], NOW)];
+    string Hint(Control on) => ((Hint)on.GetType().GetField("_hint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(on)!).Says;
+    try
+    {
+        using (var popup = new Popup(new()) { Opacity = 0, InUse = () => IntPtr.Zero, IsClicked = () => false })
+        {
+            popup.Tell(cards); popup.ShowAt(new(600, 500));
+            foreach (var id in ids) { var at = On(popup.BarRect, id, popup.DeviceDpi); Picture.Mouse(popup, "Move", at); Same((Painter.HintOf("quick:" + id), Cursors.Hand), (Hint(popup), popup.Cursor)); foreach (var what in new[] { "Down", "Up", "Click" }) Picture.Mouse(popup, what, at); popup.Refresh(); }
+            Same("hub quiet pin settings", string.Join(' ', pressed)); pressed.Clear();
+            Picture.Mouse(popup, "Click", new(30, popup.BarRect.Top + 8)); Same(0, pressed.Count, "beside them"); Same("", Painter.QuickAt(popup.BarRect, new(popup.BarRect.Right - 20, popup.BarRect.Top - 5), 96));
+        }
+        using var island = new Island(new() { Island = true, IslandYields = false }, null) { Pointer = () => new(-5000, -5000) }; island.Opened().Tell(cards); var lid = new Rectangle(0, 0, island.Width, Painter.Px(Island.Lid, island.DeviceDpi));
+        foreach (var id in ids) { var at = On(lid, id, island.DeviceDpi); Picture.Mouse(island, "Move", at); Same(Painter.HintOf("quick:" + id), Hint(island)); island.Click(at.Y, at.X); Same(true, island.IsOpen, $"{id} leaves it open"); }
+        Same("hub quiet pin settings", string.Join(' ', pressed)); pressed.Clear(); island.Click(5, island.Width / 2); Same((false, 0), (island.IsOpen, pressed.Count), "the lid beside them still shuts it");
+    }
+    finally { Painter.Quick = quick; }
+}));
+Test("the four buttons do it: your server, an hour of quiet, the pin and the settings", () => Picture.OnScreen(() =>
+{
+    var (quick, browse, opened) = (Painter.Quick, Saving.Browse, new List<string>()); Saving.Browse = opened.Add;
+    try
+    {
+        new Settings().Save();
+        using (var tray = new Tray())
+        {
+            tray.Quick("quiet"); var until = Settings.Load().QuietUntil; Same(true, until > DateTimeOffset.UtcNow.AddMinutes(58) && until < DateTimeOffset.UtcNow.AddMinutes(61)); tray.Quick("quiet"); Same(null, Settings.Load().QuietUntil, "a second press ends it");
+            tray.Quick("pin"); Same((true, true), (Settings.Load().Island, Settings.Load().IslandDocked)); tray.Quick("pin"); Same((true, false), (Settings.Load().Island, Settings.Load().IslandDocked), "it floats again");
+            tray.Quick("nothing known"); Same(null, tray.Window);
+            tray.Quick("hub"); Same((true, 0), (tray.Window is { Page: SettingsWindow.Server }, opened.Count), "no server yet: where to connect one"); tray.Window!.Close();
+            tray.Quick("settings"); Same(true, tray.Window is { IsDisposed: false }); tray.Window!.Close(); tray.ExitThread();
+        }
+        new Settings { HubUrl = "http://127.0.0.1:9", HubToken = "k" }.Save();
+        using (var tray = new Tray()) { Painter.Press("quick:hub", null); Same((1, true), (opened.Count, opened[0].StartsWith("http://127.0.0.1:9"))); tray.ExitThread(); }
+    }
+    finally { (Painter.Quick, Saving.Browse) = (quick, browse); new Settings().Save(); }
+}));
+Test("glass: every word can be read, whatever is behind it, at any opacity and in all colors", () => Picture.OnScreen(() =>
+{
+    var black = new Look.Theme(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
+    State[] states = [State.Idle, State.Working, State.Maybe, State.Waiting, State.Error];
+    foreach (var theme in new[] { Look.Light, Look.Dark, Look.Warm, Look.WarmPill, black })
+        foreach (var kind in new[] { "off", "clear", "acrylic" })
+            foreach (var (opacity, sheen) in new[] { (0, 100), (75, 0), (78, 45), (95, 100) })
+            {
+                var s = new Settings { Glass = kind, GlassOpacity = opacity, GlassSheen = sheen, GlassBorder = 0 }; var isDark = theme.Text.R > 128; var seen = Glass.Readable(theme, theme.Back, s);
+                // As it is really painted: nothing but the glass, looked at where words stand, over white, black and gray.
+                // The lower half has a session's card on it.
+                using var bare = Glass.Render(60, 100, theme.Back, s, isDark, 96, g => { using var card = new SolidBrush(Color.FromArgb(isDark ? 22 : 12, theme.Text)); g.FillRectangle(card, 0, 50, 60, 50); });
+                foreach (var y in new[] { 20, 40, 60, 90 })
+                    foreach (var behind in new[] { Color.White, Color.Black, Color.Gray })
+                    {
+                        var on = Over(bare, 30, y, behind);
+                        foreach (var (what, c) in states.Select(x => ($"{x}", seen.Ink(Look.Of(x)))).Concat([("text", seen.Text), ("soft", seen.Soft), ("trade", seen.Ink(Look.OfTrade("tester", isDark)))]))
+                            Same(true, Look.Contrast(c, on) >= 4.4, $"{what} of {theme.Back} {kind} {opacity} % sheen {sheen} at {y} over {behind.Name}: {Look.Contrast(c, on):0.00}");
+                    }
+                // Loud words stay louder than quiet ones, or as loud.
+                Same(true, Look.Contrast(seen.Text, seen.Under) >= Look.Contrast(seen.Soft, seen.Under), $"{theme.Back} {opacity}");
+            }
+    static Color Over(Bitmap from, int x, int y, Color behind) { using var on = new Bitmap(1, 1); using (var g = Graphics.FromImage(on)) { g.Clear(behind); g.DrawImage(from, new Rectangle(0, 0, 1, 1), x, y, 1, 1, GraphicsUnit.Pixel); } return on.GetPixel(0, 0); }
+    // Where it can be read already nothing changes, and the numbers are those of the standard.
+    Same(Color.FromArgb(28, 27, 25), Glass.Readable(Look.Light, Look.Light.Back, new() { Glass = "off" }).Text); Same((21.0, 1.0), (Math.Round(Look.Contrast(Color.White, Color.Black), 2), Look.Contrast(Color.Gray, Color.Gray)));
+    Same(true, Look.Contrast(Look.Of(State.Waiting), Look.Light.Back) < 3 && Look.Contrast(Look.Light.Ink(Look.Of(State.Waiting)), Look.Light.Back) >= Look.Enough, "yellow on white");
+}));
 Test("glass effect: settings clamp, translucent background with crisp text, and live controls in Settings", () => Picture.OnScreen(() =>
 {
     var parsed = Settings.Read("{\"Glass\":\"mica\",\"GlassOpacity\":20,\"GlassSheen\":150,\"GlassBorder\":-5}");
-    Same(("mica", 35, 100, 0), (parsed.Glass, parsed.GlassOpacity, parsed.GlassSheen, parsed.GlassBorder));
+    Same(("mica", 75, 100, 0), (parsed.Glass, parsed.GlassOpacity, parsed.GlassSheen, parsed.GlassBorder));
     Same("acrylic", Settings.Read("{\"Glass\":\"frosted\"}").Glass);
     Same(("acrylic", 78, 45, 50), (new Settings().Glass, new Settings().GlassOpacity, new Settings().GlassSheen, new Settings().GlassBorder));
 
     // Glass on: background is translucent (matching GlassOpacity), while bright text stays crisp & opaque.
-    var glassOn = new Settings { Island = true, Glass = "acrylic", GlassOpacity = 65, GlassSheen = 50, GlassBorder = 60 };
+    var glassOn = new Settings { Island = true, Glass = "acrylic", GlassOpacity = 75, GlassSheen = 50, GlassBorder = 60 };
     var glassOff = new Settings { Island = true, Glass = "off" };
     Card[] one = [Cards.Of("Claude", true, [new("Terminal", "opus", Turn.Running, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow)];
     using (var islOn = new Island(glassOn, null))
@@ -3944,10 +4033,11 @@ Test("glass effect: settings clamp, translucent background with crisp text, and 
     using var w = new SettingsWindow(s, Tools.All(), () => changes++, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.General) { Opacity = 0, ShowInTaskbar = false };
     w.Show();
     Same((1, 78, 45, 50, true), (w.GlassStyle.SelectedIndex, w.GlassOpacity.Value, w.GlassSheen.Value, w.GlassBorder.Value, w.GlassOpacity.Enabled));
-    w.GlassOpacity.Value = 55;
+    Same((75, 95), (w.GlassOpacity.Minimum, w.GlassOpacity.Maximum), "no less than what can be read");
+    w.GlassOpacity.Value = 85;
     w.GlassSheen.Value = 80;
     w.GlassBorder.Value = 25;
-    Same((55, 80, 25), (s.GlassOpacity, s.GlassSheen, s.GlassBorder));
+    Same((85, 80, 25), (s.GlassOpacity, s.GlassSheen, s.GlassBorder));
     Same(true, changes >= 3, "sliders notify live");
     w.GlassStyle.SelectedIndex = 0; // Off
     Same(("off", false, false, false), (s.Glass, w.GlassOpacity.Enabled, w.GlassSheen.Enabled, w.GlassBorder.Enabled));

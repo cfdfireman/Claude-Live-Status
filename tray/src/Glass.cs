@@ -16,6 +16,28 @@ public static class Glass
     public static byte BaseAlpha(Settings settings) =>
         !IsOn(settings) ? (byte)255 : (byte)Math.Clamp((int)Math.Round(settings.GlassOpacity * 255.0 / 100.0), 80, 245);
 
+    /// <summary>
+    /// The same colors, with words that can be read whatever is behind the glass: a white window behind a dark list, or a black one behind a light list.
+    /// fill is what the glass is tinted with.
+    /// </summary>
+    public static Look.Theme Readable(Look.Theme theme, Color fill, Settings settings)
+    {
+        var isDark = theme.Text.R > 128;
+        var under = fill;
+        if (IsOn(settings))
+        {
+            under = Look.Mix(isDark ? Color.White : Color.Black, fill, BaseAlpha(settings) / 255.0);
+            // The sheen lies on top of it, and makes a dark one lighter still.
+            if (isDark) under = Look.Mix(under, Color.White, 10 / 255.0 * settings.GlassSheen / 100);
+        }
+        // The cards of the sessions and the line under the pointer come a little closer to the words.
+        under = Look.Mix(under, theme.Text, isDark ? .09 : .05);
+        var seen = theme with { Under = under };
+        var (text, soft) = (seen.Ink(theme.Text), seen.Ink(theme.Soft));
+        // Quiet words never louder than the others.
+        return seen with { Text = text, Soft = Look.Contrast(soft, under) > Look.Contrast(text, under) ? text : soft };
+    }
+
     /// <summary>Applies or removes native DWM backdrop blur and frame extension on a non-layered window (Popup).</summary>
     public static void ApplyBackdrop(IntPtr handle, Settings settings, bool isDark)
     {
@@ -76,7 +98,7 @@ public static class Glass
     /// <summary>
     /// Renders GDI/GDI+ content onto a 32-bit premultiplied ARGB glass bitmap.
     /// Pixels matching <paramref name="baseColor"/> receive the glass tint opacity; foreground text, icons
-    /// and cards ramp smoothly up to full opacity so ClearType text stays sharp with zero transparency holes.
+    /// and cards ramp smoothly up to full opacity, so that text stays sharp and has no holes.
     /// </summary>
     public static Bitmap Render(int wide, int tall, Color baseColor, Settings settings, bool isDark, int dpi, Action<Graphics> draw, float radius = 0, State rimState = State.None, bool clipRounded = false)
     {
@@ -210,6 +232,8 @@ public static class Glass
         finally { image.UnlockBits(data); }
     }
 
+    // How far a letter is from the tint, about. A pixel that is halfway there is the soft edge of one: half letter, half glass.
+    const int Solid = 180;
     static void ApplyTintAlpha(Bitmap image, Color baseColor, byte baseAlpha)
     {
         var all = new Rectangle(Point.Empty, image.Size);
@@ -223,12 +247,15 @@ public static class Glass
             {
                 int b = bytes[i], g = bytes[i + 1], r = bytes[i + 2];
                 var diff = Math.Max(Math.Abs(r - br), Math.Max(Math.Abs(g - bg), Math.Abs(b - bb)));
-                var a = Math.Min(255, baseAlpha + diff * 3);
-                if (a < 255)
+                var part = Math.Min(Solid, diff);
+                // What of this pixel is glass lets the background through, and takes as much of the tint away.
+                var gone = (255 - baseAlpha) * (Solid - part) / Solid;
+                var a = 255 - gone;
+                if (gone > 0)
                 {
-                    bytes[i] = (byte)(b * a / 255);
-                    bytes[i + 1] = (byte)(g * a / 255);
-                    bytes[i + 2] = (byte)(r * a / 255);
+                    bytes[i] = (byte)Math.Clamp(b - bb * gone / 255, 0, a);
+                    bytes[i + 1] = (byte)Math.Clamp(g - bg * gone / 255, 0, a);
+                    bytes[i + 2] = (byte)Math.Clamp(r - br * gone / 255, 0, a);
                 }
                 bytes[i + 3] = (byte)a;
             }
