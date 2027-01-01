@@ -476,6 +476,7 @@ public sealed class SettingsWindow : Form
             boxes.Add(box);
         }
         Grid(more, 2, boxes);
+        foreach (var a in Agent.All.Where(a => a.Needs != "" && a.Where() is null)) Line(more, $"{a.Name} needs {a.Needs}", 0);
         var most = Choice("Tasks at once", 60, "1", "2", "3", "4");
         Tips.SetToolTip(most, "So many AI tools work on tasks here at the same time, at most.");
         Follow(most, _settings.RunMost - 1, n => _settings.RunMost = n + 1);
