@@ -233,14 +233,14 @@ public sealed class SettingsWindow : Form
     void AddIsland(TableLayoutPanel page)
     {
         var hides = Box("Hide it while nothing is working", _settings.IslandHides, on => _settings.IslandHides = on, "It comes back by itself as soon as a tool starts working.");
-        var docks = Box("Pin it to the taskbar", _settings.IslandDocked, on => { if (on != _settings.IslandDocked) (_settings.IslandDocked, _settings.IslandDockX) = (on, null); }, "It then sits on the taskbar. Drag it along the taskbar to move it.");
+        var docks = Box("Pin it to the taskbar", _settings.IslandDocked, on => { if (on != _settings.IslandDocked) (_settings.IslandDocked, _settings.IslandDockX) = (on, null); }, "It then sits small on the taskbar, left of the arrow for hidden icons. Drag it along the taskbar to move it, or close to the arrow to put it back.");
         var yields = Box("Hide it during games and full screens", _settings.IslandYields, on => _settings.IslandYields = on, "It stays away while a game, film or other program fills its screen, and comes back after. The app keeps running.");
         var opens = Choice("When a tool starts working", 230, "Compact", "Expanded");
-        Tips.SetToolTip(opens, "Compact stays small. Expanded opens to the full list, and closes 8 seconds after all rest.");
+        Tips.SetToolTip(opens, "Compact stays small. Expanded opens to the full list, and closes 8 seconds after all rest. Pinned to the taskbar it always stays small.");
         Follow(opens, _settings.IslandOpens ? 1 : 0, n => _settings.IslandOpens = n == 1);
         string[] what = ["left", "spent", "steps", "none"];
         var shows = Choice("Beside the step it shows", 230, "Time left", "Time so far", "Steps done", "Nothing");
-        Tips.SetToolTip(shows, "For the small pill, while one tool works. With several at work it shows their names.");
+        Tips.SetToolTip(shows, "For the small pill, while one tool works. With several at work it shows their names, and on the taskbar the most urgent one and how many others.");
         Follow(shows, Array.IndexOf(what, _settings.IslandShows), n => _settings.IslandShows = what[n]);
         var hovers = Box("Open it when the pointer rests on it", _settings.IslandHovers, on => _settings.IslandHovers = on, "It closes when the pointer leaves. A click keeps it open.");
         string[] when = ["always", "busy", "click"];
@@ -252,7 +252,7 @@ public sealed class SettingsWindow : Form
         Allow();
         Head(page, "Floating island", null);
         Row(page, Box("Show it on the desktop", _settings.Island, on => { _settings.Island = on; Allow(); }, "A small pill with the tool at work and its step. It is in the icon's menu too."), "A small pill with the tool at work. Click it for details, and drag it anywhere. Close to an edge of the screen it stays at that edge.");
-        Row(page, docks, "Or drag it onto the taskbar. There it is always on top.");
+        Row(page, docks, "Small, left of the arrow for hidden icons. There it is always on top, and a click opens the list.");
         Row(page, hides, null);
         Row(page, yields, null);
         Row(page, hovers, null);

@@ -27,6 +27,14 @@ public static class Look
         return key?.GetValue("AppsUseLightTheme") is 0 ? Dark : Light;
     }
 
+    /// <summary>The colors of the taskbar: Windows has a choice of its own for it.</summary>
+    public static Theme OfTaskbar(Theme dark)
+    {
+        if (Choice != "system") return Choice == "dark" ? dark : Light;
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("SystemUsesLightTheme") is 1 ? Light : dark;
+    }
+
     public static Color Of(State state) => state switch
     {
         State.Waiting or State.Maybe => Color.FromArgb(229, 165, 10),

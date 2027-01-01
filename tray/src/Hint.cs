@@ -5,9 +5,9 @@ public sealed class Hint(Control on) : IDisposable
 {
     readonly ToolTip _tip = new() { InitialDelay = 500, ReshowDelay = 200, AutoPopDelay = 10_000, ShowAlways = true };
     public string Says { get; private set; } = "";
-    public void Of(string key)
+    public void Of(string key) => Say(Painter.HintOf(key));
+    public void Say(string says)
     {
-        var says = Painter.HintOf(key);
         if (says == Says) return;
         Says = says;
         _tip.SetToolTip(on, says);

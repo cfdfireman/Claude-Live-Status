@@ -4,7 +4,8 @@ namespace LiveStatus;
 
 /// <summary>
 /// Keeps the island on the taskbar. Windows 11 lets no program put anything into it, so the island lies on top, moves with it
-/// and gives way to a full screen.
+/// and gives way to a full screen. To make it a child of the taskbar's own window would tie the two together: both would then wait for
+/// each other's input, and a tray app that hangs could take the taskbar with it.
 /// </summary>
 public static class Taskbar
 {
@@ -13,6 +14,10 @@ public static class Taskbar
     {
         /// <summary>At the foot or the head of the screen, and not hidden away: only there is room for the pill.</summary>
         public bool HasRoom(int high) => At.Width > At.Height && Screen.Contains(At) && At.Height >= high;
+        /// <summary>Where the buttons of the programs end, or null where nobody knows.</summary>
+        public int? Apps { get; init; }
+        /// <summary>How wide something may be that stands by the clock and covers nothing.</summary>
+        public int Room(int gap) => Apps is { } apps ? Math.Max(0, Clock - gap - Math.Max(apps, At.Left) - gap) : int.MaxValue;
     }
 
     public static Bar? Find()

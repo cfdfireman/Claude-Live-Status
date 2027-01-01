@@ -55,7 +55,8 @@ Right-click it for a short menu: **Show status**, **Open Emberjar** (or **Connec
 **Vault...** (with a server only), **Floating island**, **Settings...**, **Check for updates now** and **Quit**. All else stands in the settings, once.
 
 The floating island is a small pill with the tool at work and its step, above all other windows unless you choose otherwise. Click it for the full
-list, drag it anywhere, or onto the taskbar to pin it there. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
+list, drag it anywhere, or onto the taskbar to pin it there. Pinned, it sits small to the left of the arrow for hidden icons: the most urgent tool, one short
+thing about it and how many others are at work. It moves along with the icons, and gets smaller where programs need the room. Close to an edge of the screen it stays at that edge, also when its size changes. It never takes the keyboard from the window you work in, unless you set it to be on top
 only when you click it.
 
 The settings have four pages. The window opens on the one you had open last, and Ctrl and Tab goes through them:
@@ -68,7 +69,7 @@ The settings have four pages. The window opens on the one you had open last, and
   - **Games and full screens:** the island hides while a game, film or other program fills its screen, and comes back after. The app keeps
     running meanwhile. This can be switched off. A game in a window that does not fill the screen is not noticed: use "Only when I click it" there.
   - **Compact or expanded:** "When a tool starts working" lets the island open to the full list by itself. It closes again
-    8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins.
+    8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins. Pinned to the taskbar it stays compact.
   - **Open it when the pointer rests on it**, off at first: the list opens without a click, and closes when the pointer leaves it.
   - **Beside the step it shows** the time left, the time so far, the steps done, or nothing.
   - **Usual list size** undoes what you dragged at the edges of the list.
@@ -204,7 +205,8 @@ in `.history.json`. "Disconnect" ends it; what was sent stays on your server unt
 
 **Costs**, on by itself with a server of version 0.2.0 or later: the app adds up the tokens that Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code,
 Hermes, LM Studio and AnythingLLM write into their own logs, and your server's Costs page shows them by day, project, tool and computer, at the makers' API prices.
-On a subscription that is not your bill. Sent are numbers with the names of the tool, the model and the project's folder. "Count tokens and costs" in the settings switches it off.
+On a subscription that is not your bill. Sent are numbers with the names of the tool, the model and the project's folder. "Count tokens and costs" in the settings switches it off for this computer,
+and "Count tokens and costs on this server" on that page for all.
 
 **Vault**, for credentials, the tokens and keys your AI tools and scripts may use without seeing them: right-click the icon and choose "Vault...".
 You pick a passphrase for this PC and get a recovery code; a master password is optional. An AI tool then runs, for example,

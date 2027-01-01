@@ -6,6 +6,16 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.22.0:
+
+- **The list no longer gets stuck open.** It now also closes where Windows never gave it the focus, as soon as you click elsewhere.
+- **A better pin to the taskbar:** the island sits left of the arrow for hidden icons, in a small form of its own: the most urgent tool, one short thing about it and how many others are at work. It moves along with your icons and gets smaller when your programs need the room. Pinned, it stays small even with "Expanded"; a click opens the full list. Who dragged it to another place keeps that place.
+- **The whole app was checked, and over 40 faults were mended,** each with a test where one is possible. Among them: Alt and F4 ended the island for good, a download that stalled blocked all later updates, half an emoji or a log written twice confused a session, agents that asked for you were not noticed, and lines taken out of an AI tool's own instructions came back.
+- **Your key goes to your server only:** if its address belongs to another machine one day, that one has to prove itself before this app sends anything.
+- **Commands with a credential** tell you when the AI tool passes input along that you can't see, and then never run for an hour without asking.
+- **AI tools that reach Emberjar through this app**, such as Claude Desktop, always get an answer now, if only an error. Before, one could wait half an hour for nothing.
+- **Costs can be switched off** on your server, from Emberjar 0.5.0 on. The line in the list is then gone.
+
 New in 0.21.0:
 
 - **Go to the session:** click a session with a small arrow, or a notification, and its window comes to the front. Claude's desktop app, VS Code and Codex open at the very session where they can. The × puts a session away until something new happens in it.

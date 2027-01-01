@@ -61,6 +61,8 @@ if (args is ["deny", var forSecs])
     pleas.Start(); Thread.Sleep(int.Parse(forSecs) * 1000); return 0;
 }
 if (args is ["new", var toDir]) { Picture.New(toDir); return 0; }
+if (args is ["icons", var iconsTo]) { Icons.Sheet(iconsTo); return 0; }
+if (args is ["pills", var pillsTo]) { Picture.Pills(pillsTo); return 0; }
 if (args is ["cost"]) { Picture.Cost(); return 0; }
 if (args is ["picture", var into]) { Picture.Draw(into); return 0; }
 if (args is ["long", var mb])
@@ -90,6 +92,7 @@ if (args is ["sample"])
     return 0;
 }
 if (args is ["pinned", var pins]) { Picture.Pinned(pins); return 0; }
+if (args is ["pinned", var pinsTo, var pinsFor]) { Picture.Pinned(pinsTo, int.Parse(pinsFor)); return 0; }
 if (args is ["desktop", var to]) { Picture.Desktop(to); return 0; }
 if (args is ["flow", var flowHub, var flowCode])
 {
@@ -1356,6 +1359,75 @@ Test("the list is made larger by its edges, and never too small or off the scree
     Same((0, 0), (s.ListWide, s.ListHigh));
     Same((300, 140, 0), (new Settings { ListWide = 5 }.ListWide, new Settings { ListHigh = 5 }.ListHigh, new Settings { ListWide = -5 }.ListWide));
 });
+Parts.Part Bit(string kind, int from, int to, string id = "", int y = 1032) => new(kind, id, new(from, y, to - from, 48));
+const string TrayBit = "SystemTray.NormalButton", AppBit = "Taskbar.TaskListButtonAutomationPeer";
+Test("taskbar: the arrow is found by what it is, and so is where the programs end", () =>
+{
+    Rectangle bar = new(0, 1032, 1920, 48);
+    Parts.Part[] whole = [new("Taskbar.TaskbarFrameAutomationPeer", "TaskbarFrame", bar), new("Windows.UI.Input.InputSite.WindowClass", "", bar)], apps = [Bit("ToggleButton", 600, 648, "StartButton"), Bit(AppBit, 648, 692), Bit(AppBit, 692, 736)],
+        tray = [Bit(TrayBit, 1560, 1592, "NotifyItemIcon"), Bit("SystemTray.OmniButton", 1700, 1800, "SystemTrayIcon"), Bit("SystemTray.ShowDesktopButton", 1908, 1920, "SystemTrayIcon")];
+    Same(new Parts.Gap(1528, 736), Parts.Find([.. whole, .. apps, .. tray, Bit(TrayBit, 1528, 1560, "SystemTrayIcon")], bar));
+    Same(new Parts.Gap(1560, 736), Parts.Find([.. whole, .. apps, .. tray], bar), "hidden icons are switched off");
+    Same(new Parts.Gap(1700, 0), Parts.Find([.. whole, .. tray[1..]], bar), "no icons and no programs");
+    Same(null, Parts.Find([.. whole, .. apps], bar), "a Windows that names them differently"); Same(null, Parts.Find([], bar));
+    // What lies outside of it, has no width or belongs to another screen does not count.
+    Same(new Parts.Gap(1560, 736), Parts.Find([.. apps, .. tray, Bit(TrayBit, 100, 100), Bit(TrayBit, -60, -20), Bit(TrayBit, 2000, 2040), Bit(TrayBit, 50, 90, "", 0), Bit(AppBit, 1800, 1850)], bar));
+    Rectangle top = new(1920, 0, 2880, 72); Same(new Parts.Gap(4200, 3000), Parts.Find([new(AppBit, "", new(2940, 0, 60, 72)), new(TrayBit, "SystemTrayIcon", new(4200, 0, 48, 72)), new(TrayBit, "NotifyItemIcon", new(4248, 0, 48, 72))], top), "at the head, at 150 %, on a second place");
+});
+Test("taskbar: it is read beside, now and then, and what is known moves along meanwhile", () =>
+{
+    Rectangle screen = new(0, 0, 1920, 1080); Taskbar.Bar bar = new(new(0, 1032, 1920, 48), 1570, screen, screen);
+    IReadOnlyList<Parts.Part> is_ = [Bit(AppBit, 600, 700), Bit(TrayBit, 1560, 1592)]; var (reads, fails) = (0, false); var on = Environment.CurrentManagedThreadId; using var gate = new ManualResetEventSlim(true);
+    var parts = new Parts(() => { gate.Wait(5000); Interlocked.Increment(ref reads); if (Environment.CurrentManagedThreadId == on) throw new Exception("on the window's thread"); return fails ? throw new COMException() : is_; });
+    (int, int?) At(double sec, Taskbar.Bar? b = null, bool waits = true) { var r = parts.On(b ?? bar, NOW.AddSeconds(sec)); if (waits) SpinWait.SpinUntil(() => !parts.IsReading, 5000); return (r.Clock, r.Apps); }
+    gate.Reset(); Same((1570, null), At(0, waits: false), "nothing is known yet"); Same((1570, null), At(1, waits: false)); gate.Set(); SpinWait.SpinUntil(() => !parts.IsReading, 5000);
+    Same((1560, 700), At(1)); Same((1560, 700), At(9)); Same(1, reads, "not each time");
+    // One more icon by the clock: it moves at once, and is then looked at anew.
+    is_ = [Bit(AppBit, 600, 900), Bit(TrayBit, 1528, 1560)]; gate.Reset(); Same((1528, 700), At(2, bar with { Clock = 1538 }, false)); gate.Set(); SpinWait.SpinUntil(() => !parts.IsReading, 5000); Same((1528, 900), At(3, bar with { Clock = 1538 })); Same(2, reads);
+    fails = true; Same((1528, 900), At(20, bar with { Clock = 1538 })); Same((1528, 900), At(21, bar with { Clock = 1538 }), "the last answer stays"); Same(3, reads);
+    // Another place: what was known of the old one is worth nothing.
+    var moved = bar with { At = new(0, 0, 1920, 48) }; Same((1570, null), At(22, moved)); Same((1570, null), At(23, moved));
+    Same((60, null), At(40, new(new(0, 0, 60, 1080), 60, screen, screen)), "upright"); Same(4, reads);
+});
+Test("the real taskbar of this computer tells where its things are", () =>
+{
+    if (Taskbar.Find() is not { } bar || bar.At.Width <= bar.At.Height) return;
+    IReadOnlyList<Parts.Part> all = []; Task.Run(() => all = Parts.Read()).Wait(20_000);
+    Same(true, all.Count > 0); if (Parts.Find(all, bar.At) is { } gap) Same(true, gap.Arrow > bar.At.Left + bar.At.Width / 2 && gap.Apps < gap.Arrow && Math.Abs(gap.Arrow - bar.Clock) < 200);
+});
+Test("the pill on the taskbar: one tool, one short thing, and how many others", () =>
+{
+    Card C(string name, State state, string left = "", string steps = "") => new(name, state, state == State.Waiting ? "needs you" : "working", "", "", NOW) { Left = left, Steps = steps, Going = "3m 12s" };
+    string B(string shows, params Card[] all) { var (state, name, about, more) = Island.Brief(all, shows); return $"{state} {name} {about} {more}"; }
+    Same("Working Claude ≈4 min 0", B("left", C("Claude", State.Working, "≈ 4 min left · 3 pending"))); Same("Working Claude almost done 0", B("left", C("Claude", State.Working, "almost done")));
+    Same("Working Claude 40% 0", B("left", C("Claude", State.Working, "takes longer than estimated", "2 of 5"))); Same("Working Claude  0", B("left", C("Claude", State.Working)));
+    Same("Working Claude 2/5 0", B("steps", C("Claude", State.Working, "x", "2 of 5"))); Same("Working Claude 3m 12s 0", B("spent", C("Claude", State.Working))); Same("Working Claude  0", B("none", C("Claude", State.Working, "≈ 4 min left")));
+    Same("Waiting Codex needs you 2", B("left", C("Claude", State.Working), C("Codex", State.Waiting), C("Gemini", State.Maybe))); Same("Maybe Gemini may need you 0", B("left", C("Gemini", State.Maybe))); Same("Error Gemini stopped 0", B("left", C("Gemini", State.Error)));
+    Same("Idle Idle  0", B("left", C("Claude", State.Idle), C("Codex", State.None)));
+    int[] wide = [150, 80, 60, 40]; Same("0,0,1,2,3,3", string.Join(",", new[] { 500, 150, 149, 79, 59, 5 }.Select(room => Island.Fitting(wide, room))));
+    Rectangle screen = new(0, 0, 1920, 1080); Taskbar.Bar bar = new(new(0, 1032, 1920, 48), 1700, screen, screen); Same((int.MaxValue, 84, 0), (bar.Room(8), (bar with { Apps = 1600 }).Room(8), (bar with { Apps = 1695 }).Room(8)));
+});
+Test("the pill on the taskbar stands by the arrow, gives way to programs, does not twitch and stays small", () =>
+{
+    Rectangle screen = new(0, 0, 1920, 1080); var clock = 1570; int apps = 700, arrow = 1560; var now = NOW; var at = new Point(-500, -500);
+    Taskbar.Bar bar() => new(new(0, 1032, 1920, 48), clock, screen, new(0, 0, 1920, 1032));
+    var settings = new Settings { Island = true, IslandDocked = true, IslandOpens = true };
+    using var island = new Island(settings, null) { Where = bar, Now = () => now, Pointer = () => at, InUse = () => IntPtr.Zero, Filling = (_, _, _) => IntPtr.Zero, Parts = new(() => [new(AppBit, "", new(600, 1032, apps - 600, 48)), new(TrayBit, "", new(arrow, 1032, 32, 48))]) };
+    Card Work(string left) => new("Claude", State.Working, "working", "", "", NOW) { Tool = "claude", Left = left, Subs = [new(Mark.Now, "Fix the cart")] };
+    void Tell(params Card[] all) { now += Parts.Every; island.Tell(all); SpinWait.SpinUntil(() => !island.Parts.IsReading, 5000); island.Tell(all); }
+    var P = (float x) => Painter.Px(x, island.DeviceDpi);
+    Tell(Work("≈ 14 min left")); Same((false, true), (island.IsOpen, island.Visible), "also where a start should open it"); Same((arrow - P(8), 1032 + (48 - island.Height) / 2), (island.Right, island.Top)); var full = island.Width; Same(true, full <= P(165), $"{full}");
+    Same("Claude: Fix the cart · ≈ 14 min left\nClick for the full list.", island.InFull);
+    // Shorter words: it waits before it shrinks. Longer ones: at once.
+    Tell(Work("≈ 4 min left")); Same(full, island.Width); now += Island.Shrinks; island.Tell([Work("≈ 4 min left")]); var less = island.Width; Same(true, less < full); Same(arrow - P(8), island.Right, "its right edge stays"); island.Tell([Work("≈ 14 min left")]); Same(full, island.Width);
+    // Programs come close.
+    apps = arrow - full - P(8) - P(8) + 1; Tell(Work("≈ 14 min left")); Same(true, island.Width < full && island.Right == arrow - P(8)); apps = arrow - P(8); Tell(Work("≈ 14 min left")); Same(true, island.Width <= P(44) && island.InFull.Contains("covers a part of it")); apps = 700; Tell(Work("≈ 14 min left")); Same(full, island.Width);
+    Tell(Work("≈ 14 min left") with { State = State.Waiting }, Work("") with { Name = "Codex", Tool = "codex" }); Same(true, island.InFull.StartsWith("Claude: working\nCodex: working"));
+    // Dragged along, it stays there; let go close to the arrow, it holds on to it again.
+    island.Drop(new(900, 1036, 100, 36)); Same(950, settings.IslandDockX); Tell(Work("≈ 4 min left")); Same(true, Math.Abs(island.Left + island.Width / 2 - 950) <= 1);
+    island.Drop(new(arrow - 110, 1036, 100, 36)); Same((true, null), (settings.IslandDocked, settings.IslandDockX)); arrow = 1528; clock = 1538; Tell(Work("≈ 4 min left")); Same(arrow - P(8), island.Right, "it moves along with the arrow");
+    island.Click(5); island.Tell([Work("x")]); Same((true, true), (island.IsOpen, island.Bottom <= 1032)); island.Click(5); island.Tell([Work("x")]); Same(false, island.IsOpen);
+});
 Test("pinned to the taskbar: on it, by it where it is too small, and off it with a real pull", () =>
 {
     Rectangle screen = new(0, 0, 1920, 1080);
@@ -2183,6 +2255,8 @@ Test("costs: only numbers and names go to the hub, what fails goes again, and wh
     Same(0, Go(1)); Same(3, web.Asked.Count);
     settings.HubToken = "ej_other"; web.Fails = true; Same(0, Go(2)); web.Fails = false; Same(2100, Go(3), "another hub gets all of it");
     settings.HubToken = "ej_third"; web.Code = HttpStatusCode.NotFound; Go(4); var count = web.Asked.Count; web.Code = HttpStatusCode.OK; Go(20); Same(count, web.Asked.Count, "an older hub is left alone for a while"); Same(2100, Go(40));
+    // Costs are switched off on the server: no sum is shown that will not change any more, and nothing is lost for when they are on again.
+    Same(true, sender.Spent is not null); settings.HubToken = "ej_fourth"; web.Code = HttpStatusCode.Forbidden; Same(0, Go(41)); Same(null, sender.Spent); web.Code = HttpStatusCode.OK; Same(0, Go(50)); Same(2100, Go(72)); Same(true, sender.Spent is not null);
     isOn = false; Same(0, Go(50)); Same(null, sender.Spent); isOn = true; settings.Costs = false; count = web.Asked.Count; Go(60); Same(count, web.Asked.Count, "switched off");
     using var stop = new CancellationTokenSource(50); sender.Run(stop.Token).Wait();
     var row = Flow.Row(true, [], [], NOW, new(1, 2, 3, 0)); Same("Today $1.00, in 7 days $2.00 at API prices", row!.Spent); Same("", Flow.Row(true, [], [], NOW)!.Spent);
@@ -3275,7 +3349,7 @@ Test("the bridge: a tool that only starts programs asks the hub through this one
     HttpResponseMessage Json(string text, HttpStatusCode code = HttpStatusCode.OK, string type = "application/json") => new(code) { Content = new StringContent(text, Encoding.UTF8, type) };
     var said = Run("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n\r\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/call\"}\n", (_, body) =>
         body.Contains("initialize\"") ? Json("{\n \"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}") : body.Contains("notifications") ? new(HttpStatusCode.Accepted) : Json("event: message\ndata: {\"jsonrpc\":\"2.0\",\ndata: \"id\":\"a\",\"result\":{\"text\":\"Zoë\"}}\n\n", type: "text/event-stream"));
-    Same("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}", said.Split('\n')[0]); Same("Zoë", JsonDocument.Parse(said.Split('\n')[1]).RootElement.GetProperty("result").Text("text")); Same(3, said.Split('\n').Length, "a line for each answer, none for what waits for none");
+    Same("{  \"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}", said.Split('\n')[0]); Same("Zoë", JsonDocument.Parse(said.Split('\n')[1]).RootElement.GetProperty("result").Text("text")); Same(3, said.Split('\n').Length, "a line for each answer, none for what waits for none");
     Same("http://jar/mcp Bearer ej_k - {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}", asked[0]); Same(true, asked[2].Contains(" 2025-11-25 "));
     const string call = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}\n";
     string Error(string text) => JsonDocument.Parse(text).RootElement is var e && e.GetProperty("id").GetInt32() == 7 ? e.GetProperty("error").Text("message") : "?";
@@ -3284,6 +3358,9 @@ Test("the bridge: a tool that only starts programs asks the hub through this one
     Same("The Emberjar server answered in an unknown form.", Error(Run(call, (_, _) => Json("<html>")))); Same("The Emberjar server gave no answer.", Error(Run(call, (_, _) => Json(""))));
     Same("bad", Error(Run(call, (_, _) => Json("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"bad\"}}", HttpStatusCode.BadRequest))), "the protocol's own error goes through");
     Same("", Run("no json\n{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n", (_, _) => throw new HttpRequestException("gone")), "nobody waits for these");
+    // Half an emoji, where a page was cut: the tool gets its answer all the same. Nobody waits for ever, whatever goes wrong here.
+    var half = Run(call, (_, _) => Json("{\n\"jsonrpc\":\"2.0\",\"id\":7,\r\n\"result\":{\"text\":\"cut \\ud83d\"}}")); Same(2, half.Split('\n').Length, "one line, and its end"); Same(true, half.Contains("cut \\ud83d") && half.Contains("\"id\":7"));
+    Same("The Emberjar bridge could not pass the answer on.", Error(Run(call, (_, _) => throw new InvalidOperationException("odd"))));
     // The hub moved: the app knows where to.
     Same("ok", JsonDocument.Parse(Run(call, (q, _) => q.RequestUri!.Host == "jar" ? throw new HttpRequestException("gone") : Json("{\"id\":7,\"result\":\"ok\"}"), () => "http://new/mcp")).RootElement.Text("result")); Same(2, asked.Count);
 });

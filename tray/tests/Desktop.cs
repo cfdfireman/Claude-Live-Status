@@ -25,7 +25,7 @@ static partial class Picture
     /// Runs it as the app runs: within Windows' message loop, and always in the same thread, as Windows tells each thread that ever had a
     /// window of a change of colors and waits for it. What fails there fails here.
     /// </summary>
-    public static void OnScreen(Action act)
+    public static void OnScreen(Action act, int seconds = 40)
     {
         if (_screen is null)
         {
@@ -46,7 +46,7 @@ static partial class Picture
         }
         Exception? wrong = null;
         var work = _screen!.BeginInvoke(() => { try { act(); } catch (Exception e) { wrong = e; } });
-        if (!work.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(40))) throw new Exception("it hangs");
+        if (!work.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(seconds))) throw new Exception("it hangs");
         if (wrong is not null) throw new Exception(wrong.Message, wrong);
     }
     public static void Wait(int ms, Func<bool>? isDone = null) { var w = Stopwatch.StartNew(); do { Application.DoEvents(); Thread.Sleep(10); } while (w.ElapsedMilliseconds < ms && isDone?.Invoke() != true); }
@@ -128,31 +128,77 @@ static partial class Picture
             });
     }
 
-    public static void Pinned(string into)
+    static Card[] PinCards(int n)
+    {
+        var now = DateTimeOffset.UtcNow;
+        Card C(string name, string tool, State state, string left = "", string steps = "") => new(name, state, state switch { State.Waiting => "needs you", State.Error => "stopped with an error", State.Idle => "idle", _ => "working" }, "Opus 5.6", "VS Code", now) { Tool = tool, Left = left, Steps = steps, Going = "3m 12s", Subs = [new(Mark.Now, "Frame the curb in all nine ways of building")] };
+        return (n % 6) switch
+        {
+            0 => [C("Claude", "claude", State.Working, "≈ 14 min left", "2 of 6")],
+            1 => [C("Claude", "claude", State.Working, "", "2 of 6"), C("Codex", "codex", State.Working)],
+            2 => [C("Codex", "codex", State.Waiting), C("Claude", "claude", State.Working), C("Gemini", "gemini", State.Working)],
+            3 => [C("Gemini", "gemini", State.Error)],
+            4 => [C("Claude", "claude", State.Idle)],
+            _ => [C("Claude", "claude", State.Working)],
+        };
+    }
+
+    /// <summary>All forms of the pill on a taskbar that is made up, as pictures: light and dark, with much room and with little.</summary>
+    public static void Pills(string into)
+    {
+        Directory.CreateDirectory(into);
+        ApplicationConfiguration.Initialize();
+        foreach (var look in new[] { "dark", "light" })
+            foreach (var dpi in new[] { 96, 144 })
+            {
+                Look.Use(look);
+                int P(int x) => Painter.Px(x, dpi);
+                using var image = new Bitmap(P(900), P(6 * 48)); using var g = Graphics.FromImage(image); g.Clear(look == "dark" ? Color.FromArgb(32, 32, 32) : Color.FromArgb(238, 238, 238));
+                for (var n = 0; n < 6; n++)
+                    for (var (r, x) = (0, P(8)); r < 4; r++)
+                    {
+                        var apps = P(1000) - new[] { 400, 110, 74, 50 }[r] * dpi / 96;
+                        Taskbar.Bar bar = new(new(0, 0, P(1920), P(48)), P(1000), new(0, 0, P(1920), P(1080)), new(0, P(48), P(1920), P(1032))) { Apps = apps };
+                        using var island = new Island(new() { Island = true, IslandDocked = true }, null) { Where = () => bar, Parts = new(() => []) };
+                        island.Cards(PinCards(n)); using var pill = island.Picture(dpi); g.DrawImageUnscaled(pill, x, P(48) * n + (P(48) - pill.Height) / 2); x += P(220);
+                    }
+                image.Save(Path.Combine(into, $"pills-{look}-{dpi}.png"), ImageFormat.Png);
+            }
+    }
+
+    /// <summary>On the real taskbar, with tools that are made up: how it looks, whether it stays where it belongs, and how much of the processor it takes.</summary>
+    public static void Pinned(string into, int seconds = 12)
     {
         Directory.CreateDirectory(into);
         ApplicationConfiguration.Initialize();
         OnScreen(() =>
         {
-            var now = DateTimeOffset.UtcNow;
-            var pace = new Pace(TimeSpan.FromMinutes(12), TimeSpan.FromMinutes(5), now);
-            List<(Mark, string)> steps = [(Mark.Done, "a"), (Mark.Done, "b"), (Mark.Now, "Check the fix and frame the curb in all nine ways of building"), (Mark.Open, "Build all curtains, blinds and shades"), (Mark.Open, "Read the other callers, the ultra curtains and how veils hang"), (Mark.Open, "Run the app")];
-            Card[] cards = [Cards.Of("Claude", true, [new("VS Code", "claude-opus-5-6", Turn.Running, now) { Folder = "Drawing styles", Project = "house", Id = "x", Done = 2, Total = 6, Pending = 3, Due = pace.Text(pace.Due(3)), Subs = [.. StepList.Few(steps, 0, [], pace: pace)] }], now) with { Tool = "claude" }];
             var settings = new Settings { Island = true, IslandDocked = true };
             using var island = new Island(settings, null);
+            var (me, clock, off, gone, moves, last) = (System.Diagnostics.Process.GetCurrentProcess(), System.Diagnostics.Stopwatch.StartNew(), 0, 0, 0, Rectangle.Empty);
             void Shot(string name)
             {
-                Wait(700);
-                var area = Rectangle.Intersect(Rectangle.Inflate(island.Bounds, 260, 60), Screen.PrimaryScreen!.Bounds);
+                var area = Rectangle.Intersect(Rectangle.Inflate(island.Bounds, 300, 60), Screen.PrimaryScreen!.Bounds);
                 using var image = new Bitmap(area.Width, area.Height);
                 using (var g = Graphics.FromImage(image)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
                 image.Save(Path.Combine(into, name + ".png"), ImageFormat.Png);
-                Console.WriteLine($"{name} {island.Bounds} visible {island.Visible}, bar {Taskbar.Find()}, dpi {island.DeviceDpi}");
+                Console.WriteLine($"{name} {island.Bounds} visible {island.Visible}, {island.Parts.On(Taskbar.Find()!, DateTimeOffset.UtcNow)}, dpi {island.DeviceDpi}");
             }
-            island.Tell(cards); Shot("pinned");
-            island.Click(5); island.Tell(cards); Shot("open");
-            settings.ListWide = 620; island.Tell(cards); Shot("wide");
-        });
+            for (var n = 0; n < 6; n++) { island.Tell(PinCards(n)); Wait(n == 0 ? 1500 : 500); Shot($"pin-{n}"); }
+            island.Click(5); island.Tell(PinCards(0)); Wait(400); Shot("pin-open"); island.Click(5); island.Tell(PinCards(0));
+            double Desk() => System.Diagnostics.Process.GetProcessesByName("explorer").Sum(p => p.TotalProcessorTime.TotalSeconds);
+            me.Refresh(); var before = me.TotalProcessorTime; var desk = Desk(); clock.Restart();
+            for (var n = 0; clock.Elapsed.TotalSeconds < seconds; n++)
+            {
+                if (n % 20 == 0) island.Tell(PinCards(n / 20));
+                Wait(500);
+                // Where it is, beside where it should be.
+                if (!island.Visible) { gone++; continue; }
+                if (Taskbar.Find() is { } bar && Math.Abs(island.Parts.On(bar, DateTimeOffset.UtcNow).Clock - Painter.Px(8, island.DeviceDpi) - island.Right) > 1) off++;
+                if (island.Bounds != last) { moves++; last = island.Bounds; }
+            }
+            me.Refresh(); Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s: processor {(me.TotalProcessorTime - before).TotalSeconds:0.00} s, that of Windows' desktop {Desk() - desk:0.00} s, hidden at {gone} looks, off its place at {off}, moved or resized {moves} times, {me.HandleCount} handles, {me.PrivateMemorySize64 / 1048576} MB");
+        }, seconds + 40);
     }
 
     public static void Desktop(string into)

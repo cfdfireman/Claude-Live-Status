@@ -14,7 +14,7 @@ public sealed class Island : Form
     const int High = 36, Narrow = 120, Widest = 380, Lid = 18;
     static readonly Look.Theme Black = new(Color.FromArgb(20, 20, 20), Color.FromArgb(245, 243, 239), Color.FromArgb(168, 164, 156), Color.FromArgb(52, 50, 48));
     // Black on any Windows, as it always was, unless light was asked for.
-    static Look.Theme Theme => Look.Choice == "light" ? Look.Light : Black;
+    Look.Theme Theme => _settings.IslandDocked ? Look.OfTaskbar(Black) : Look.Choice == "light" ? Look.Light : Black;
     readonly Settings _settings;
     readonly Hint _hint;
     Card[] _all = [], _cards = [];
@@ -26,6 +26,8 @@ public sealed class Island : Form
     /// <summary>It stays open for this long once all rest: another turn may follow at once, and the end can be seen.</summary>
     public static readonly TimeSpan Lingers = TimeSpan.FromSeconds(8);
     public Func<DateTimeOffset> Now = () => DateTimeOffset.UtcNow;
+    /// <summary>For a picture without a window.</summary>
+    public void Cards(Card[] cards) => _cards = Painter.Shown(_all = cards);
     public Island Opened() { _isOpen = true; return this; }
     public bool IsOpen => _isOpen;
     int _step;
@@ -36,6 +38,10 @@ public sealed class Island : Form
     /// <summary>The window in use, and which one fills a screen: that one, or the one that did so last.</summary>
     public Func<IntPtr> InUse = Layer.InUse;
     public Func<Rectangle, IntPtr, IntPtr, IntPtr> Filling = Layer.Filling;
+    /// <summary>The taskbar, and what lies where on it.</summary>
+    public Func<Taskbar.Bar?> Where = Taskbar.Find;
+    public Parts Parts = new();
+    Taskbar.Bar? Bar => Where() is { } bar ? _settings.IslandDocked ? Parts.On(bar, Now()) : bar : null;
     IntPtr _filling;
     // As Windows has it now.
     bool _isAbove = true;
@@ -88,14 +94,17 @@ public sealed class Island : Form
     // Whoever closes it has seen enough: it opens again only when the next work begins.
     void React(bool isActive)
     {
-        if (isActive && !_wasActive && _settings.IslandOpens && !_isOpen) (_isOpen, _opensItself, _scroll) = (true, true, 0);
+        if (isActive && !_wasActive && Opens && !_isOpen) (_isOpen, _opensItself, _scroll) = (true, true, 0);
         _restsSince = isActive ? null : _restsSince ?? Now();
         _wasActive = isActive;
         if (!_opensItself) return;
         // Not from under the mouse of somebody who reads or drags it.
         var isOver = !_isPressed && !(Visible && Bounds.Contains(Pointer())) && Now() - _restsSince >= Lingers;
-        if (isOver || !_settings.IslandOpens) (_isOpen, _opensItself) = (false, false);
+        if (isOver || !Opens) (_isOpen, _opensItself) = (false, false);
     }
+
+    // Who pins it wants it small: on the taskbar it only opens when it is asked to.
+    bool Opens => _settings.IslandOpens && !_settings.IslandDocked;
 
     void Show(Card[] cards)
     {
@@ -135,11 +144,11 @@ public sealed class Island : Form
             if (isFilled != _isFull) { _isFull = isFilled; Show(_cards); }
             return;
         }
-        if (Taskbar.Find() is not { } bar) return;
+        if (Bar is not { } bar) return;
         var isFull = (_filling = Filling(bar.Screen, InUse(), _filling)) != IntPtr.Zero;
         if (isFull != _isFull) { _isFull = isFull; Show(_cards); }
         if (!Visible) return;
-        if (Place(Size) != Location) Draw();
+        if (Place(Size) != Location || (bar.Clock, bar.Apps) != _drawnFor || _lessSince is not null) Draw();
         Taskbar.Raise(Handle);
     }
 
@@ -159,15 +168,111 @@ public sealed class Island : Form
         return [(one.State, one.Name, one.State != State.Working || at is null ? one.Word : beside == "" ? at : $"{at} · {beside}")];
     }
 
-    // ---- How it looks: drawn whole into a picture with soft edges, which Windows then shows ----
+    /// <summary>On the taskbar it has little room: the most urgent tool, one short thing about it, and how many others are at work.</summary>
+    public static (State State, string Name, string About, int More) Brief(Card[] cards, string shows = "left")
+    {
+        var active = cards.Where(c => c.State >= State.Working).OrderByDescending(c => c.State).ToList();
+        if (active.Count == 0) return (cards.Max(c => c.State), "Idle", "", 0);
+        var one = active[0];
+        var about = one.State switch
+        {
+            State.Waiting => "needs you",
+            State.Maybe => "may need you",
+            State.Error => "stopped",
+            _ => shows switch { "spent" => one.Going, "steps" => one.Steps.Replace(" of ", "/"), "none" => "", _ => Short(one.Left) is { Length: > 0 } left ? left : PartOf(one.Steps) },
+        };
+        return (one.State, one.Name, about, active.Count - 1);
+    }
+    static string Short(string left)
+    {
+        var first = left.Split(" · ")[0];
+        return first.StartsWith('≈') ? first.Replace(" left", "").Replace("≈ ", "≈") : first == "almost done" ? first : "";
+    }
+    static string PartOf(string steps) => steps.Split(" of ") is [var done, var all] && int.TryParse(done, out var d) && int.TryParse(all, out var a) && a > 0 ? $"{100 * d / a}%" : "";
 
-    public Bitmap Picture(int dpi)
+    /// <summary>The first of these widths that fits, or else the last, which is the smallest.</summary>
+    public static int Fitting(IReadOnlyList<int> widths, int room)
+    {
+        for (var i = 0; i < widths.Count - 1; i++) if (widths[i] <= room) return i;
+        return widths.Count - 1;
+    }
+
+    /// <summary>Its words change all the time, and it would twitch: it grows at once, but shrinks only once they stayed short for a while.</summary>
+    public static readonly TimeSpan Shrinks = TimeSpan.FromSeconds(6);
+    int _stays;
+    DateTimeOffset? _lessSince;
+    int Steady(int need, int room)
+    {
+        if (need == _stays) _lessSince = null;
+        else if (need > _stays || _stays > room || Now() - (_lessSince ??= Now()) >= Shrinks) (_stays, _lessSince) = (need, null);
+        return _stays;
+    }
+    (int, int?) _drawnFor;
+    /// <summary>It has no room of its own and lies over something.</summary>
+    bool _covers;
+
+    /// <summary>All that the pill leaves out, for who rests the pointer on it.</summary>
+    public string InFull => string.Join("\n", Says(_cards, _settings.IslandShows).Select(s => s.About == "" ? $"{s.Name}{(s.State >= State.Working ? $": {_cards.First(c => c.Name == s.Name).Word}" : "")}" : $"{s.Name}: {s.About}"))
+        + "\nClick for the full list." + (_covers ? "\nThe taskbar is full, so this covers a part of it. Drag it to another place." : "");
+
+    Bitmap Compact(int dpi)
     {
         int P(float x) => Painter.Px(x, dpi);
         using var name = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
         using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
+        var (state, called, about, more) = Brief(_cards, _settings.IslandShows);
+        var card = _cards.FirstOrDefault(c => c.Name == called) ?? _cards.Where(c => c.State == State.Idle).MaxBy(c => c.LastAt);
+        var tool = card is { } known && Figures.Has(known.Tool) ? known.Tool : "";
+        var (tall, edge, sign) = (Pill(dpi), P(8), P(tool == "" ? 14 : 24));
+        var also = more > 0 ? $"+{more}" : "";
+        int Wide(params string[] words) => edge * 2 + sign + words.Select((w, i) => w == "" ? 0 : P(6) + Measure(w, i == 0 ? name : small)).Sum();
+        string[][] forms = [[called, about, also], ["", about, also], ["", "", also], ["", "", ""]];
+        var widths = forms.Select(f => Wide(f)).ToList();
+        var bar = Bar;
+        // Where the person dragged it to, it stays as it is.
+        var room = _settings.IslandDockX is null && bar is not null && bar.HasRoom(tall) ? bar.Room(P(8)) : int.MaxValue;
+        var form = Fitting(widths, room);
+        (_drawnFor, _covers) = ((bar?.Clock ?? 0, bar?.Apps), widths[form] > room);
+        var wide = Steady(widths[form], Math.Max(room, widths[form]));
+        return Drawn(wide, tall, tall / 2f, g =>
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var x = edge;
+            if (tool == "") Look.Sign(g, state, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
+            else Figure(g, tool, card!, state, x, tall, dpi);
+            x += sign;
+            foreach (var (word, i) in forms[form].Select((w, i) => (w, i)).Where(w => w.w != ""))
+            {
+                var font = i == 0 ? name : small;
+                x += P(6);
+                TextRenderer.DrawText(g, word, font, new Rectangle(x, 0, Measure(word, font), tall), i == 1 && state <= State.Working || i == 2 ? Theme.Soft : Theme.Text, Painter.Left);
+                x += Measure(word, font);
+            }
+        });
+    }
+
+    // With a figure the sign becomes a small one at its foot.
+    void Figure(Graphics g, string tool, Card card, State state, int x, int tall, int dpi)
+    {
+        int P(float x) => Painter.Px(x, dpi);
+        Figures.Small(g, tool, Figures.MoodOf(card, DateTimeOffset.UtcNow), _step, new(x, (tall - P(19)) / 2, P(22), P(19)));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var sign = new Rectangle(x + P(15), (tall + P(19)) / 2 - P(8), P(9), P(9));
+        using (var rim = new SolidBrush(Theme.Back)) g.FillEllipse(rim, sign.X - P(1), sign.Y - P(1), sign.Width + P(2), sign.Height + P(2));
+        Look.Sign(g, state, _step, sign);
+    }
+    static int Measure(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 1;
+
+    // ---- How it looks: drawn whole into a picture with soft edges, which Windows then shows ----
+
+    public Bitmap Picture(int dpi)
+    {
+        if (_settings.IslandDocked && !_isOpen) return Compact(dpi);
+        int P(float x) => Painter.Px(x, dpi);
+        using var name = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
+        using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
         var says = Says(_cards, _settings.IslandShows);
-        var parts = says.Select(s => (s, Name: Width(s.Name, name), About: s.About == "" ? 0 : P(8) + Width(s.About, small))).ToList();
+        var parts = says.Select(s => (s, Name: Measure(s.Name, name), About: s.About == "" ? 0 : P(8) + Measure(s.About, small))).ToList();
         // With a figure before its name the sign becomes a small one at the figure's foot.
         // With nobody at work, whoever was the last to work sleeps there.
         Card? CardOf(string called) => _cards.FirstOrDefault(c => c.Name == called) ?? _cards.Where(c => c.State == State.Idle).MaxBy(c => c.LastAt);
@@ -180,13 +285,8 @@ public sealed class Island : Form
         var whole = Painter.Tall(_cards, dpi) + P(6);
         var tall = _isOpen ? _sizing?.Height ?? Sizer.High(_settings, P(Lid) + whole, Math.Max(200, screen.Height - P(16)), dpi) : Pill(dpi);
         _scroll = _isOpen ? Math.Clamp(_scroll, 0, Math.Max(0, whole - (tall - P(Lid)))) : 0;
-        // Drawn as on a screen and then copied: right into a picture Windows draws text as if on black, which looks torn on a light island.
-        using var flat = new Bitmap(wide, tall, PixelFormat.Format32bppRgb);
-        using (var onto = Graphics.FromImage(flat))
-        using (var buffer = BufferedGraphicsManager.Current.Allocate(onto, new(0, 0, wide, tall)))
+        return Drawn(wide, tall, _isOpen ? P(18) : tall / 2f, g =>
         {
-            var g = buffer.Graphics;
-            g.Clear(Theme.Back);
             if (_isOpen)
             {
                 Painter.Draw(g, _cards, Theme, wide, P(Lid) - _scroll, dpi, _step);
@@ -206,12 +306,7 @@ public sealed class Island : Form
                 {
                     if (ToolOf(s.Name) is { Length: > 0 } tool)
                     {
-                        var mood = Figures.MoodOf(CardOf(s.Name)!, DateTimeOffset.UtcNow);
-                        Figures.Small(g, tool, mood, _step, new(x, (tall - P(19)) / 2, P(22), P(19)));
-                        g.SmoothingMode = SmoothingMode.AntiAlias;
-                        var sign = new Rectangle(x + P(15), (tall + P(19)) / 2 - P(8), P(9), P(9));
-                        using (var rim = new SolidBrush(Theme.Back)) g.FillEllipse(rim, sign.X - P(1), sign.Y - P(1), sign.Width + P(2), sign.Height + P(2));
-                        Look.Sign(g, s.State, _step, sign);
+                        Figure(g, tool, CardOf(s.Name)!, s.State, x, tall, dpi);
                     }
                     else Look.Sign(g, s.State, _step, new(x, (tall - P(14)) / 2, P(14), P(14)));
                     x += Before(s.Name);
@@ -221,13 +316,23 @@ public sealed class Island : Form
                     x += P(14);
                 }
             }
+        });
+    }
+
+    // Drawn as on a screen and then copied: right into a picture Windows draws text as if on black, which looks torn on a light island.
+    Bitmap Drawn(int wide, int tall, float radius, Action<Graphics> draw)
+    {
+        using var flat = new Bitmap(wide, tall, PixelFormat.Format32bppRgb);
+        using (var onto = Graphics.FromImage(flat))
+        using (var buffer = BufferedGraphicsManager.Current.Allocate(onto, new(0, 0, wide, tall)))
+        {
+            buffer.Graphics.Clear(Theme.Back);
+            draw(buffer.Graphics);
             buffer.Render(onto);
         }
         var image = flat.Clone(new Rectangle(Point.Empty, flat.Size), PixelFormat.Format32bppPArgb);
-        Round(image, _isOpen ? P(18) : tall / 2f);
+        Round(image, radius);
         return image;
-
-        static int Width(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 1;
     }
 
     // Text drawn by Windows leaves no word on how solid it is, so the whole picture gets it from the shape.
@@ -286,7 +391,7 @@ public sealed class Island : Form
 
     Rectangle MostRoom() => (_settings.IslandDocked ? Screen.PrimaryScreen! : Screen.FromPoint(new(_settings.IslandX ?? 0, _settings.IslandY ?? 0))).WorkingArea;
     // A small taskbar gets a smaller pill.
-    int Pill(int dpi) => _settings.IslandDocked && Taskbar.Find() is { } bar && bar.At.Width > bar.At.Height ? Math.Clamp(bar.At.Height - Painter.Px(4, dpi), Painter.Px(26, dpi), Painter.Px(High, dpi)) : Painter.Px(High, dpi);
+    int Pill(int dpi) => _settings.IslandDocked && Where() is { } bar && bar.At.Width > bar.At.Height ? Math.Clamp(bar.At.Height - Painter.Px(4, dpi), Painter.Px(26, dpi), Painter.Px(High, dpi)) : Painter.Px(High, dpi);
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -311,7 +416,7 @@ public sealed class Island : Form
     // Kept by the middle of its upper edge, so that it grows to both sides, and always on a screen that is there.
     Point Place(Size size)
     {
-        if (_settings.IslandDocked && Taskbar.Find() is { } bar) return Taskbar.Place(bar, size, _settings.IslandDockX, _isOpen, Painter.Px(8, DeviceDpi));
+        if (_settings.IslandDocked && Bar is { } bar) return Taskbar.Place(bar, size, _settings.IslandDockX, _isOpen, Painter.Px(8, DeviceDpi));
         var first = Screen.PrimaryScreen!.WorkingArea;
         var middle = new Point(_settings.IslandX ?? first.Left + first.Width / 2, _settings.IslandY ?? first.Top + Painter.Px(8, DeviceDpi));
         return AtEdge(Within(middle, size, Screen.FromPoint(middle).WorkingArea), size, Screen.FromPoint(middle).WorkingArea, _settings.IslandEdge, Painter.Px(8, DeviceDpi));
@@ -383,13 +488,13 @@ public sealed class Island : Form
     Edges EdgesAt(Point p) => !_isOpen ? Edges.None : Sizer.At(p, Size, (Edge.Contains("left") ? Edges.Right : Edge.Contains("right") ? Edges.Left : Edges.Left | Edges.Right) | (GrowsUp ? Edges.Top : Edges.Bottom), DeviceDpi);
     string Edge => _settings.IslandDocked ? "" : _settings.IslandEdge;
     bool GrowsUp => _settings.IslandDocked ? !IsHung : Edge.Contains("bottom");
-    bool IsHung => Taskbar.Find() is { } bar && bar.At.Width > bar.At.Height && bar.At.Top + bar.At.Height / 2 < bar.Screen.Top + bar.Screen.Height / 2;
+    bool IsHung => Where() is { } bar && bar.At.Width > bar.At.Height && bar.At.Top + bar.At.Height / 2 < bar.Screen.Top + bar.Screen.Height / 2;
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         if (_settings.IslandHovers) _hover.Enabled = true;
-        if (!_isPressed) { _hint.Of(_isOpen ? At(e.Y, e.X).Key : ""); Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
+        if (!_isPressed) { if (_isOpen || !_settings.IslandDocked) _hint.Of(_isOpen ? At(e.Y, e.X).Key : ""); else _hint.Say(InFull); Cursor = Sizer.CursorFor(EdgesAt(e.Location)) ?? Cursors.Hand; return; }
         var (dx, dy) = (Pointer().X - _pressed.X, Pointer().Y - _pressed.Y);
         if (!_isMoved && Math.Abs(dx) < SystemInformation.DragSize.Width && Math.Abs(dy) < SystemInformation.DragSize.Height) return;
         _isMoved = true;
@@ -426,10 +531,11 @@ public sealed class Island : Form
     /// <summary>Where it was let go: on the taskbar it stays on it, pulled off it floats again.</summary>
     public void Drop(Rectangle at)
     {
-        var bar = Taskbar.Find();
+        var bar = Where() is { } found ? Parts.On(found, Now()) : null;
         // The open list only stands by the taskbar: to widen it is not to pull it off.
         var isOn = bar is not null && (_held != Edges.None ? _settings.IslandDocked : Taskbar.Holds(bar, at, _settings.IslandDocked, Painter.Px(40, DeviceDpi)));
-        if (isOn) (_settings.IslandDocked, _settings.IslandDockX) = (true, at.X + at.Width / 2);
+        // Let go close to the arrow it holds on to it from then on, as it does when it is newly pinned.
+        if (isOn) (_settings.IslandDocked, _settings.IslandDockX) = (true, Math.Abs(bar!.Clock - Painter.Px(8, DeviceDpi) - at.Right) <= Painter.Px(24, DeviceDpi) ? null : at.X + at.Width / 2);
         else
         {
             var middle = new Point(at.X + at.Width / 2, at.Y);
