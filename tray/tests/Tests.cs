@@ -75,6 +75,8 @@ if (args is ["memory"])
     }
     return 0;
 }
+// "share on 10" shows a made-up island for ten seconds, to choose or film it with a meeting program
+if (args is ["share", var isShared, var shareFor]) { Picture.Share(isShared == "on", double.Parse(shareFor)); return 0; }
 if (args is ["icons", var iconsTo]) { Picture.Jars(iconsTo); return 0; }
 if (args is ["pills", var pillsTo]) { Picture.Pills(pillsTo); return 0; }
 if (args is ["cost"]) { Picture.Cost(); return 0; }
@@ -1786,7 +1788,7 @@ Test("what left the menu is in the settings: the usual size, the sample agents, 
     new Settings { Island = true }.Save();
     Tick("Pin it to the taskbar").Checked = true; Same(true, Settings.Load().IslandDocked); Tick("Pin it to the taskbar").Checked = false; Same(false, Settings.Load().IslandDocked, "it floats again");
     Tick("Notify me when done or needed").Checked = true; Same(true, Settings.Load().Notify);
-    w.Go(SettingsWindow.General); Same("Test with sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Stop the sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Test with sample agents", w.Samples.Text);
+    w.Go(SettingsWindow.Looks); Same("Test with sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Stop the sample agents", w.Samples.Text); w.Samples.PerformClick(); Same("Test with sample agents", w.Samples.Text);
     Same(1, Picture.All(w).OfType<CheckBox>().Count(c => c.Text == "Start with Windows"));
     w.Close();
 }));
@@ -2979,7 +2981,7 @@ Test("the settings: four pages, each setting once, by mouse and by keyboard, and
     string Seen(SettingsWindow w) => string.Join(",", Bodies(w).Where(p => p.Visible).Select(p => p.AccessibleName));
     using (var w = Open(settings))
     {
-        Same("AI tools,Island,Emberjar,General", string.Join(",", Tabs(w).Select(t => t.Text)));
+        Same("AI tools,Island,Emberjar,Look,General", string.Join(",", Tabs(w).Select(t => t.Text)));
         Same(("AI tools", "AI tools"), (w.Page, Seen(w)), "the first time");
         foreach (var tab in Tabs(w).Reverse()) { tab.Checked = true; Same((tab.Text, tab.Text, 1, true), (w.Page, Seen(w), Tabs(w).Count(t => t.TabStop), tab.TabStop)); }
         w.Turn(1); Same("Island", Seen(w)); w.Turn(-1); w.Turn(-1); Same("General", Seen(w), "around the end"); w.Turn(1); Same("AI tools", Seen(w));
@@ -4140,7 +4142,7 @@ Test("glass effect: settings clamp, translucent background with crisp text, and 
     // Settings controls wire live changes, disable sliders when Off, and Reset defaults restores defaults.
     var s = new Settings();
     var changes = 0;
-    using var w = new SettingsWindow(s, Tools.All(), () => changes++, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.General) { Opacity = 0, ShowInTaskbar = false };
+    using var w = new SettingsWindow(s, Tools.All(), () => changes++, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.Looks) { Opacity = 0, ShowInTaskbar = false };
     w.Show();
     Same((1, 78, 45, 50, true), (w.GlassStyle.SelectedIndex, w.GlassOpacity.Value, w.GlassSheen.Value, w.GlassBorder.Value, w.GlassOpacity.Enabled));
     Same((75, 95), (w.GlassOpacity.Minimum, w.GlassOpacity.Maximum), "no less than what can be read");
@@ -4155,6 +4157,245 @@ Test("glass effect: settings clamp, translucent background with crisp text, and 
     Picture.Click(reset);
     Same(("acrylic", 78, 45, 50, true), (s.Glass, s.GlassOpacity, s.GlassSheen, s.GlassBorder, w.GlassOpacity.Enabled));
     w.Close();
+}));
+
+Test("the look of the list: corners, text size and font, each within its limits, and a font that is gone gives way", () =>
+{
+    Same((18, 100, ""), (new Settings().Corners, new Settings().TextSize, new Settings().Face));
+    var odd = Settings.Read("{\"Corners\":99,\"TextSize\":10,\"Face\":null}"); Same((24, 75, ""), (odd.Corners, odd.TextSize, odd.Face)); Same((0, 150), (new Settings { Corners = -3 }.Corners, new Settings { TextSize = 900 }.TextSize));
+    var all = Style.Faces.Value.ToList(); var (fixedOnes, others) = (all.Where(f => f.IsFixed).Select(f => f.Name).ToList(), all.Where(f => !f.IsFixed).Select(f => f.Name).ToList());
+    Same(true, fixedOnes.Contains("Consolas") && others.Contains("Segoe UI"), string.Join(",", fixedOnes)); Same(fixedOnes.Count, all.FindIndex(f => !f.IsFixed), "those of one width come first");
+    foreach (var sign in new[] { "Wingdings", "Webdings", "Symbol", "Marlett", "Segoe MDL2 Assets", "Segoe Fluent Icons" }) Same(false, all.Any(f => f.Name == sign), sign);
+    try
+    {
+        foreach (var (name, _) in all) { Style.Use(new() { Face = name }); using var plain = Style.Plain(12); using var strong = Style.Strong(12); Same((name, name), (plain.Name, strong.Name)); }
+        int Wide(string s) { using var f = Style.Plain(40); return TextRenderer.MeasureText(s, f, Size.Empty, TextFormatFlags.NoPadding).Width; }
+        Style.Use(new() { Face = "Consolas" }); Same(Wide("iiii"), Wide("WWWW"));
+        Style.Use(new() { Face = "No Such Font 7" }); Same("", Style.Face); using var usual = Style.Plain(12); using var bold = Style.Strong(12); Same(("Segoe UI", "Segoe UI Semibold"), (usual.Name, bold.Name));
+    }
+    finally { Style.Use(new()); }
+    Same((1, 3, 3, 2, 2), (Glass.CornersOf(0), Glass.CornersOf(1), Glass.CornersOf(7), Glass.CornersOf(8), Glass.CornersOf(24)));
+});
+Test("the look of the island: square or round, smaller or larger, and a click still meets its line", () => Picture.OnScreen(() =>
+{
+    Card Of(string name) => Cards.Of(name, true, [new("Terminal", "opus", Turn.Running, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow); Card[] two = [Of("Claude"), Of("Codex")];
+    try
+    {
+        (Size Size, int Corner, int Inner) Look(Settings s, bool isOpen) { s.Island = true; Style.Use(s); using var i = new Island(s, null) { Where = () => null }; i.Cards(two); if (isOpen) i.Opened(); using var p = i.Picture(96); return (p.Size, p.GetPixel(0, 0).A, p.GetPixel(4, 4).A); }
+        foreach (var glass in new[] { "off", "acrylic" }) foreach (var isOpen in new[] { false, true })
+        {
+            Same((true, true), Look(new() { Glass = glass, Corners = 0 }, isOpen) is var (_, a, _) ? (a > 100, true) : default, $"square {glass} {isOpen}");
+            var (_, corner, inner) = Look(new() { Glass = glass, Corners = 4 }, isOpen); Same((true, true), (corner < 40, inner > 100), $"slightly round {glass} {isOpen}: {corner} {inner}");
+            var (_, full, near) = Look(new() { Glass = glass }, isOpen); Same((0, true), (full, near < 60), $"round {glass} {isOpen}: {near}");
+        }
+        var (pill, list) = (Look(new(), false).Size, Look(new(), true).Size);
+        var (smallPill, smallList) = (Look(new() { TextSize = 75 }, false).Size, Look(new() { TextSize = 75 }, true).Size); var (largePill, largeList) = (Look(new() { TextSize = 150 }, false).Size, Look(new() { TextSize = 150 }, true).Size);
+        Same((36, 27, 54), (pill.Height, smallPill.Height, largePill.Height)); Same(true, smallPill.Width < pill.Width && pill.Width < largePill.Width);
+        Same((400, 300, 600), (list.Width, smallList.Width, largeList.Width)); Same(true, smallList.Height < list.Height && list.Height < largeList.Height, $"{smallList} {list} {largeList}");
+        Same(450, Look(new() { TextSize = 75, ListWide = 450 }, true).Size.Width, "a width of one's own stays");
+
+        foreach (var size in new[] { 75, 100, 150 })
+        {
+            var s = new Settings { Island = true, TextSize = size }; Style.Use(s);
+            using var island = new Island(s, null) { Opacity = 0, Where = () => null, InUse = () => IntPtr.Zero, Filling = (_, _, _) => IntPtr.Zero, Pointer = () => new(-900, -900) }; island.Tell(two);
+            var (lid, first) = (Painter.Px(Island.Lid, island.DeviceDpi), Painter.Tall([two[0]], Style.Dpi(island.DeviceDpi)));
+            island.Click(3); Same(true, island.IsOpen); island.Click(lid + first - 3); Same(true, island.IsOpen, $"{size}: between two tools"); island.Click(lid + first + 5); Same(false, island.IsOpen, $"{size}: the head of the second tool");
+        }
+        // On the taskbar larger words stop where they would not fit any more.
+        int Pinned(int text, int bar) { var s = new Settings { Island = true, IslandDocked = true, TextSize = text }; Style.Use(s); Rectangle screen = new(0, 0, 1920, 1080); using var i = new Island(s, null) { Where = () => new(new(0, 1080 - bar, 1920, bar), 1700, screen, screen), Parts = new(() => []) }; i.Cards(two); using var p = i.Picture(96); return p.Height; }
+        Same((36, 27, 44, 36), (Pinned(100, 48), Pinned(75, 48), Pinned(150, 48), Pinned(150, 40))); Same((26, 26), (Pinned(100, 30), Pinned(150, 30)));
+    }
+    finally { Style.Use(new()); }
+}));
+Test("the list by the icon takes the text size too: its height and what a click opens", () => Picture.OnScreen(() =>
+{
+    Card[] one = [Cards.Of("Claude", true, [new("Terminal", "opus", Turn.Running, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow)];
+    try
+    {
+        Size Of(int text, string face = "") { var s = new Settings { TextSize = text, Face = face }; Style.Use(s); using var p = new Popup(s) { Opacity = 0 }; p.Tell(one); p.ShowAt(new(300, 300)); var at = p.ClientSize; using var all = new Bitmap(at.Width, at.Height); p.DrawToBitmap(all, new(Point.Empty, at)); p.Hide(); return at; }
+        var (small, usual, large) = (Of(75), Of(100), Of(150)); Same(true, small.Height < usual.Height && usual.Height < large.Height && small.Width < usual.Width && usual.Width < large.Width, $"{small} {usual} {large}"); Same(usual, Of(100, "Consolas"), "another font leaves the size");
+    }
+    finally { Style.Use(new()); }
+}));
+Test("font, text size and corners in the settings: they count at once, are kept, and can be put back", () => Picture.OnScreen(() =>
+{
+    var s = new Settings { Face = "Consolas", TextSize = 90, Corners = 4 }; var changes = 0;
+    try
+    {
+        using var w = new SettingsWindow(s, Tools.All(), () => changes++, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.Looks) { Opacity = 0, ShowInTaskbar = false }; w.Show();
+        Same(("Consolas (monospaced)", 90, 4), (w.Fonts.Text, w.TextSize.Value, w.Corners.Value)); Same((75, 150, 0, 24), (w.TextSize.Minimum, w.TextSize.Maximum, w.Corners.Minimum, w.Corners.Maximum));
+        w.TextSize.Value = 80; w.Corners.Value = 0; Same((80, 0, 80, 0), (s.TextSize, s.Corners, Style.Text, Style.Corners)); Same(true, changes >= 2);
+        w.Fonts.SelectedIndex = w.Fonts.Items.IndexOf("Segoe UI"); Same(("Segoe UI", "Segoe UI"), (s.Face, Style.Face)); w.Fonts.SelectedIndex = 0; Same(("", ""), (s.Face, Style.Face)); w.Fonts.SelectedIndex = w.Fonts.Items.IndexOf("Consolas (monospaced)"); Same("Consolas", s.Face);
+        // They hold also where the glass is off.
+        w.GlassStyle.SelectedIndex = 0; Same((true, true, false), (w.TextSize.Enabled, w.Corners.Enabled, w.GlassOpacity.Enabled));
+        Picture.Click(Picture.All(w).OfType<LinkLabel>().Single(l => l.Name == "ResetGlass")); Same(("", 100, 18, 0, 100, 18, "acrylic"), (s.Face, s.TextSize, s.Corners, w.Fonts.SelectedIndex, w.TextSize.Value, w.Corners.Value, s.Glass)); Same((100, 18, ""), (Style.Text, Style.Corners, Style.Face));
+        w.Close();
+        // One that was removed from the PC: the usual one shows, and the choice is kept.
+        var gone = new Settings { Face = "No Such Font 7" }; using var again = new SettingsWindow(gone, Tools.All(), () => { }, new Hub(gone, "t", new FakeWeb()), [], SettingsWindow.Looks) { Opacity = 0, ShowInTaskbar = false }; again.Show(); Same((0, "No Such Font 7"), (again.Fonts.SelectedIndex, gone.Face));
+    }
+    finally { Style.Use(new()); }
+}));
+
+// --- CPUs for AI tools ---
+
+Cpu[] Chip(int cores, int each = 2) => [.. Enumerable.Range(0, cores * each).Select(n => new Cpu(n, n / each, 0))];
+
+Test("CPUs: what Windows tells of any processor is read: cores, those that share one, and the two kinds", () =>
+{
+    static byte[] Core(ulong mask, byte kind = 0, ushort group = 0, int what = 0, int size = 48)
+    {
+        var b = new byte[size]; BitConverter.TryWriteBytes(b, what); BitConverter.TryWriteBytes(b.AsSpan(4), size);
+        if (size >= 48) { b[9] = kind; b[30] = 1; BitConverter.TryWriteBytes(b.AsSpan(32), mask); BitConverter.TryWriteBytes(b.AsSpan(40), group); }
+        return b;
+    }
+    static string Say(params byte[][] told) => string.Join(" ", Cpus.From([.. told.SelectMany(t => t)]).Select(c => $"{c.Number}:{c.Core}{(c.Class > 0 ? "p" : "")}"));
+    Same("0:0 1:0 2:1 3:1", Say(Core(3), Core(12)));
+    // Two fast cores with two CPUs each and two slow ones with one. What is no core is left out.
+    Same("0:0p 1:0p 2:1p 3:1p 4:2 5:3", Say(Core(3, 1), Core(0xFF, what: 2), Core(12, 1), Core(16), Core(32)));
+    Same("0:0 63:1", Say(Core(1), Core(1UL << 63)));
+    // More than 64 come in groups, where no such choice can be kept. And nonsense is none.
+    Same("", Say(Core(3), Core(3, group: 1))); Same("", Say(Core(3, size: 48)[..40])); Same("", Say(new byte[48])); Same("", Say());
+});
+Test("CPUs: this PC's own are found, as many as Windows counts", () =>
+{
+    if (Environment.ProcessorCount > Cpus.Most) return;
+    Same(true, Cpus.Here.Count > 0); Same(Cpus.Here.Count, Cpus.Here.Select(c => c.Number).Distinct().Count()); Same(true, Cpus.Here.Count >= Environment.ProcessorCount);
+});
+Test("CPUs: a choice is typed as ranges, and what is wrong is said", () =>
+{
+    var pc = Chip(8);
+    string Read(string text, bool isKept = false) { var (mask, problem) = Cpus.Read(text, pc, isKept); return problem == "" ? Cpus.Write(mask) : problem; }
+    foreach (var (text, want) in new[] { ("4-12", "4-12"), ("0, 2, 4-7", "0, 2, 4-7"), ("12-4", "4-12"), ("4 - 12", "4-12"), ("4–12", "4-12"), ("1;2 3", "1-3"), ("7", "7"), ("3,3,2-4", "2-4"), ("0-15", "0-15"), ("4,", "4") }) Same(want, Read(text), text);
+    foreach (var bad in new[] { "x", "4-", "-4", "1-2-3", "1.5", "99999999999", "+3", "0x1" }) Same("Type numbers and ranges, such as 4-12 or 0, 2, 4-7.", Read(bad), bad);
+    Same("This PC has the CPUs 0 to 15.", Read("4-16")); Same("At least one CPU is needed.", Read("")); Same("At least one CPU is needed.", Read(" , "));
+    // Kept on a PC that had more of them.
+    Same("4-15", Read("4-31", true)); Same("At least one CPU is needed.", Read("20-31", true));
+    var big = Chip(32); Same(ulong.MaxValue, Cpus.MaskOf(big)); Same("0-63", Cpus.Write(ulong.MaxValue)); Same("63", Cpus.Write(Cpus.Read("63", big).Mask)); Same("", Cpus.Write(0));
+    Same(true, Cpus.Read("1", []).Problem != "");
+});
+Test("CPUs: one choice for all tools, and a tool's own goes before it", () =>
+{
+    var pc = Chip(8); var s = new Settings();
+    string Of(string tool) => Cores.For(s, tool, pc) is { } m ? Cpus.Write(m) : "any";
+    Same("any any", $"{Of("claude")} {Of("codex")}"); s.Cores = new() { ["all"] = "4-12" }; Same("4-12 4-12", $"{Of("claude")} {Of("codex")}");
+    s.Cores = new() { ["all"] = "4-12", ["codex"] = "0-3", ["ollama"] = "0-15" }; Same("4-12 0-3 any", $"{Of("claude")} {Of("codex")} {Of("ollama")}");
+    s.Cores = new() { ["all"] = "40-50", ["claude"] = "rubbish", ["codex"] = "" }; Same("any any any", $"{Of("claude")} {Of("codex")} {Of("gemini")}");
+    Same("any CPU|same as all", $"{CoresWindow.InWords(new(), "all", pc)}|{CoresWindow.InWords(new(), "claude", pc)}");
+    // They are kept, and a file made by hand with nothing in it does no harm.
+    Same("4-12", Settings.Read(System.Text.Json.JsonSerializer.Serialize(new Settings { Cores = new() { ["all"] = "4-12" } })).Cores["all"]); Same((0, 1), (Settings.Read("{\"Cores\":null}").Cores.Count, Settings.Read("{\"Cores\":{\"all\":null,\"codex\":\"1\"}}").Cores.Count)); Same(0, Settings.Read("{}").Cores.Count);
+});
+Test("CPUs: each AI tool is known by its program, or by the line a script was started with", () =>
+{
+    string Of(string name, string line = "") => Cores.ToolOf(name, () => line);
+    Same("claude codex gemini gemini gemini copilot cursor opencode kilo ollama ollama lmstudio lmstudio jan", string.Join(" ", new[] { "Claude.exe", "codex.exe", "gemini.exe", "Antigravity.exe", "agy.exe", "copilot.exe", "Cursor.exe", "opencode.exe", "kilo.exe", "ollama.exe", "ollama app.exe", "LM Studio.exe", "lms.exe", "Jan.exe" }.Select(n => Of(n))));
+    Same("claude codex gemini copilot opencode kilo cline", string.Join(" ", new[] { @"@anthropic-ai\claude-code\cli.js", "@openai/codex/bin/codex.js", @"@google\gemini-cli\dist\index.js", "@github/copilot/index.js", "node_modules/opencode-ai/bin", "@kilocode/cli/x", @"node_modules\cline\dist\cli.js" }.Select(p => Of("node.exe", $"node C:\\x\\{p}"))));
+    Same("hermes", Of("python.exe", @"C:\u\.hermes\hermes-agent\venv\python.exe -m hermes")); Same("", Of("hermes.exe", "hermes.exe -emit-binary app.js")); Same("", Of("node.exe", "node server.js")); Same("", Of("Code.exe", "@openai/codex"));
+    // Nobody is asked for the line of any other program.
+    Same("", Cores.ToolOf("game.exe", () => throw new Exception("asked")));
+});
+Test("CPUs: a tool and all it starts are held, others are not, and all get theirs back", () =>
+{
+    var (s, p, pc) = (new Settings { Cores = new() { ["all"] = "4-12", ["codex"] = "0-3" } }, new FakePrograms(), Chip(8));
+    var cores = new Cores(s, p, pc); const ulong every = 0xFFFF, most = 0x1FF0;
+    p.Add(1, 0, "explorer.exe", 1); p.Add(2, 1, "claude.exe", 2); p.Add(3, 2, "node.exe", 3); p.Add(4, 3, "cargo.exe", 4); p.Add(5, 2, "codex.exe", 5); p.Add(6, 5, "rg.exe", 6); p.Add(7, 1, "game.exe", 7);
+    // This app itself, started by an AI tool, and what it starts. And one whose parent's number went to a younger program.
+    p.Add(Environment.ProcessId, 2, "LiveStatusTray.exe", 8); p.Add(8, Environment.ProcessId, "helper.exe", 9); p.Add(9, 20, "old.exe", 10); p.Add(20, 1, "claude.exe", 11);
+    string Say() => string.Join(" ", p.All().Keys.Order().Where(k => p.Of[k].Mask != every).Select(k => $"{k}:{Cpus.Write(p.Of[k].Mask)}"));
+    cores.Look(); Same("2:4-12 3:4-12 4:4-12 5:0-3 6:0-3 20:4-12", Say()); Same(((4, 0), (2, 0)), (cores.Told["claude"], cores.Told["codex"]));
+    // Nothing is set twice. One that changed its own is held again.
+    var times = p.Sets; cores.Look(); Same(times, p.Sets); p.Of[4] = p.Of[4] with { Mask = every }; cores.Look(); Same(times + 1, p.Sets); Same(most, p.Of[4].Mask);
+    // A new one has the CPUs of its parent already. It gets all once the choice is gone, as its parent does.
+    p.Add(30, 4, "link.exe", 30, most); cores.Look(); Same(times + 1, p.Sets);
+    // Its parent ended: it still belongs to the tool.
+    p.Of.Remove(3); p.Of.Remove(4); cores.Look(); Same(most, p.Of[30].Mask);
+    s.Cores = new() { ["codex"] = "0-3" }; cores.Look(); Same("5:0-3 6:0-3", Say()); Same(false, cores.Told.ContainsKey("claude"));
+    s.Cores = []; cores.Look(); Same("", Say()); times = p.Sets; p.Asked = 0; cores.Look(); cores.Look(); Same((times, 0), (p.Sets, p.Asked)); Same(0, cores.Told.Count);
+    // Codex, started by a held Claude, began with Claude's CPUs: it gets all of them back and not those.
+    s.Cores = new() { ["all"] = "4-12", ["codex"] = "0-3" }; cores.Look(); p.Add(40, 2, "codex.exe", 40, most); cores.Look(); Same(0xFUL, p.Of[40].Mask); s.Cores = []; cores.Look(); Same(every, p.Of[40].Mask); p.Of.Remove(40);
+    // This app ends: back to what each had before, also where that was not all. Later looks change nothing.
+    p.Of[2] = p.Of[2] with { Mask = 0xFF }; s.Cores = new() { ["all"] = "4-12" }; cores.Look(); Same(most, p.Of[2].Mask); cores.Release(); Same("2:0-7", Say()); cores.Look(); Same("2:0-7", Say());
+});
+Test("CPUs: one that runs as administrator is counted, one that is gone is forgotten, and a new one with its number is not it", () =>
+{
+    var (s, p) = (new Settings { Cores = new() { ["claude"] = "0-1" } }, new FakePrograms()); var cores = new Cores(s, p, Chip(4));
+    p.Add(2, 0, "claude.exe", 2, 0xFF); p.Add(3, 0, "claude.exe", 3, 0xFF); p.Firm.Add(3); cores.Look(); Same((1, 1), cores.Told["claude"]); Same(0xFFUL, p.Of[3].Mask);
+    p.Of.Remove(2); p.Add(2, 0, "game.exe", 9, 0xFF); cores.Look(); Same(0xFFUL, p.Of[2].Mask); Same((0, 1), cores.Told["claude"]);
+    p.Add(4, 0, "claude.exe", 10, 0xFF); cores.Look(); p.Of.Remove(4); p.Add(4, 0, "game.exe", 11, 0xF); cores.Release(); Same(0xFUL, p.Of[4].Mask);
+    // Programs that end while they are looked at, and two that name each other as parent.
+    var odd = new FakePrograms(); odd.Add(5, 6, "a.exe", 1); odd.Add(6, 5, "b.exe", 1); odd.Add(7, 7, "claude.exe", 1); odd.Gone.Add(8); odd.Add(8, 7, "x.exe", 2); new Cores(s, odd, Chip(4)).Look(); Same(3UL, odd.Of[7].Mask);
+});
+Test("CPUs: it looks by itself, at once after a change, and ends when it is told to", () =>
+{
+    var (s, p) = (new Settings(), new FakePrograms()); var cores = new Cores(s, p, Chip(4)); using var stop = new CancellationTokenSource();
+    p.Add(2, 0, "claude.exe", 2, 0xFF); var run = Task.Run(() => cores.Run(stop.Token)); Thread.Sleep(150); Same(0xFFUL, p.Of[2].Mask);
+    p.Breaks = true; s.Cores = new() { ["all"] = "2-3" }; cores.Wake(); Thread.Sleep(150); p.Breaks = false; cores.Wake(); for (var i = 0; i < 100 && p.Of[2].Mask != 0xC; i++) Thread.Sleep(20);
+    Same(0xCUL, p.Of[2].Mask); stop.Cancel(); Same(true, run.Wait(3000));
+});
+Test("CPUs: for real, a program of this test and the one it starts are held, and let go", () =>
+{
+    if (Cpus.Here.Count < 2 || Environment.ProcessorCount > Cpus.Most) return;
+    var folder = Path.Combine(Path.GetTempPath(), $"cpus-{Guid.NewGuid():N}", "node_modules", "cline"); Directory.CreateDirectory(folder);
+    // Any program will do as the tool: the line it is started with names it.
+    var fake = Path.Combine(folder, "node.exe"); File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), fake);
+    using var tool = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fake, "/c \"echo node_modules/cline/ & ping -n 30 127.0.0.1\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+    try
+    {
+        var real = new WindowsPrograms(); var all = Cpus.MaskOf(Cpus.Here); int Child() => real.All().FirstOrDefault(x => x.Value.Parent == tool.Id && x.Value.Name.Equals("ping.exe", StringComparison.OrdinalIgnoreCase)).Key;
+        for (var i = 0; i < 100 && Child() == 0; i++) Thread.Sleep(50);
+        var child = Child(); Same(true, child != 0, "child"); Same(true, real.LineOf(tool.Id).Contains("node_modules/cline/")); Same(true, real.StartOf(tool.Id) <= real.StartOf(child)); var before = (real.Get(tool.Id), real.Get(child));
+        // Only these two: no AI tool of the person is touched by a test.
+        var only = new Only(real, [tool.Id, child]); var cores = new Cores(new Settings { Cores = new() { ["cline"] = "1" } }, only, Cpus.Here);
+        cores.Look(); Same((2UL, 2UL), (real.Get(tool.Id), real.Get(child))); Same((2, 0), cores.Told["cline"]); tool.Refresh(); Same(2L, (long)tool.ProcessorAffinity);
+        cores.Release(); Same(before, (real.Get(tool.Id), real.Get(child)));
+    }
+    finally { tool.Kill(true); tool.WaitForExit(); Thread.Sleep(100); try { Directory.Delete(Path.GetFullPath(Path.Combine(folder, "..", "..")), true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    var none = new WindowsPrograms(); Same(((long?)null, "", (ulong?)null, false), (none.StartOf(-5), none.LineOf(-5), none.Get(-5), none.Set(-5, 1)));
+});
+Test("CPUs: the window: a click, a range or a button chooses, for all tools or for one", () => Picture.OnScreen(() =>
+{
+    var (s, changes, told) = (new Settings(), 0, new Dictionary<string, (int, int)>()); var pc = Chip(8);
+    using var w = new CoresWindow(s, [("claude", "Claude"), ("codex", "Codex")], pc, () => told, () => changes++) { Opacity = 0 }; w.Show();
+    string Lit() => Cpus.Write(Cpus.MaskOf(w.Tiles.Where(t => t.Checked).Select(t => (Cpu)t.Tag!))); string Kept() => string.Join(" ", s.Cores.Select(c => $"{c.Key}={c.Value}"));
+    void Type(string text) { w.Typed.Text = text; w.Commit(); }
+    Same((16, "0-15", "All AI tools: any CPU", "No limit.", false), (w.Tiles.Count, Lit(), (string)w.Whose.Items[0], w.Word.Text, w.Same.Visible)); Same("All First half Second half", string.Join(" ", w.Picks.Select(b => b.Text))); Same("", Picture.Outside(w));
+    Type("4-12"); Same(("all=4-12", "4-12", "All AI tools: CPU 4-12", 1), (Kept(), Lit(), (string)w.Whose.Items[0], changes)); Same("None of its programs runs right now. It counts as soon as one starts.", w.Word.Text);
+    Type("4-99"); Same(("This PC has the CPUs 0 to 15.", "all=4-12", 1), (w.Word.Text, Kept(), changes)); Picture.Wait(1300); Same("This PC has the CPUs 0 to 15.", w.Word.Text);
+    // One tool: the same as all, until it gets its own.
+    w.Whose.SelectedIndex = 2; Same((true, true, false, "4-12", "Codex: same as all"), (w.Same.Visible, w.Same.Checked, w.Typed.Enabled, Lit(), (string)w.Whose.Items[2])); Same(true, w.Tiles.All(t => !t.Enabled));
+    w.Same.Checked = false; Same(("all=4-12 codex=4-12", true), (Kept(), w.Tiles[0].Enabled)); Picture.Click(w.Picks[1]); Same("all=4-12 codex=0-7", Kept()); Picture.Click(w.Picks[2]); Same("all=4-12 codex=8-15", Kept());
+    // All CPUs are a choice of its own here, and none at all for all tools.
+    Picture.Click(w.Picks[0]); Same(("all=4-12 codex=0-15", "Codex: any CPU"), (Kept(), (string)w.Whose.Items[2])); w.Same.Checked = true; Same("all=4-12", Kept());
+    w.Whose.SelectedIndex = 0; Picture.Click(w.Tiles[4]); Same("all=5-12", Kept()); Picture.Click(w.Tiles[0]); Same("all=0, 5-12", Kept()); Type("5"); Picture.Click(w.Tiles[5]); Same(("all=5", "5", "At least one CPU is needed."), (Kept(), Lit(), w.Word.Text));
+    // Nobody presses Enter: it counts after a moment, or once the window closes.
+    w.Typed.Text = "2-3"; Same("all=5", Kept()); Picture.Wait(3000, () => Kept() == "all=2-3"); Same("all=2-3", Kept());
+    told["claude"] = (3, 1); told["codex"] = (1, 0); Picture.Wait(3000, () => w.Word.Text.StartsWith('4')); Same("4 programs are held to the CPUs of their tool right now. 1 could not be changed, because it runs as administrator.", w.Word.Text); w.Whose.SelectedIndex = 2; Same("1 program is held to these CPUs right now.", w.Word.Text); w.Whose.SelectedIndex = 0;
+    Type(""); Same("", Kept()); w.Typed.Text = "1"; w.Close(); Same("all=1", Kept());
+    // Another PC: fast and slow cores have a button each. One CPU alone has nothing to choose between.
+    Cpu[] two = [new(0, 0, 1), new(1, 0, 1), new(2, 1, 0), new(3, 2, 0)]; var t = new Settings(); using var v = new CoresWindow(t, [], two, () => told, () => { }) { Opacity = 0 }; v.Show(); Same("All Performance cores Efficiency cores", string.Join(" ", v.Picks.Select(b => b.Text)));
+    Picture.Click(v.Picks[1]); Same("0-1", t.Cores["all"]); Picture.Click(v.Picks[2]); Same("2-3", t.Cores["all"]); Same("CPU 0, core 0, performance core|CPU 3, core 2, efficiency core", $"{v.Tiles[0].AccessibleName}|{v.Tiles[3].AccessibleName}"); v.Close();
+    using var big = new CoresWindow(new(), [], Chip(64, 1), () => told, () => { }) { Opacity = 0 }; big.Show(); Same(64, big.Tiles.Count); Same(true, big.Width < 1000 && big.Height < 720, $"{big.Size}"); big.Close();
+}));
+Test("CPUs: the settings say what is chosen, and open the window for it", () => Picture.OnScreen(() =>
+{
+    var s = new Settings(); var opened = 0; using var w = new SettingsWindow(s, Tools.All(), () => { }, new Hub(s, "t", new FakeWeb()), [], SettingsWindow.AiTools) { Opacity = 0, ShowInTaskbar = false, ChooseCores = _ => opened++ }; w.Show();
+    w.TellCores(Chip(8)); Same("All AI tools: any CPU. This PC has 16.", w.CoresNow.Text); s.Cores = new() { ["all"] = "4-12", ["codex"] = "1" }; w.TellCores(Chip(8)); Same("All AI tools: CPU 4-12, one tool has its own. This PC has 16.", w.CoresNow.Text);
+    s.Cores["claude"] = "2"; w.TellCores(Chip(8)); Same("All AI tools: CPU 4-12, 2 tools have their own. This PC has 16.", w.CoresNow.Text); Same("", Picture.Outside(w)); Picture.Click(w.PickCores); Same(1, opened);
+    w.TellCores([]); Same((false, true), (w.PickCores.Enabled, w.CoresNow.Text.StartsWith("Not possible here"))); w.Close();
+}));
+
+// --- the island in a meeting ---
+
+Test("the island can be shared as a window: meeting programs list it only when asked to, and it gets no button on the taskbar", () => Picture.OnScreen(() =>
+{
+    var s = new Settings { Island = true, IslandHides = true, IslandX = 300, IslandY = 200 }; Card[] calm = [new("Claude", State.Idle, "", "", "", NOW)], busy = [new("Claude", State.Working, "working", "", "", NOW)];
+    using var island = new Island(s, null) { Pointer = () => new(-5000, -5000), InUse = () => IntPtr.Zero, Filling = (_, _, _) => IntPtr.Zero };
+    island.Tell(busy); Same((true, false), (island.Visible, Picture.IsOffered(island.Handle)));
+    s.IslandShared = true; island.Tell(busy); var at = island.Bounds; Same((true, true, false, true), (island.Visible, Picture.IsOffered(island.Handle), Picture.HasButton(island.Handle), Layer.IsAbove(island.Handle))); Same("Live status island", island.Text);
+    // It may not go away from those who watch it.
+    island.Tell(calm); Same((true, true), (island.Visible, Picture.IsOffered(island.Handle)));
+    s.IslandShared = false; island.Tell(busy); Same((true, false, at), (island.Visible, Picture.IsOffered(island.Handle), island.Bounds)); island.Tell(calm); Same(false, island.Visible);
+    // On from the start.
+    using var again = new Island(new() { Island = true, IslandShared = true }, null) { Pointer = () => new(-5000, -5000), InUse = () => IntPtr.Zero, Filling = (_, _, _) => IntPtr.Zero }; again.Tell(calm); Same(true, Picture.IsOffered(again.Handle));
 }));
 
 Console.WriteLine($"\n{passed} passed, {failed} failed");
@@ -4385,4 +4626,31 @@ static partial class Picture
         thread.Start();
         thread.Join();
     }
+}
+
+/// <summary>Made-up programs with their CPUs.</summary>
+sealed class FakePrograms : IPrograms
+{
+    public Dictionary<int, (int Parent, string Name, long Started, ulong Mask)> Of { get; } = [];
+    /// <summary>Those that can't be changed, and those that end before they can be looked at.</summary>
+    public HashSet<int> Firm { get; } = [];
+    public HashSet<int> Gone { get; } = [];
+    public int Sets, Asked;
+    public bool Breaks;
+    public void Add(int pid, int parent, string name, long started, ulong mask = 0xFFFF) => Of[pid] = (parent, name, started, mask);
+    public IReadOnlyDictionary<int, (int Parent, string Name)> All() { Asked++; if (Breaks) throw new InvalidOperationException("it broke"); return Of.ToDictionary(p => p.Key, p => (p.Value.Parent, p.Value.Name)); }
+    public long? StartOf(int pid) => Of.TryGetValue(pid, out var p) && !Gone.Contains(pid) ? p.Started : null;
+    public string LineOf(int pid) => "";
+    public ulong? Get(int pid) => Of.TryGetValue(pid, out var p) && !Gone.Contains(pid) ? p.Mask : null;
+    public bool Set(int pid, ulong mask) { if (Firm.Contains(pid) || !Of.TryGetValue(pid, out var p)) return false; Sets++; Of[pid] = p with { Mask = mask }; return true; }
+}
+
+/// <summary>The real programs, but only these.</summary>
+sealed class Only(IPrograms real, int[] pids) : IPrograms
+{
+    public IReadOnlyDictionary<int, (int Parent, string Name)> All() => real.All().Where(p => pids.Contains(p.Key)).ToDictionary();
+    public long? StartOf(int pid) => real.StartOf(pid);
+    public string LineOf(int pid) => real.LineOf(pid);
+    public ulong? Get(int pid) => real.Get(pid);
+    public bool Set(int pid, ulong mask) => pids.Contains(pid) ? real.Set(pid, mask) : throw new Exception("not one of the test's own");
 }

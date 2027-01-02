@@ -69,6 +69,12 @@ The settings have four pages. The window opens on the one you had open last, and
 
 - **AI tools:** which AI tools to watch, and which apps to include (desktop apps, terminal, VS Code, Android Studio, JetBrains IDEs, Cursor). Files
   of a tool that is off are not read. Tools that were not found here are behind "Show those not found".
+  - **Choose CPUs...** says which CPUs AI tools may use, such as 4-12: for all of them together, or for each tool by itself, which then goes before the
+    common choice. Type ranges, click single CPUs, or use the buttons (performance and efficiency cores have one each, where the processor has both). The numbers are those of
+    the Task Manager, and the app asks Windows for the cores of each PC anew, so that nothing has to be set up. All that a tool starts, such as builds and
+    tests, is held as well. Only the CPUs are changed, not the priority. Every program gets its CPUs back when you take the choice away or quit this app.
+    It can't hold a tool that runs as administrator, or one that runs inside an editor itself, such as Copilot in VS Code. PCs with more than 64 CPUs are left out.
+    Restart Ollama, LM Studio or Jan after a change, as they count the CPUs at their start.
 - **Island:**
   - **On top of other windows:** "Always", "While a tool works or needs me" (at rest it goes behind the window you use) or
     "Only when I click it" (the next window you click can cover it; a click on the tray icon brings it back). Pinned to the taskbar it is always on top.
@@ -78,18 +84,22 @@ The settings have four pages. The window opens on the one you had open last, and
     8 seconds after all rest, but not while your mouse is on it. With "Hide it while nothing is working" it is then out of sight until the next work begins. Pinned to the taskbar it stays there, and compact.
   - **Open it when the pointer rests on it**, off at first: the list opens without a click, and closes when the pointer leaves it.
   - **Beside the step it shows** the time left, the time so far, the steps done, or nothing.
+  - **Let me share it in meetings**, off at first: "Live status island" then stands among the windows that Teams, Discord, Zoom, OBS and others offer when you share
+    a window. It stays on the screen meanwhile, also while nothing works. When you share the whole screen it is seen anyway.
   - **Usual size and place** undoes where you dragged the list and its edges.
 - **Emberjar:** the connection with your own server, and what goes there (below).
-- **General:** a notification and a tone, both off at first (if the plugin plays its own tone, you would hear both), with a switch for each kind: done, needs you,
-  stopped with an error, may be stuck or full, and a usage limit that is used up or back. There is none for a session whose window is in front, unless you switch that off. "Do not disturb" keeps all of them quiet
-  for an hour, until 8 in the morning, or until you switch it off. Also light
-  or dark colors, the same as Windows, or the warm ones of Emberjar, the glass effect, the little figures, **Start with Windows**, off at first, and automatic updates.
+- **Look:** light or dark colors, the same as Windows, or the warm ones of Emberjar, the **font** of the list and the island (the monospaced ones come first), the **text size** from
+  75 to 150 %, the **corner radius** from 0 (square) to 24, the glass effect and the little figures.
   **Glass effect** lets what is behind the list and the island shine through: "Frosted (Acrylic)", which it is at first, "Desktop tint (Mica)", "Clear glass" or "Off". Three
-  sliders set the opacity (75 to 95 %), the sheen and the edge rim, a small picture shows the result at once, and "Reset defaults" undoes it. Words get darker or
+  sliders set the opacity (75 to 95 %), the sheen and the edge rim, a small picture shows the result at once, and "Reset defaults" undoes all of it, also the font, the text size and the corners. Words get darker or
   lighter as needed, so that they can be read over a white window as well as a black one.
   **Test with sample agents** plays about a minute and a half of made-up work in place of your real tools: two Claude sessions with
   four agents, Codex, Copilot and Gemini, through every state in the table above. Press it again to stop. It writes sample session
   files to a temporary folder, which the app reads as it reads real ones, and removes them afterwards. No AI is used.
+- **General:** a notification and a tone, both off at first (if the plugin plays its own tone, you would hear both), with a switch for each kind: done, needs you,
+  stopped with an error, may be stuck or full, and a usage limit that is used up or back. There is none for a session whose window is in front, unless you switch that off. "Do not disturb" keeps all of them quiet
+  for an hour, until 8 in the morning, or until you switch it off. Also
+  **Start with Windows**, off at first, and automatic updates.
 
 ## What each tool tells
 

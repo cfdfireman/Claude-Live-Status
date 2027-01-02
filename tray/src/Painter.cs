@@ -78,7 +78,7 @@ public static class Painter
             var isOn = id == "quiet" && isQuiet || id == "pin" && isPinned;
             if (isHot || isOn)
             {
-                using var path = Rounded(r, Px(5, dpi));
+                using var path = Rounded(r, Style.Part(Px(5, dpi)));
                 using var bg = new SolidBrush(isOn ? Color.FromArgb(isDark ? 48 : 34, id == "quiet" ? Look.Of(State.Waiting) : Look.Accent(isDark)) : Color.FromArgb(isDark ? 30 : 20, theme.Text));
                 g.FillPath(bg, path);
             }
@@ -203,9 +203,9 @@ public static class Painter
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var isDark = theme.Text.R > 128;
-        using var name = new Font("Segoe UI Semibold", P(15), GraphicsUnit.Pixel);
-        using var title = new Font("Segoe UI Semibold", P(13), GraphicsUnit.Pixel);
-        using var small = new Font("Segoe UI", P(12), GraphicsUnit.Pixel);
+        using var name = Style.Strong(P(15));
+        using var title = Style.Strong(P(13));
+        using var small = Style.Plain(P(12));
         using var line = new Pen(theme.Line, P(1));
         using var cardBorder = new Pen(Color.FromArgb(isDark ? 95 : 130, theme.Line), 1f);
         using var back = new SolidBrush(Color.FromArgb(isDark ? 22 : 12, theme.Text));
@@ -244,7 +244,7 @@ public static class Painter
                 var pillW = w + P(12);
                 var pillR = new Rectangle(wide - P(Edge) - pillW, top + P(12), pillW, P(19));
                 var stColor = Look.Of(c.State);
-                using var pillPath = Rounded(pillR, P(9));
+                using var pillPath = Rounded(pillR, Style.Part(P(9)));
                 using var pillBg = new SolidBrush(Color.FromArgb(isDark ? 42 : 28, stColor));
                 g.FillPath(pillBg, pillPath);
                 TextRenderer.DrawText(g, c.Name, name, new Rectangle(from, top + P(11), pillR.Left - from - P(8), P(22)), theme.Text, Left);
@@ -257,7 +257,7 @@ public static class Painter
             foreach (var (y, high, state) in blocks)
             {
                 var cardRect = new RectangleF(P(Edge - 4), top + y, wide - 2 * P(Edge - 4), high);
-                using var cardPath = Rounded(cardRect, P(7));
+                using var cardPath = Rounded(cardRect, Style.Part(P(7)));
                 g.FillPath(back, cardPath);
                 var saved = g.Save();
                 g.SetClip(cardPath, CombineMode.Intersect);
@@ -272,7 +272,7 @@ public static class Painter
                 var rowKey = s.Copy != "" ? Copying + s.Copy : s.Mark != Mark.Head ? s.Key : s.Seat is not null ? Going + s.Of : "";
                 if (hover != "" && rowKey == hover)
                 {
-                    using var hp = Rounded(new RectangleF(P(Edge), top + y + 1, wide - 2 * P(Edge), high - 2), P(4));
+                    using var hp = Rounded(new RectangleF(P(Edge), top + y + 1, wide - 2 * P(Edge), high - 2), Style.Part(P(4)));
                     g.FillPath(hoverBrush, hp);
                 }
                 if (s.Depth > 0)
@@ -371,7 +371,7 @@ public static class Painter
             for (var i = 0; i < bar.Length; i++)
             {
                 using var fill = new SolidBrush(bar[i] switch { 'd' => Look.Of(State.Idle), 'x' => Look.Of(State.Error), 'n' => Look.Of(State.Working), _ => Color.FromArgb(50, theme.Soft) });
-                using var pill = Rounded(new RectangleF(x + i * (each + gap), y, Math.Max(1.5f, each), h), h / 2f);
+                using var pill = Rounded(new RectangleF(x + i * (each + gap), y, Math.Max(1.5f, each), h), Style.Part(h / 2f));
                 g.FillPath(fill, pill);
             }
         }
@@ -440,11 +440,11 @@ public static class Painter
             var h = P(4.5f);
             using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
             using var fill = new SolidBrush(color);
-            using var railP = Rounded(new RectangleF(x, y + P(21), to - x, h), h / 2f);
+            using var railP = Rounded(new RectangleF(x, y + P(21), to - x, h), Style.Part(h / 2f));
             g.FillPath(rail, railP);
             if (used > 0)
             {
-                using var fillP = Rounded(new RectangleF(x, y + P(21), Math.Max(P(5), (to - x) * Math.Min(100, used) / 100f), h), h / 2f);
+                using var fillP = Rounded(new RectangleF(x, y + P(21), Math.Max(P(5), (to - x) * Math.Min(100, used) / 100f), h), Style.Part(h / 2f));
                 g.FillPath(fill, fillP);
             }
         }
@@ -468,9 +468,9 @@ public static class Painter
             using var rail = new SolidBrush(Color.FromArgb(50, theme.Soft));
             using var fill = new SolidBrush(color);
             var (at, high) = (y + P(57), P(4.5f));
-            using var railP = Rounded(new RectangleF(x, at, to - x, high), high / 2f);
+            using var railP = Rounded(new RectangleF(x, at, to - x, high), Style.Part(high / 2f));
             g.FillPath(rail, railP);
-            using var fillP = Rounded(new RectangleF(x, at, c.Share is { } share ? Math.Max(P(5), (int)((to - x) * Math.Min(1, share))) : P(14), high), high / 2f);
+            using var fillP = Rounded(new RectangleF(x, at, c.Share is { } share ? Math.Max(P(5), (int)((to - x) * Math.Min(1, share))) : P(14), high), Style.Part(high / 2f));
             g.FillPath(fill, fillP);
         }
         int Wide(string s, Font font) => s == "" ? 0 : TextRenderer.MeasureText(g, s, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;

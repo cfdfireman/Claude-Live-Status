@@ -30,8 +30,11 @@ static partial class Picture
                     island.Tell([cards[0] with { State = State.Working, Going = "3m 12s", Steps = "2 of 5", Left = "≈ 4 min left" }]); using var image = island.Picture(96); image.Save(Path.Combine(into, $"pill-{shows}{end}.png"), ImageFormat.Png);
                 }
                 var joined = new Settings { HubUrl = "https://emberjar.example", HubToken = "t", Runs = true, RunTools = ["claude", "antigravity"], RunFolders = ["C:\\work\\shop"] };
+                // A processor with fast and slow cores.
+                Cpu[] mixed = [.. Enumerable.Range(0, 16).Select(n => new Cpu(n, n / 2, 1)), .. Enumerable.Range(16, 8).Select(n => new Cpu(n, n - 8, 0))];
+                using (var window = new CoresWindow(new() { Cores = new() { ["all"] = "4-12", ["ollama"] = "0-15" } }, [("claude", "Claude"), ("codex", "Codex"), ("ollama", "Ollama")], mixed, () => new Dictionary<string, (int, int)> { ["claude"] = (5, 0) }, () => { }) { Opacity = 0 }) { window.Show(); Shot(window, "cores" + end); }
                 using (var window = new SettingsWindow(joined, Tools.All(), () => { }, new Hub(joined, "t"), [], SettingsWindow.Server, []) { Opacity = 0, ShowInTaskbar = false }) { window.Show(); Shot(window, "settings-tasks" + end); }
-                foreach (var page in new[] { SettingsWindow.AiTools, SettingsWindow.Floating, SettingsWindow.General })
+                foreach (var page in new[] { SettingsWindow.AiTools, SettingsWindow.Floating, SettingsWindow.Looks, SettingsWindow.General })
                 {
                     DocsHook.Place[] places = [Permit.Places()[0] with { Path = Path.Combine(into, "none.json"), IsThere = () => true }];
                     using var window = new SettingsWindow(new() { Island = true, Notify = true }, Tools.All(), () => { }, new Hub(new(), "t"), [], page, places) { Opacity = 0, ShowInTaskbar = false };

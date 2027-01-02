@@ -6,9 +6,9 @@ namespace LiveStatus;
 /// <summary>What lies above what on the screen: the island above all windows, in front until another is clicked, or behind the one in use.</summary>
 public static class Layer
 {
-    public const int TopMost = 0x8;
+    public const int TopMost = 0x8, Tool = 0x80, Button = 0x40000;
     /// <summary>Layered, above all at first, not in Alt+Tab, not active by itself.</summary>
-    public const int Floating = 0x80000 | TopMost | 0x80 | 0x8000000;
+    public const int Floating = 0x80000 | TopMost | Tool | 0x8000000;
     const int Stay = 0x1 | 0x2 | 0x10, Caption = 0xC00000;
 
     public static void Above(IntPtr window) => SetWindowPos(window, -1, 0, 0, 0, 0, Stay);

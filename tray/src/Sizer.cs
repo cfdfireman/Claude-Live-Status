@@ -39,7 +39,7 @@ public static class Sizer
         return Rectangle.FromLTRB(l, t, r, b);
     }
 
-    public static int Wide(Settings s, Rectangle screen, int dpi) => Math.Min(Painter.Px(s.ListWide > 0 ? s.ListWide : Painter.Wide, dpi), screen.Width);
+    public static int Wide(Settings s, Rectangle screen, int dpi) => Math.Min(Painter.Px(s.ListWide > 0 ? s.ListWide : Math.Max(Narrowest, Painter.Wide * s.TextSize / 100), dpi), screen.Width);
     /// <summary>As high as the list needs, or as the person made it, but never higher than fits.</summary>
     public static int High(Settings s, int need, int most, int dpi) => Math.Min(s.ListHigh > 0 ? Painter.Px(s.ListHigh, dpi) : need, most);
 

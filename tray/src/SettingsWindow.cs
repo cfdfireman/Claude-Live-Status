@@ -1,10 +1,10 @@
 namespace LiveStatus;
 
-/// <summary>Which tools and programs to watch, the island and the rest, each in one place, on four pages. Every change counts at once.</summary>
+/// <summary>Which tools and programs to watch, the island and the rest, each in one place, on five pages. Every change counts at once.</summary>
 public sealed class SettingsWindow : Form
 {
-    public const string AiTools = "AI tools", Floating = "Island", Server = "Emberjar", General = "General";
-    public static readonly string[] Pages = [AiTools, Floating, Server, General];
+    public const string AiTools = "AI tools", Floating = "Island", Server = "Emberjar", Looks = "Look", General = "General";
+    public static readonly string[] Pages = [AiTools, Floating, Server, Looks, General];
     // As wide as the longest line of text may get, at 100 %.
     const int Wide = 520;
 
@@ -24,6 +24,10 @@ public sealed class SettingsWindow : Form
     public ComboBox Colors { get; } = Choice("Colors", 150, "Same as Windows", "Light", "Dark", "Emberjar warm");
     /// <summary>Glass effect style: off, acrylic, mica or clear.</summary>
     public ComboBox GlassStyle { get; } = Choice("Glass effect", 180, "Off", "Frosted (Acrylic)", "Desktop tint (Mica)", "Clear glass");
+    /// <summary>The font of the list and the island.</summary>
+    public ComboBox Fonts { get; } = Choice("Font", 230, "Segoe UI, as usual");
+    public TrackBar TextSize { get; private set; } = null!;
+    public TrackBar Corners { get; private set; } = null!;
     public TrackBar GlassOpacity { get; private set; } = null!;
     public TrackBar GlassSheen { get; private set; } = null!;
     public TrackBar GlassBorder { get; private set; } = null!;
@@ -56,6 +60,18 @@ public sealed class SettingsWindow : Form
     /// <summary>Shows the AI tools that were not found here, to switch them too.</summary>
     public LinkLabel Missing { get; } = Link("Missing", "");
     public Action Sample = () => { };
+    /// <summary>Opens the window for the CPUs of the AI tools.</summary>
+    public Button PickCores { get; } = Push("PickCores", "Choose CPUs...", 130);
+    public Label CoresNow { get; private set; } = null!;
+    public Action<SettingsWindow> ChooseCores = _ => { };
+    /// <summary>What is chosen, in a line.</summary>
+    public void TellCores(IReadOnlyList<Cpu> cpus)
+    {
+        PickCores.Enabled = cpus.Count > 1;
+        var own = _settings.Cores.Keys.Count(k => k != Cores.All);
+        CoresNow.Text = cpus.Count == 0 ? "Not possible here: this PC has more than 64 CPUs, or Windows does not tell which."
+            : $"All AI tools: {CoresWindow.InWords(_settings, Cores.All, cpus)}{(own == 0 ? "" : own == 1 ? ", one tool has its own" : $", {own} tools have their own")}. This PC has {cpus.Count}.";
+    }
     public Func<bool> IsSampling = () => false;
     /// <summary>The page that is open.</summary>
     public string Page { get; private set; } = "";
@@ -111,6 +127,7 @@ public sealed class SettingsWindow : Form
         Counts = Box("Count tokens and costs", settings.Costs, on => settings.Costs = on, "The Costs page of your server adds them up by day, project, tool and computer.");
         Starts = Box("Start AI tools on tasks", settings.Runs, on => settings.Runs = on, "They work on a branch of their own and never merge anything. Your server can't switch this on or change what stands here. It needs https. Switching it off ends the tools that are at work on tasks.");
         AddServer(_pages[Server].Page, hub);
+        AddLook(_pages[Looks].Page);
         AddGeneral(_pages[General].Page);
 
         var close = Push("", "Close", 88);
@@ -225,6 +242,16 @@ public sealed class SettingsWindow : Form
         Grid(page, 3, Apps.All.Select(a => Box(a.Name, !_settings.OffApps.Contains(a.Id), on => _settings.OffApps = Settings.With(_settings.OffApps, a.Id, on),
             $"Shows AI tools that run in: {a.Name}.{(a.Name.Contains("Android") ? " Agents such as Claude and Codex count there. Its built-in Gemini cannot be seen." : "")}")));
 
+        Head(page, "Processor", null);
+        Tips.SetToolTip(PickCores, "Say which CPUs AI tools may use, all together or each tool by itself, so that the others stay free for a game or other work.");
+        PickCores.Click += (_, _) => ChooseCores(this);
+        var line = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+        CoresNow = new() { Name = "CoresNow", AutoSize = true, MaximumSize = new(Wide - 150, 0), ForeColor = SystemColors.GrayText, Margin = new(10, 12, 0, 0) };
+        PickCores.AccessibleDescription = "Which CPUs the AI tools may use";
+        line.Controls.AddRange([PickCores, CoresNow]);
+        page.Controls.Add(line);
+        TellCores(Cpus.Here);
+
         if (permits.Any(p => p.IsThere()))
         {
             Head(page, "Permissions", null);
@@ -256,7 +283,8 @@ public sealed class SettingsWindow : Form
         var above = Choice("On top of other windows", 230, "Always", "While a tool works or needs me", "Only when I click it");
         Tips.SetToolTip(above, "Only when I click it: any window you click next can cover it. A click on the tray icon brings it back. Pinned to the taskbar it is always on top.");
         Follow(above, Array.IndexOf(when, _settings.IslandAbove), n => _settings.IslandAbove = when[n]);
-        void Allow() => (shows.Enabled, hovers.Enabled, opens.Enabled, docks.Enabled, hides.Enabled, yields.Enabled, above.Enabled) = (_settings.Island, _settings.Island, _settings.Island, _settings.Island, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked);
+        var shared = Box("Let me share it in meetings", _settings.IslandShared, on => _settings.IslandShared = on, "It then stands among the windows you can choose when you share one, in Teams, Discord, Zoom, OBS and others, as \"Live status island\". When you share the whole screen it is seen anyway.");
+        void Allow() => (shared.Enabled, shows.Enabled, hovers.Enabled, opens.Enabled, docks.Enabled, hides.Enabled, yields.Enabled, above.Enabled) = (_settings.Island, _settings.Island, _settings.Island, _settings.Island, _settings.Island, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked, _settings.Island && !_settings.IslandDocked);
         docks.CheckedChanged += (_, _) => Allow();
         Allow();
         Head(page, "Floating island", null);
@@ -265,6 +293,7 @@ public sealed class SettingsWindow : Form
         Row(page, hides, null);
         Row(page, yields, null);
         Row(page, hovers, null);
+        Row(page, shared, "Choose \"Live status island\" in the meeting's list of windows. While this is on, it stays there also while nothing works.");
         Named(page, shows, opens, above);
         Head(page, "Size and place of the list", "Drag the open list to move it, and its edges to resize it. Double-click an edge for its usual size.");
         Usual.Click += (_, _) => { Sizer.Forget(_settings, Edges.Left | Edges.Top); (_settings.ListX, _settings.ListY) = (null, null); Saving.Try(_settings.Save); _changed(); Stand(); };
@@ -289,21 +318,6 @@ public sealed class SettingsWindow : Form
         void Allow() => (Kinds.Enabled, seen.Enabled, Quiet.Enabled) = (_settings.Notify || _settings.Sound, _settings.Notify || _settings.Sound, _settings.Notify || _settings.Sound);
         Allow();
 
-        Head(page, "Look", null);
-        string[] themes = ["system", "light", "dark", "emberjar"];
-        Tips.SetToolTip(Colors, "Light, dark, Emberjar warm, or same as Windows, for the list, the island and this window.");
-        Follow(Colors, Math.Max(0, Array.IndexOf(themes, _settings.Theme)), n => _settings.Theme = themes[n]);
-        var often = Choice("Animation updates per second", 140, "1", "2", "3", "4", "5");
-        Tips.SetToolTip(often, "How often the icon, the island and the figures move. Less often spares the processor.");
-        Follow(often, _settings.Refresh - 1, n => _settings.Refresh = n + 1);
-        Named(page, Colors, often);
-        AddGlass(page);
-        Row(page, Box("Show the little figures", _settings.Figures, on => Figures.AreOn = _settings.Figures = on, "The little figure beside each tool that acts out what it is doing."), null);
-        Tips.SetToolTip(Samples, "Two made-up tools go through every state. No AI is used.");
-        Samples.Click += (_, _) => { Sample(); Stand(); };
-        page.Controls.Add(Samples);
-        Line(page, "Plays about a minute and a half of made-up work, to see how this app looks.", 0);
-
         Head(page, "Time left", null);
         Guesses = Line(page, "", 0);
         Tell(null);
@@ -311,6 +325,27 @@ public sealed class SettingsWindow : Form
         Head(page, "This app", $"Version {Updater.Current}");
         Row(page, Box("Start with Windows", Startup.IsOn, on => Startup.IsOn = on, "Starts this app when you sign in to Windows."), null);
         Row(page, Box("Update automatically", _settings.AutoUpdate, on => _settings.AutoUpdate = on, "Checks the new version, and restarts when you are not using it. \"Check for updates now\" in the icon's menu does it at once."), "Asks GitHub for a newer version every six hours.");
+    }
+
+    void AddLook(TableLayoutPanel page)
+    {
+        Head(page, "Colors and words", null);
+        string[] themes = ["system", "light", "dark", "emberjar"];
+        Tips.SetToolTip(Colors, "Light, dark, Emberjar warm, or same as Windows, for the list, the island and this window.");
+        Follow(Colors, Math.Max(0, Array.IndexOf(themes, _settings.Theme)), n => _settings.Theme = themes[n]);
+        var often = Choice("Animation updates per second", 140, "1", "2", "3", "4", "5");
+        Tips.SetToolTip(often, "How often the icon, the island and the figures move. Less often spares the processor.");
+        Follow(often, _settings.Refresh - 1, n => _settings.Refresh = n + 1);
+        foreach (var (name, isFixed) in Style.Faces.Value) Fonts.Items.Add(isFixed ? $"{name} (monospaced)" : name);
+        Tips.SetToolTip(Fonts, "For the list and the island. The monospaced ones come first. Type a letter to get to the fonts that begin with it.");
+        Follow(Fonts, 1 + Style.Faces.Value.ToList().FindIndex(f => f.Name == _settings.Face), n => _settings.Face = n == 0 ? "" : Style.Faces.Value[n - 1].Name);
+        Named(page, Colors, Fonts, often);
+        AddGlass(page);
+        Row(page, Box("Show the little figures", _settings.Figures, on => Figures.AreOn = _settings.Figures = on, "The little figure beside each tool that acts out what it is doing."), null);
+        Tips.SetToolTip(Samples, "Two made-up tools go through every state. No AI is used.");
+        Samples.Click += (_, _) => { Sample(); Stand(); };
+        page.Controls.Add(Samples);
+        Line(page, "Plays about a minute and a half of made-up work, to see how this app looks.", 0);
     }
 
     void AddGlass(TableLayoutPanel page)
@@ -323,32 +358,27 @@ public sealed class SettingsWindow : Form
         topRow.Controls.Add(GlassStyle);
         var reset = Link("ResetGlass", "Reset defaults");
         reset.Margin = new(14, 5, 0, 2);
-        Tips.SetToolTip(reset, "Sets glass effect, opacity, sheen and edge rim back to their defaults.");
+        Tips.SetToolTip(reset, "Sets the font, text size, corners and glass back to how they were at first.");
         topRow.Controls.Add(reset);
         page.Controls.Add(topRow);
 
         var preview = new GlassPreview(_settings) { Size = new(Wide - 8, 54), Margin = new(0, 2, 0, 4), AccessibleName = "Glass preview" };
-        Tips.SetToolTip(preview, "Live preview of how the glass settings look on the list and floating island.");
-
-        (Panel Cell, TrackBar Bar, Label Value) Slider(string label, string name, int min, int max, int value, string tip, bool isLast)
-        {
-            const int cellWide = 158;
-            var cell = new Panel { Size = new(cellWide, 42), Margin = new(0, 0, isLast ? 0 : 12, 0) };
-            var cap = new Label { Text = label, AutoSize = true, Location = new(0, 0) };
-            var val = new Label { Text = $"{Math.Clamp(value, min, max)} %", AutoSize = false, Size = new(44, 16), Location = new(cellWide - 44, 0), TextAlign = ContentAlignment.MiddleRight, ForeColor = SystemColors.GrayText };
-            var bar = new TrackBar { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), TickStyle = TickStyle.None, AutoSize = false, Size = new(cellWide, 24), Location = new(0, 17), SmallChange = 1, LargeChange = 5, AccessibleName = name };
-            Tips.SetToolTip(bar, tip);
-            cell.Controls.AddRange([cap, val, bar]);
-            return (cell, bar, val);
-        }
+        Tips.SetToolTip(preview, "How the list and the island look with these settings.");
 
         var (opCell, opBar, opVal) = Slider("Opacity", "Glass opacity", Settings.LeastOpacity, 95, _settings.GlassOpacity, "How solid the glass is. Lower is more see-through. Text gets stronger with it, so that it can be read over any window.", false);
         var (shCell, shBar, shVal) = Slider("Sheen", "Glass sheen", 0, 100, _settings.GlassSheen, "Strength of the soft specular glass reflection across the top edge.", false);
         var (bdCell, bdBar, bdVal) = Slider("Edge rim", "Glass edge rim", 0, 100, _settings.GlassBorder, "Brightness of the frosted glass border around the list and island.", true);
+        var (txCell, txBar, txVal) = Slider("Text size", "Text size", Settings.Smallest, Settings.Largest, _settings.TextSize, "For the list and the island. The rows and the little figures get smaller or larger with it.", false);
+        var (coCell, coBar, coVal) = Slider("Corner radius", "Corner radius", 0, Settings.Roundest, _settings.Corners, "How round the list and the island are. 0 is square. From 18 on the small pill is round at its ends. Where the list opens by the icon, Windows only knows square, slightly round and round.", true);
+        (TextSize, Corners, txBar.LargeChange, coBar.LargeChange) = (txBar, coBar, 10, 4);
         (GlassOpacity, GlassSheen, GlassBorder) = (opBar, shBar, bdBar);
 
         var sliders = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new(0, 2, 0, 2) };
         sliders.Controls.AddRange([opCell, shCell, bdCell]);
+        var shape = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new(0, 2, 0, 2) };
+        shape.Controls.AddRange([txCell, coCell]);
+        page.Controls.Add(shape);
+        page.Controls.SetChildIndex(shape, page.Controls.IndexOf(topRow));
         page.Controls.Add(sliders);
         page.Controls.Add(preview);
 
@@ -358,12 +388,15 @@ public sealed class SettingsWindow : Form
             var on = _settings.Glass != "off";
             (opBar.Enabled, shBar.Enabled, bdBar.Enabled) = (on, on, on);
             (opVal.Text, shVal.Text, bdVal.Text) = ($"{_settings.GlassOpacity} %", $"{_settings.GlassSheen} %", $"{_settings.GlassBorder} %");
+            (txVal.Text, coVal.Text) = ($"{_settings.TextSize} %", $"{_settings.Corners}");
             preview.Invalidate();
         }
         void ApplySlider()
         {
             if (isSettingGlass) return;
             (_settings.GlassOpacity, _settings.GlassSheen, _settings.GlassBorder) = (opBar.Value, shBar.Value, bdBar.Value);
+            (_settings.TextSize, _settings.Corners) = (txBar.Value, coBar.Value);
+            Style.Use(_settings);
             SyncGlassControls();
             _changed();
             _glassDirty = true;
@@ -373,6 +406,9 @@ public sealed class SettingsWindow : Form
         opBar.ValueChanged += (_, _) => ApplySlider();
         shBar.ValueChanged += (_, _) => ApplySlider();
         bdBar.ValueChanged += (_, _) => ApplySlider();
+        txBar.ValueChanged += (_, _) => ApplySlider();
+        coBar.ValueChanged += (_, _) => ApplySlider();
+        Fonts.SelectedIndexChanged += (_, _) => { Style.Use(_settings); preview.Invalidate(); };
 
         GlassStyle.SelectedIndex = Math.Max(0, Array.IndexOf(modes, _settings.Glass));
         GlassStyle.SelectedIndexChanged += (_, _) =>
@@ -389,8 +425,12 @@ public sealed class SettingsWindow : Form
             try
             {
                 (_settings.Glass, _settings.GlassOpacity, _settings.GlassSheen, _settings.GlassBorder) = ("acrylic", 78, 45, 50);
+                (_settings.TextSize, _settings.Corners, _settings.Face) = (100, 18, "");
+                Fonts.SelectedIndex = 0;
                 GlassStyle.SelectedIndex = Array.IndexOf(modes, _settings.Glass);
                 (opBar.Value, shBar.Value, bdBar.Value) = (_settings.GlassOpacity, _settings.GlassSheen, _settings.GlassBorder);
+                (txBar.Value, coBar.Value) = (_settings.TextSize, _settings.Corners);
+                Style.Use(_settings);
             }
             finally { isSettingGlass = false; }
             SyncGlassControls();
@@ -642,6 +682,17 @@ public sealed class SettingsWindow : Form
         box.Items.AddRange(all);
         return box;
     }
+    (Panel Cell, TrackBar Bar, Label Value) Slider(string label, string name, int min, int max, int value, string tip, bool isLast)
+    {
+        const int wide = 158;
+        var cell = new Panel { Size = new(wide, 42), Margin = new(0, 0, isLast ? 0 : 12, 0) };
+        var cap = new Label { Text = label, AutoSize = true, Location = new(0, 0) };
+        var val = new Label { AutoSize = false, Size = new(44, 16), Location = new(wide - 44, 0), TextAlign = ContentAlignment.MiddleRight, ForeColor = SystemColors.GrayText };
+        var bar = new TrackBar { Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), TickStyle = TickStyle.None, AutoSize = false, Size = new(wide, 24), Location = new(0, 17), SmallChange = 1, LargeChange = 5, AccessibleName = name };
+        Tips.SetToolTip(bar, tip);
+        cell.Controls.AddRange([cap, val, bar]);
+        return (cell, bar, val);
+    }
     void Follow(ComboBox box, int now, Action<int> set)
     {
         box.SelectedIndex = now;
@@ -780,8 +831,8 @@ public sealed class SettingsWindow : Form
             using (var cardBmp = Glass.Render(cardW, cardH, theme.Back, _settings, isDark, dpi, cg =>
             {
                 cg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using var title = new Font("Segoe UI Semibold", P(12), GraphicsUnit.Pixel);
-                using var sub = new Font("Segoe UI", P(10.5f), GraphicsUnit.Pixel);
+                using var title = Style.Strong(Style.Dpi(dpi) / 8f);
+                using var sub = Style.Plain(Style.Dpi(dpi) * 10.5f / 96);
                 Look.Sign(cg, State.Working, 2, new(P(10), (cardH - P(14)) / 2, P(14), P(14)));
                 TextRenderer.DrawText(cg, "Claude", title, new Rectangle(P(30), P(5), cardW - P(96), P(15)), theme.Text, Painter.Left);
                 TextRenderer.DrawText(cg, "Write the fix", sub, new Rectangle(P(30), P(21), cardW - P(42), P(14)), theme.Soft, Painter.Left);
@@ -790,7 +841,7 @@ public sealed class SettingsWindow : Form
                 using var pb = new SolidBrush(Color.FromArgb(isDark ? 42 : 28, Look.Of(State.Working)));
                 cg.FillPath(pb, pp);
                 TextRenderer.DrawText(cg, "working", sub, pillR, theme.Ink(Look.Of(State.Working), .17), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            }, radius: P(9), rimState: State.None, clipRounded: true))
+            }, radius: P(Style.Corners), rimState: State.None, clipRounded: true))
                 g.DrawImageUnscaled(cardBmp, cardX, cardY);
 
             // Right: mini floating island pill.
@@ -802,12 +853,12 @@ public sealed class SettingsWindow : Form
             using (var pillBmp = Glass.Render(pillW, pillH, pillBack, _settings, isDark, dpi, pg =>
             {
                 pg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using var title = new Font("Segoe UI Semibold", P(12), GraphicsUnit.Pixel);
-                using var sub = new Font("Segoe UI", P(11), GraphicsUnit.Pixel);
+                using var title = Style.Strong(Style.Dpi(dpi) / 8f);
+                using var sub = Style.Plain(Style.Dpi(dpi) * 11f / 96);
                 Look.Sign(pg, State.Working, 2, new(P(10), (pillH - P(13)) / 2, P(13), P(13)));
                 TextRenderer.DrawText(pg, "Claude", title, new Rectangle(P(28), 0, P(46), pillH), theme.Text, Painter.Left);
                 TextRenderer.DrawText(pg, "≈ 2 min", sub, new Rectangle(P(76), 0, pillW - P(86), pillH), theme.Soft, Painter.Left);
-            }, radius: pillH / 2f, rimState: State.Working, clipRounded: true))
+            }, radius: Math.Min(pillH / 2f, Style.Corners >= Settings.Usual ? pillH : P(Style.Corners)), rimState: State.Working, clipRounded: true))
                 g.DrawImageUnscaled(pillBmp, pillX, pillY);
 
             g.Restore(saved);

@@ -44,7 +44,7 @@ public static class Glass
         if (!OperatingSystem.IsWindows() || handle == IntPtr.Zero) return;
         var dark = isDark ? 1 : 0;
         DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
-        var round = 2; // DWMWCP_ROUND
+        var round = CornersOf(settings.Corners);
         DwmSetWindowAttribute(handle, DwmwaWindowCornerPreference, ref round, sizeof(int));
 
         var isWin11Backdrop = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
@@ -86,6 +86,9 @@ public static class Glass
         DwmSetWindowAttribute(handle, DwmwaBorderColor, ref border, sizeof(int));
     }
 
+    /// <summary>Windows knows three kinds of corners for a window with its own glass: square (1), slightly round (3) and round (2).</summary>
+    public static int CornersOf(int radius) => radius switch { 0 => 1, < 8 => 3, _ => 2 };
+
     static int BorderColorRef(Settings settings, bool isDark)
     {
         if (settings.GlassBorder <= 0) return unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
@@ -126,7 +129,7 @@ public static class Glass
             if (radius > 0 || rimState is State.Waiting or State.Maybe or State.Error || settings.GlassBorder > 0)
                 DrawRim(g, wide, tall, radius, rimState, isDark, settings.GlassBorder, dpi, isGlass: true);
         }
-        else if (radius > 0)
+        else if (radius > 0 || clipRounded)
         {
             using var g = Graphics.FromImage(image);
             g.SmoothingMode = SmoothingMode.AntiAlias;

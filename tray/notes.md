@@ -6,6 +6,12 @@ Shows in the Windows taskbar, or on a floating island, which of your AI coding t
 irm https://raw.githubusercontent.com/cfdfireman/Claude-Live-Status/main/tray/install.ps1 | iex
 ```
 
+New in 0.27.0:
+
+- **Choose the CPUs for your AI tools.** In the settings under AI tools, press "Choose CPUs...". Type a range such as 4-12 or click single CPUs, for all AI tools together or for each tool by itself. The rest stays free for a game or other work. The app finds the cores of each PC by itself, and shows which are performance and efficiency cores where there are both.
+- **Share the island in a meeting.** With "Let me share it in meetings" in the settings under Island, "Live status island" stands among the windows you can choose in Teams, Discord, Zoom, OBS and others.
+- **Your own look.** A new page "Look" in the settings has the font (also monospaced ones), the text size from 75 to 150 % and the corner radius from 0 to 24. Colors, glass and the little figures moved there from General.
+
 New in 0.26.0:
 
 - **The open list can be moved again.** Drag it anywhere, whether you opened it from the icon or from the pill on the taskbar. It opens there again next time. Drop it back where it was, or press "Usual size and place" in the settings under Island, and it stands by the taskbar or the icon as before.

@@ -62,6 +62,14 @@ static partial class Picture
     /// <summary>As if the mouse did it, without moving the person's own.</summary>
     public static void Mouse(Control on, string what, Point at, int clicks = 1) =>
         on.GetType().GetMethod("OnMouse" + what, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(on, [new MouseEventArgs(MouseButtons.Left, clicks, at.X, at.Y, 0)]);
+    /// <summary>Labels, switches and buttons that reach over the edge of what they stand in, or are smaller than their words.</summary>
+    public static string Outside(Form window) => string.Join("\n", All(window).Where(c => c is Label or ButtonBase && c.Visible && c.Text != "" && (c.AutoSize && (c.Width < c.PreferredSize.Width || c.Height < c.PreferredSize.Height) || !c.Parent!.ClientRectangle.Contains(c.Bounds))).Select(c => c.Text));
+    /// <summary>As the mouse does it: a switch turns first, and then tells.</summary>
+    public static void Click(ButtonBase button) => typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(button, [EventArgs.Empty]);
+    /// <summary>Whether programs that share or film a window list this one. The rules are those of WebRTC (Chrome, Teams, Discord, Slack) and of OBS.</summary>
+    public static bool IsOffered(IntPtr window) => GetWindow(window, 4) == IntPtr.Zero && (GetWindowLongW(window, -20) & 0x80) == 0 && (GetWindowLongW(window, -16) & 0x40000000) == 0;
+    /// <summary>Whether Windows gives it a button on the taskbar.</summary>
+    public static bool HasButton(IntPtr window) => GetWindowLongW(window, -20) is var s && ((s & 0x40000) != 0 || GetWindow(window, 4) == IntPtr.Zero && (s & 0x8000080) == 0);
     public static void Click(LinkLabel link) => typeof(LinkLabel).GetMethod("OnLinkClicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(link, [new LinkLabelLinkClickedEventArgs(link.Links[0])]);
     [StructLayout(LayoutKind.Sequential)] struct Area { public int Left, Top, Right, Bottom; }
     /// <summary>What Windows tells a window that comes onto a screen with another scaling.</summary>
@@ -136,6 +144,14 @@ static partial class Picture
             });
     }
 
+    /// <summary>A made-up island on the real screen. Its name is its own, so that nobody mistakes the one of the person for it.</summary>
+    public static void Share(bool isShared, double seconds) => OnScreen(() =>
+    {
+        var s = new Settings { Island = true, IslandShared = !isShared, IslandX = 300, IslandY = 200 };
+        using var island = new Island(s, null) { Text = "Made-up island" };
+        // Switched while it is on the screen, as in the settings.
+        island.Tell(PinCards(1)); island.Opened(); island.Tell(PinCards(1)); s.IslandShared = isShared; island.Tell(PinCards(1)); Console.WriteLine($"{island.Visible} {island.Bounds} listed {IsOffered(island.Handle)} button {HasButton(island.Handle)}"); Wait((int)(seconds * 1000));
+    }, (int)seconds + 20);
     static Card[] PinCards(int n)
     {
         var now = DateTimeOffset.UtcNow;

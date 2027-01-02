@@ -17,6 +17,7 @@ sealed class Tray : ApplicationContext
     readonly Runner _runner;
     readonly Pleas _pleas;
     readonly Hours _hours = new();
+    readonly Cores _cores;
     VaultWindow? _credentials;
     // Only the installed copy updates itself.
     readonly Updater? _updater = Updater.IsInstalled(Environment.ProcessPath!) ? new(Environment.ProcessPath!, Updater.Current) : null;
@@ -40,6 +41,7 @@ sealed class Tray : ApplicationContext
         Figures.AreOn = _settings.Figures;
         _popup = new(_settings);
         _watcher = new(_providers, _settings);
+        _cores = new(_settings, new WindowsPrograms(), Cpus.Here);
         _hub = new(_settings, $"tray {Updater.Current}") { Setup = Settings.IsOwn ? new(_settings, ToolSetup.Places(), DocsHook.Places(), Environment.ProcessPath!, null, Advice.Places(), ToolSetup.Others()) { Did = Connected, Told = Advised } : null,
             History = Settings.IsOwn ? new(_settings, () => Talks.All(Talks.Places.Default(), _settings.OffTools), History.DefaultKept, () => _hub!.IsConnected) : null,
             Costs = Settings.IsOwn ? new(_settings, new(Talks.Places.Default(), Ollama.Here.Has, () => _settings.OffTools), () => _hub!.IsConnected) : null,
@@ -71,6 +73,7 @@ sealed class Tray : ApplicationContext
         // Made now, so that the watcher has a window to hand its findings to.
         var window = _popup.Handle;
         _ = Task.Run(() => _hub.Run(_stop.Token));
+        if (Settings.IsOwn && Cpus.Here.Count > 0) _ = Task.Run(() => _cores.Run(_stop.Token));
         if (Settings.IsOwn) { _runner.Start(); _pleas.Start(); if (_vault.IsIn) VaultChanged(); }
         Microsoft.Win32.SystemEvents.SessionSwitch += Locked;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += Recolored;
@@ -234,7 +237,7 @@ sealed class Tray : ApplicationContext
     {
         if (_window is null)
         {
-            var window = _window = new(_settings, _providers, Changed, _hub, page: page) { Sample = Test, IsSampling = () => _watcher.Demo is not null };
+            var window = _window = new(_settings, _providers, Changed, _hub, page: page) { Sample = Test, IsSampling = () => _watcher.Demo is not null, ChooseCores = ChooseCores };
             window.Tell(_watcher.Accuracy());
             window.FormClosed += (_, _) => { window.Dispose(); if (_window == window) _window = null; };
             if (at is { } there) (window.StartPosition, window.Location) = (FormStartPosition.Manual, there);
@@ -242,6 +245,12 @@ sealed class Tray : ApplicationContext
         }
         else if (page is not null) _window.Go(page);
         _window.Activate();
+    }
+
+    void ChooseCores(SettingsWindow above)
+    {
+        using var window = new CoresWindow(_settings, [.. _providers.Where(p => p.IsThere() || _settings.Cores.ContainsKey(p.Id)).Select(p => (p.Id, p.Name))], Cpus.Here, () => _cores.Told, () => { _cores.Wake(); above.TellCores(Cpus.Here); });
+        window.ShowDialog(above);
     }
 
     // What is on the screen keeps its old colors, so the menu and the settings are made anew, these where they were.
@@ -260,7 +269,7 @@ sealed class Tray : ApplicationContext
             var (at, page) = (window.Location, window.Page);
             window.Close();
             Open(at, page);
-            if (page == SettingsWindow.General) _window?.Colors.Focus();
+            if (page == SettingsWindow.Looks) _window?.Colors.Focus();
         });
     }
 
@@ -295,6 +304,7 @@ sealed class Tray : ApplicationContext
     void Changed()
     {
         if (Look.Choice != _settings.Theme) Recolor();
+        Style.Use(_settings);
         Pace();
         _popup.ApplyStyle();
         if (_cards.Length > 0) Show();
@@ -383,6 +393,7 @@ sealed class Tray : ApplicationContext
     protected override void ExitThreadCore()
     {
         _stop.Cancel();
+        _cores.Release();
         Microsoft.Win32.SystemEvents.SessionSwitch -= Locked;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= Recolored;
         Microsoft.Win32.SystemEvents.TimeChanged -= Timed;

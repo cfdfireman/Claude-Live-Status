@@ -48,6 +48,7 @@ static class Program
         // A mistake in one window must not end the app, and a window with the words of a program helps nobody. Windows keeps a note of it.
         Application.ThreadException += (_, e) => { try { System.Diagnostics.EventLog.WriteEntry(".NET Runtime", $"Live Status went on after: {e.Exception}", System.Diagnostics.EventLogEntryType.Warning, 1000); } catch (Exception) { } };
         Look.Use(Settings.Load().Theme);
+        Style.Use(Settings.Load());
         var tray = new Tray(args is [Updater.Argument]);
         Application.Run(tray);
         only.Dispose();

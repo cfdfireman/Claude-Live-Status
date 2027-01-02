@@ -119,10 +119,12 @@ public sealed class Popup : Form
             at.Y < screen.Top + screen.Height / 2 ? screen.Top + gap : Math.Max(screen.Top + gap, screen.Bottom - Height - gap));
     }
 
+    /// <summary>The scaling of the rows: larger words need higher ones.</summary>
+    int Rows => Style.Dpi(DeviceDpi);
     int BarHigh => Painter.Px(Painter.BarHigh, DeviceDpi);
     /// <summary>The strip with the four buttons at the foot.</summary>
     public Rectangle BarRect => new(0, ClientSize.Height - BarHigh, ClientSize.Width, BarHigh);
-    int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, DeviceDpi), Painter.Px(64, DeviceDpi)) + BarHigh, Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
+    int High() => Sizer.High(_settings, Math.Max(Painter.Tall(_cards, Rows), Painter.Px(64, Rows)) + BarHigh, Math.Max(200, Screen.FromPoint(_at).WorkingArea.Height - 2 * Painter.Px(10, DeviceDpi)), DeviceDpi);
 
     /// <summary>The size or glass style was changed elsewhere.</summary>
     public void Resized() { if (Sizer.Spot(_settings) is null) _at = _at with { Y = _icon.Y }; if (Visible) { Fit(); Place(); Scroll(0); } else if (IsHandleCreated) ApplyStyle(); }
@@ -137,7 +139,7 @@ public sealed class Popup : Form
 
     new void Scroll(int by)
     {
-        _scroll = Math.Clamp(_scroll + by, 0, Math.Max(0, Painter.Tall(_cards, DeviceDpi) - Math.Max(0, ClientSize.Height - BarHigh)));
+        _scroll = Math.Clamp(_scroll + by, 0, Math.Max(0, Painter.Tall(_cards, Rows) - Math.Max(0, ClientSize.Height - BarHigh)));
         Invalidate();
     }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Scroll(-e.Delta * Painter.Px(60, DeviceDpi) / 120); }
@@ -161,7 +163,7 @@ public sealed class Popup : Form
             Location = new(_from.X + dx, _from.Y + dy);
             return;
         }
-        var key = e.Y >= BarRect.Top ? Painter.QuickAt(BarRect, e.Location, DeviceDpi) : Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width).Key;
+        var key = e.Y >= BarRect.Top ? Painter.QuickAt(BarRect, e.Location, DeviceDpi) : Painter.At(_cards, e.Y + _scroll, Rows, e.X, ClientSize.Width).Key;
         if (key != _hover) { _hover = key; Invalidate(); }
         _hint.Of(key);
         Cursor = Sizer.CursorFor(Sizer.At(e.Location, ClientSize, Free, DeviceDpi)) is { } sizing ? sizing : key != "" ? Cursors.Hand : Cursors.Default;
@@ -216,7 +218,7 @@ public sealed class Popup : Form
             if (quick != "") { Painter.Press(quick, null); Tell(_all); }
             return;
         }
-        if (Painter.At(_cards, e.Y + _scroll, DeviceDpi, e.X, ClientSize.Width) is not { Key: { Length: > 0 } key } at) return;
+        if (Painter.At(_cards, e.Y + _scroll, Rows, e.X, ClientSize.Width) is not { Key: { Length: > 0 } key } at) return;
         Painter.Press(key, at.Hit);
         Tell(_all);
     }
@@ -243,8 +245,8 @@ public sealed class Popup : Form
             var listArea = new Rectangle(0, 0, ClientSize.Width, Math.Max(0, ClientSize.Height - BarHigh));
             var saved = g.Save();
             g.SetClip(listArea);
-            Painter.Draw(g, _cards, theme, ClientSize.Width, -_scroll, DeviceDpi, _step, _hover);
-            Painter.Bar(g, theme, listArea, Painter.Tall(_cards, DeviceDpi), _scroll, DeviceDpi);
+            Painter.Draw(g, _cards, theme, ClientSize.Width, -_scroll, Rows, _step, _hover);
+            Painter.Bar(g, theme, listArea, Painter.Tall(_cards, Rows), _scroll, DeviceDpi);
             g.Restore(saved);
             using (var bg = new SolidBrush(theme.Back)) g.FillRectangle(bg, BarRect);
             Painter.DrawQuickBar(g, theme, BarRect, DeviceDpi, _settings.HubUrl != "", _settings.IsQuiet(Now()), _settings.Island && _settings.IslandDocked, _hover, withLine: true);
